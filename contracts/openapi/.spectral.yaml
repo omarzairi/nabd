@@ -1,0 +1,135 @@
+# Règles Spectral des API REST de Nabd.
+# Usage : npx spectral lint contracts/openapi/patient-portal.v1.yaml --ruleset contracts/openapi/.spectral.yaml
+# Base : jeu de règles OpenAPI officiel (spectral:oas) + conventions de la spécification de conception (§6.2).
+extends:
+  - spectral:oas
+
+rules:
+  # --- Durcissement de règles du jeu officiel -------------------------------------------------------------
+  operation-description: error
+  operation-operationId: error
+  operation-tags: error
+  tag-description: error
+  info-contact: error
+  info-description: error
+  oas3-valid-media-example: error
+  oas3-valid-schema-example: error
+
+  # --- Conventions Nabd -------------------------------------------------------------------------------------
+  nabd-idempotency-key-on-creating-post:
+    description: Tout POST qui crée une ressource (réponse 201) exige l'en-tête Idempotency-Key (draft IETF).
+    message: "Un POST répondant 201 doit déclarer le paramètre d'en-tête obligatoire « Idempotency-Key »."
+    severity: error
+    given: $.paths[*].post
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          if:
+            properties:
+              responses:
+                type: object
+                required: ['201']
+          then:
+            required: [parameters]
+            properties:
+              parameters:
+                type: array
+                contains:
+                  type: object
+                  required: [name, in, required]
+                  properties:
+                    name:
+                      const: Idempotency-Key
+                    in:
+                      const: header
+                    required:
+                      const: true
+
+  nabd-if-match-on-put-patch:
+    description: Tout PUT ou PATCH exige l'en-tête If-Match (concurrence optimiste par ETag).
+    message: "PUT et PATCH doivent déclarer le paramètre d'en-tête obligatoire « If-Match »."
+    severity: error
+    given:
+      - $.paths[*].put
+      - $.paths[*].patch
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          required: [parameters]
+          properties:
+            parameters:
+              type: array
+              contains:
+                type: object
+                required: [name, in, required]
+                properties:
+                  name:
+                    const: If-Match
+                  in:
+                    const: header
+                  required:
+                    const: true
+
+  nabd-error-responses-are-problem-json:
+    description: Toute réponse d'erreur (4xx, 5xx, default) est un problème RFC 9457 en application/problem+json.
+    message: "Les réponses d'erreur doivent avoir pour unique type de contenu « application/problem+json »."
+    severity: error
+    given: $.paths[*][get,put,post,patch,delete].responses[?(@property.match(/^[45]/) || @property === 'default')]
+    then:
+      function: schema
+      functionOptions:
+        schema:
+          type: object
+          required: [content]
+          properties:
+            content:
+              type: object
+              required: [application/problem+json]
+              maxProperties: 1
+
+  nabd-success-responses-have-examples:
+    description: Chaque réponse JSON de succès fournit au moins un exemple.
+    message: "Les réponses 2xx avec contenu doivent fournir « examples »."
+    severity: error
+    given: $.paths[*][get,put,post,patch,delete].responses[?(@property.match(/^2/))].content[*]
+    then:
+      field: examples
+      function: truthy
+
+  nabd-request-bodies-have-examples:
+    description: Chaque corps de requête fournit au moins un exemple.
+    message: "Les corps de requête doivent fournir « examples »."
+    severity: error
+    given: $.paths[*][put,post,patch].requestBody.content[*]
+    then:
+      field: examples
+      function: truthy
+
+  nabd-required-roles-declared:
+    description: Chaque opération déclare les rôles autorisés dans l'extension x-required-roles.
+    message: "L'opération doit déclarer « x-required-roles » (liste non vide)."
+    severity: error
+    given: $.paths[*][get,put,post,patch,delete]
+    then:
+      field: x-required-roles
+      function: schema
+      functionOptions:
+        schema:
+          type: array
+          minItems: 1
+          items:
+            enum: [patient, medecin, infirmier, admin, service]
+
+  nabd-paths-kebab-case:
+    description: Les segments de chemin sont en kebab-case ; les paramètres en camelCase.
+    message: "Segment de chemin non conforme (kebab-case attendu) : {{property}}"
+    severity: error
+    given: $.paths[*]~
+    then:
+      function: pattern
+      functionOptions:
+        match: '^(\/([a-z0-9]+(-[a-z0-9]+)*|\{[a-z][A-Za-z0-9]*\}))+$'
