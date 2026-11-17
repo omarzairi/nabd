@@ -1,0 +1,480 @@
+openapi: 3.1.0
+info:
+  title: Nabd — API de contrôle du simulateur de capteurs
+  version: 1.0.0
+  summary: API REST de contrôle du service `device-simulator` (S9).
+  description: |
+    Le simulateur (Rust) joue le rôle des **capteurs IoT** à domicile : pour chaque patient du jeu de données, un
+    capteur virtuel ouvre un flux gRPC bidirectionnel `nabd.telemetry.v1.DeviceGateway.Connect` et envoie des
+    constantes vitales et des échantillons d'accéléromètre. Cette petite API permet à la page d'administration du
+    client Web de **déclencher un scénario clinique** pendant la démonstration.
+
+    | Scénario | Effet | Alerte attendue |
+    |---|---|---|
+    | `NORMAL` | Constantes de base du patient (aucune alerte) ; arrête tout autre scénario | — |
+    | `CARDIAC_EVENT` | Tachycardie, chute de la pression systolique et de la SpO2 | `SUSPECTED_CARDIAC_EVENT` |
+    | `RESPIRATORY_DISTRESS` | Polypnée et désaturation | `RESPIRATORY_DISTRESS` |
+    | `TACHYCARDIA` | Fréquence cardiaque durablement élevée | `TACHYCARDIA` |
+    | `FALL` | Chute libre, impact ≥ 3,5 g, puis immobilité de 30 s | `FALL` |
+
+    Les constantes cibles de chaque patient et les résultats attendus de bout en bout sont définis dans
+    `contracts/seed/seed-data.yaml` (section `scenarios`, champ `simulatorScenario`). Tout scénario peut être
+    appliqué à tout patient ; les valeurs cibles du jeu de données sont utilisées quand le couple
+    patient / scénario y figure, sinon un profil générique du scénario.
+
+    Erreurs : RFC 9457 (`application/problem+json`). Réservé au rôle `admin`. Données fictives.
+  contact:
+    name: Équipe Nabd — ENICAR
+    url: https://nabd.tn
+    email: contact@nabd.tn
+  license:
+    name: Usage académique
+    identifier: LicenseRef-Academic
+
+servers:
+  - url: http://localhost:8000/api/simulator
+    description: Via l'API Gateway (APISIX) — le préfixe de routage est fixé au jalon M2.
+  - url: http://device-simulator:8088
+    description: Accès interne direct (réseau Docker).
+
+tags:
+  - name: Capteurs
+    description: Capteurs virtuels et état de leur connexion.
+  - name: Scénarios
+    description: Scénarios cliniques de démonstration.
+  - name: Santé
+    description: Sondes de vivacité et de disponibilité.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /devices:
+    get:
+      operationId: listDevices
+      summary: Lister les capteurs virtuels
+      description: Capteurs simulés, patient équipé, état du flux gRPC et scénario en cours.
+      tags: [Capteurs]
+      x-required-roles: [admin]
+      responses:
+        '200':
+          description: Capteurs virtuels.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceList'
+              examples:
+                capteurs:
+                  summary: Deux des six capteurs du jeu de données
+                  value:
+                    items:
+                      - deviceId: NBD-DEV-0001
+                        patientId: 0190a000-0000-7000-8000-000000000001
+                        model: Nabd Band v2
+                        firmwareVersion: 1.4.2
+                        capabilities: [HEART_RATE, RESPIRATORY_RATE, SPO2, SYSTOLIC_BP, DIASTOLIC_BP, TEMPERATURE]
+                        connected: true
+                        samplingIntervalMs: 1000
+                        activeScenario: CARDIAC_EVENT
+                        lastSampleAt: '2026-11-17T10:20:29Z'
+                      - deviceId: NBD-DEV-0003
+                        patientId: 0190a000-0000-7000-8000-000000000003
+                        model: Nabd Band v2 Gluco
+                        firmwareVersion: 1.4.2
+                        capabilities: [HEART_RATE, RESPIRATORY_RATE, SPO2, SYSTOLIC_BP, DIASTOLIC_BP, TEMPERATURE, BLOOD_GLUCOSE]
+                        connected: true
+                        samplingIntervalMs: 5000
+                        activeScenario: NORMAL
+                        lastSampleAt: '2026-11-17T10:20:27Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /scenarios:
+    get:
+      operationId: listActiveScenarios
+      summary: Lister le scénario en cours de chaque patient
+      description: Un élément par patient simulé ; `NORMAL` quand aucun scénario de dégradation n'est en cours.
+      tags: [Scénarios]
+      x-required-roles: [admin]
+      responses:
+        '200':
+          description: Scénario en cours par patient.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScenarioList'
+              examples:
+                enCours:
+                  summary: Un scénario cardiaque en cours, un patient stable
+                  value:
+                    items:
+                      - patientId: 0190a000-0000-7000-8000-000000000001
+                        deviceId: NBD-DEV-0001
+                        scenario: CARDIAC_EVENT
+                        startedAt: '2026-11-17T10:19:45Z'
+                      - patientId: 0190a000-0000-7000-8000-000000000003
+                        deviceId: NBD-DEV-0003
+                        scenario: NORMAL
+                        startedAt: '2026-11-17T08:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /scenarios/{patientId}:
+    parameters:
+      - name: patientId
+        in: path
+        required: true
+        description: Identifiant plateforme du patient (UUIDv7).
+        schema:
+          type: string
+          format: uuid
+        example: 0190a000-0000-7000-8000-000000000001
+    post:
+      operationId: startScenario
+      summary: Déclencher un scénario pour un patient
+      description: |
+        Remplace le scénario en cours du capteur du patient. Les constantes évoluent progressivement vers les
+        valeurs cibles (quelques dizaines de secondes) puis s'y maintiennent ; `NORMAL` ramène le patient à ses
+        constantes de base. Opération **idempotente** (réponse `200`, aucune ressource créée) : redemander le
+        scénario déjà en cours ne le redémarre pas.
+      tags: [Scénarios]
+      x-required-roles: [admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScenarioRequest'
+            examples:
+              infarctus:
+                summary: Scénario « infarctus » pour Ahmed Ben Salah
+                value:
+                  scenario: CARDIAC_EVENT
+              retourALaNormale:
+                summary: Retour à la normale
+                value:
+                  scenario: NORMAL
+      responses:
+        '200':
+          description: Scénario en cours pour ce patient.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScenarioState'
+              examples:
+                demarre:
+                  value:
+                    patientId: 0190a000-0000-7000-8000-000000000001
+                    deviceId: NBD-DEV-0001
+                    scenario: CARDIAC_EVENT
+                    startedAt: '2026-11-17T10:19:45Z'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /health/live:
+    get:
+      operationId: getLiveness
+      summary: Sonde de vivacité
+      description: Indique que le processus répond.
+      tags: [Santé]
+      security: []
+      x-required-roles: [anonymous]
+      responses:
+        '200':
+          description: Le service est vivant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              examples:
+                vivant:
+                  value:
+                    status: UP
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /health/ready:
+    get:
+      operationId: getReadiness
+      summary: Sonde de disponibilité
+      description: Indique que les capteurs virtuels sont connectés au service de télémétrie.
+      tags: [Santé]
+      security: []
+      x-required-roles: [anonymous]
+      responses:
+        '200':
+          description: Le service est prêt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              examples:
+                pret:
+                  value:
+                    status: UP
+                    checks:
+                      telemetry: UP
+        '503':
+          description: Le service n'est pas prêt.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                nonPret:
+                  value:
+                    type: https://nabd.tn/problems/not-ready
+                    title: Service non prêt
+                    status: 503
+                    detail: Le service de télémétrie est injoignable.
+                    code: NOT_READY
+        default:
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Jeton d'accès OIDC émis par Keycloak (realm `nabd`, audience `nabd-api`) ; rôle `admin` requis.
+
+  responses:
+    BadRequest:
+      description: Requête invalide (scénario inconnu).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            scenarioInconnu:
+              value:
+                type: https://nabd.tn/problems/validation-error
+                title: Requête invalide
+                status: 400
+                detail: 'Le scénario doit valoir CARDIAC_EVENT, RESPIRATORY_DISTRESS, TACHYCARDIA, FALL ou NORMAL.'
+                code: VALIDATION_ERROR
+    Unauthorized:
+      description: Jeton absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            nonAuthentifie:
+              value:
+                type: https://nabd.tn/problems/unauthenticated
+                title: Authentification requise
+                status: 401
+                detail: Le jeton d'accès est absent, expiré ou invalide.
+                code: UNAUTHENTICATED
+    Forbidden:
+      description: Rôle `admin` requis.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            roleInsuffisant:
+              value:
+                type: https://nabd.tn/problems/forbidden
+                title: Accès refusé
+                status: 403
+                detail: Le rôle admin est requis pour piloter le simulateur.
+                code: FORBIDDEN
+    NotFound:
+      description: Aucun capteur simulé pour ce patient.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            patientInconnu:
+              value:
+                type: https://nabd.tn/problems/not-found
+                title: Ressource introuvable
+                status: 404
+                detail: Aucun capteur n'est simulé pour ce patient.
+                code: NOT_FOUND
+    InternalError:
+      description: Erreur inattendue du serveur.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            erreurInterne:
+              value:
+                type: https://nabd.tn/problems/internal-error
+                title: Erreur interne
+                status: 500
+                detail: Une erreur inattendue est survenue.
+                code: INTERNAL_ERROR
+
+  schemas:
+    Problem:
+      type: object
+      description: Détail d'un problème (RFC 9457) ; `code` et `traceId` sont des extensions Nabd.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI identifiant le type de problème.
+        title:
+          type: string
+          description: Résumé court, en français.
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          description: Code de statut HTTP.
+        detail:
+          type: string
+          description: Explication propre à cette occurrence.
+        instance:
+          type: string
+          format: uri-reference
+          description: URI de la requête en cause.
+        code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]*$'
+          description: Code d'erreur stable, exploitable par programme.
+        traceId:
+          type: string
+          description: Identifiant de trace W3C.
+
+    HealthStatus:
+      type: object
+      description: État de santé du service.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+          description: État global.
+        checks:
+          type: object
+          description: État de chaque dépendance vérifiée.
+          additionalProperties:
+            type: string
+            enum: [UP, DOWN]
+
+    Scenario:
+      type: string
+      description: |
+        Scénario clinique de démonstration : `CARDIAC_EVENT` (suspicion d'événement cardiaque),
+        `RESPIRATORY_DISTRESS` (détresse respiratoire), `TACHYCARDIA` (tachycardie persistante), `FALL` (chute avec
+        immobilité), `NORMAL` (constantes de base).
+      enum: [CARDIAC_EVENT, RESPIRATORY_DISTRESS, TACHYCARDIA, FALL, NORMAL]
+
+    VitalType:
+      type: string
+      description: Nature d'une constante vitale mesurée par le capteur.
+      enum: [HEART_RATE, RESPIRATORY_RATE, SPO2, SYSTOLIC_BP, DIASTOLIC_BP, TEMPERATURE, BLOOD_GLUCOSE]
+
+    ScenarioRequest:
+      type: object
+      description: Scénario à appliquer au capteur du patient.
+      additionalProperties: false
+      required: [scenario]
+      properties:
+        scenario:
+          $ref: '#/components/schemas/Scenario'
+
+    ScenarioState:
+      type: object
+      description: Scénario en cours pour un patient.
+      required: [patientId, deviceId, scenario, startedAt]
+      properties:
+        patientId:
+          type: string
+          format: uuid
+          description: Patient simulé.
+        deviceId:
+          type: string
+          pattern: '^NBD-DEV-[0-9]{4}$'
+          description: Capteur virtuel du patient.
+        scenario:
+          $ref: '#/components/schemas/Scenario'
+        startedAt:
+          type: string
+          format: date-time
+          description: Début du scénario en cours.
+
+    ScenarioList:
+      type: object
+      description: Scénario en cours de chaque patient simulé.
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Un élément par patient.
+          items:
+            $ref: '#/components/schemas/ScenarioState'
+
+    Device:
+      type: object
+      description: Capteur virtuel.
+      required: [deviceId, patientId, model, capabilities, connected, samplingIntervalMs, activeScenario]
+      properties:
+        deviceId:
+          type: string
+          pattern: '^NBD-DEV-[0-9]{4}$'
+          description: Identifiant du capteur.
+        patientId:
+          type: string
+          format: uuid
+          description: Patient équipé.
+        model:
+          type: string
+          description: Modèle du capteur.
+        firmwareVersion:
+          type: string
+          description: Version du micrologiciel.
+        capabilities:
+          type: array
+          description: Constantes mesurées.
+          items:
+            $ref: '#/components/schemas/VitalType'
+        connected:
+          type: boolean
+          description: Vrai si le flux gRPC `DeviceGateway.Connect` est ouvert.
+        samplingIntervalMs:
+          type: integer
+          minimum: 100
+          maximum: 60000
+          description: Période d'échantillonnage courante (réduite par la commande `IncreaseSamplingRate`).
+        activeScenario:
+          $ref: '#/components/schemas/Scenario'
+        lastSampleAt:
+          type: string
+          format: date-time
+          description: Instant de la dernière mesure envoyée.
+
+    DeviceList:
+      type: object
+      description: Liste des capteurs virtuels.
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: Capteurs.
+          items:
+            $ref: '#/components/schemas/Device'

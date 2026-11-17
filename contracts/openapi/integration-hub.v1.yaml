@@ -1,0 +1,1612 @@
+openapi: 3.1.0
+info:
+  title: Nabd — API REST/FHIR du service de médiation
+  version: 1.0.0
+  summary: API REST/FHIR et laboratoire de traduction du service `integration-hub` (S5).
+  description: |
+    Façade **REST / HL7 FHIR R5** du service de médiation de Nabd : couche anti-corruption autour du système
+    legacy CNAM (SOAP). Elle est consommée par le portail patient, le tableau de bord médical et le serveur MCP.
+    L'orchestrateur utilise, lui, l'API gRPC `nabd.coverage.v1.CoverageService`
+    (`contracts/proto/nabd/coverage/v1/coverage.proto`), qui expose les mêmes capacités.
+
+    ## Points d'accès FHIR (`application/fhir+json`)
+
+    | Point d'accès | Opération SOAP traduite | Ressource renvoyée |
+    |---|---|---|
+    | `GET /fhir/Patient/{patientId}` | `consulterDossierPatient` | `Patient` |
+    | `POST /fhir/CoverageEligibilityRequest/$check` | `verifierDroitsCNAM` | `CoverageEligibilityResponse` |
+    | `GET /fhir/ExplanationOfBenefit?patient=…` | `consulterHistorique` | `Bundle` de `ExplanationOfBenefit` |
+    | `POST /fhir/Claim/$submit` | `emettreFeuilleDeSoins` | `ClaimResponse` |
+
+    Les schémas FHIR décrits ici sont **volontairement partiels** : ils ne reprennent que les éléments utilisés par
+    les correspondances `contracts/fhir/mapping-cnam.md` et `mapping-portal.md` ; tout autre élément FHIR R5 valide
+    est accepté. Les patients sont désignés par leur identifiant plateforme (`Patient/{patientId}`) ; le hub le
+    traduit en identifiant unique CNAM. Les montants sont des `Money` en TND à 3 décimales (millimes / 1000).
+
+    ## Laboratoire de traduction
+
+    `POST /translate` convertit un même message métier entre SOAP, XML, JSON, FHIR et Protobuf et nomme les
+    *Enterprise Integration Patterns* appliqués — il alimente la page « Laboratoire de protocoles » du client Web
+    et l'outil MCP `translate_message`.
+
+    ## Conventions
+
+    - **Erreurs.** Sous `/fhir/` : ressource FHIR **`OperationOutcome`** (`application/fhir+json`). Ailleurs :
+      problème **RFC 9457** (`application/problem+json`).
+    - **Une urgence n'est jamais refusée.** `$check` répond `200` avec `insurance.inforce = false` quand les droits
+      sont fermés, et `outcome = error` quand l'assuré est inconnu : ce ne sont pas des erreurs HTTP.
+    - **Idempotence.** `$submit` est idempotent sur `Claim.identifier` (référence émetteur) : rejouer la même
+      demande renvoie la même `ClaimResponse`, sans double imputation du plafond.
+    - **Résilience.** CNAM injoignable ou disjoncteur ouvert → `503` avec `Retry-After`.
+    - **Autorisation.** Jeton porteur JWT Keycloak (realm `nabd`) ; rôles admis dans `x-required-roles` ; un
+      patient n'accède qu'à ses propres données.
+
+    Toutes les données d'exemple sont **fictives** (jeu `contracts/seed/seed-data.yaml`).
+  contact:
+    name: Équipe Nabd — ENICAR
+    url: https://nabd.tn
+    email: contact@nabd.tn
+  license:
+    name: Usage académique
+    identifier: LicenseRef-Academic
+
+servers:
+  - url: http://localhost:8000/api/hub
+    description: Via l'API Gateway (APISIX) — le préfixe de routage est fixé au jalon M2.
+  - url: http://integration-hub:8082
+    description: Accès interne direct (réseau Docker), réservé aux autres services.
+
+tags:
+  - name: FHIR
+    description: Façade FHIR R5 de la couverture CNAM et du dossier patient certifié.
+  - name: Traduction
+    description: Laboratoire de traduction de protocoles.
+  - name: Santé
+    description: Sondes de vivacité et de disponibilité.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /fhir/Patient/{patientId}:
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    get:
+      operationId: readFhirPatient
+      summary: Lire le patient au format FHIR
+      description: |
+        Renvoie la ressource FHIR `Patient` construite à partir du dossier patient certifié de la CNAM
+        (SOAP `consulterDossierPatient`) : identité, identifiant unique CNAM et médecin référent.
+      tags: [FHIR]
+      x-required-roles: [patient, medecin, infirmier, admin, service]
+      responses:
+        '200':
+          description: Ressource `Patient`.
+          content:
+            application/fhir+json:
+              schema:
+                $ref: '#/components/schemas/FhirPatient'
+              examples:
+                ahmed:
+                  summary: Ahmed Ben Salah (patient fictif n°1)
+                  value:
+                    resourceType: Patient
+                    id: 0190a000-0000-7000-8000-000000000001
+                    identifier:
+                      - use: official
+                        system: https://nabd.tn/fhir/sid/cnam-identifiant-unique
+                        value: '1987654301'
+                    name:
+                      - family: Ben Salah
+                        given: [Ahmed]
+                    gender: male
+                    birthDate: '1959-03-14'
+                    generalPractitioner:
+                      - reference: Practitioner/0190a000-0000-7000-8001-000000000001
+        '401':
+          $ref: '#/components/responses/FhirUnauthorized'
+        '403':
+          $ref: '#/components/responses/FhirForbidden'
+        '404':
+          $ref: '#/components/responses/FhirNotFound'
+        '503':
+          $ref: '#/components/responses/FhirUnavailable'
+        default:
+          $ref: '#/components/responses/FhirError'
+
+  /fhir/CoverageEligibilityRequest/$check:
+    post:
+      operationId: checkCoverageEligibility
+      summary: Vérifier la couverture CNAM d'un patient
+      description: |
+        Traduit la demande en SOAP `verifierDroitsCNAM` et renvoie une `CoverageEligibilityResponse` : droits
+        ouverts ou fermés (`insurance.inforce`), plafond annuel et consommation (`allowedMoney` / `usedMoney`),
+        reste à charge en pourcentage (`copay-percent` = 100 − taux). Assuré inconnu : `outcome = error` et
+        `error.code = ASSURE_INCONNU`, toujours en `200`.
+      tags: [FHIR]
+      x-required-roles: [medecin, infirmier, admin, service]
+      requestBody:
+        required: true
+        content:
+          application/fhir+json:
+            schema:
+              $ref: '#/components/schemas/FhirCoverageEligibilityRequest'
+            examples:
+              consultationFatma:
+                summary: Consultation pour Fatma Trabelsi (patiente fictive n°2)
+                value:
+                  resourceType: CoverageEligibilityRequest
+                  status: active
+                  purpose: [validation, benefits]
+                  patient:
+                    reference: Patient/0190a000-0000-7000-8000-000000000002
+                  servicedDate: '2026-11-17'
+                  created: '2026-11-17T09:15:00Z'
+                  provider:
+                    identifier:
+                      system: https://nabd.tn/fhir/sid/cnam-code-conventionnel
+                      value: CNV-ETB-0001
+                  insurer:
+                    display: CNAM (simulation Nabd)
+                  item:
+                    - category:
+                        coding:
+                          - system: https://nabd.tn/fhir/CodeSystem/cnam-type-prestation
+                            code: CONSULTATION
+      responses:
+        '200':
+          description: Résultat de la vérification (droits ouverts, fermés ou assuré inconnu).
+          content:
+            application/fhir+json:
+              schema:
+                $ref: '#/components/schemas/FhirCoverageEligibilityResponse'
+              examples:
+                droitsOuverts:
+                  summary: Droits ouverts — plafond 450,000 TND dont 180,000 consommés, taux 70 %
+                  value:
+                    resourceType: CoverageEligibilityResponse
+                    status: active
+                    purpose: [validation, benefits]
+                    patient:
+                      reference: Patient/0190a000-0000-7000-8000-000000000002
+                      identifier:
+                        system: https://nabd.tn/fhir/sid/cnam-identifiant-unique
+                        value: '1987654302'
+                    created: '2026-11-17T09:15:02Z'
+                    insurer:
+                      display: CNAM (simulation Nabd)
+                    outcome: complete
+                    insurance:
+                      - inforce: true
+                        benefitPeriod:
+                          start: '2026-01-01'
+                          end: '2026-12-31'
+                        item:
+                          - category:
+                              coding:
+                                - system: https://nabd.tn/fhir/CodeSystem/cnam-type-prestation
+                                  code: CONSULTATION
+                            excluded: false
+                            benefit:
+                              - type:
+                                  coding:
+                                    - code: benefit
+                                allowedMoney: {value: 450.000, currency: TND}
+                                usedMoney: {value: 180.000, currency: TND}
+                              - type:
+                                  coding:
+                                    - code: copay-percent
+                                allowedUnsignedInt: 30
+                droitsFermes:
+                  summary: Droits fermés — Salma Jaziri (l'urgence est poursuivie, facturation à régulariser)
+                  value:
+                    resourceType: CoverageEligibilityResponse
+                    status: active
+                    purpose: [validation, benefits]
+                    patient:
+                      reference: Patient/0190a000-0000-7000-8000-000000000006
+                      identifier:
+                        system: https://nabd.tn/fhir/sid/cnam-identifiant-unique
+                        value: '1987654306'
+                    created: '2026-11-17T09:15:05Z'
+                    insurer:
+                      display: CNAM (simulation Nabd)
+                    outcome: complete
+                    disposition: 'Droits fermés : COTISATIONS_INSUFFISANTES'
+                    insurance:
+                      - inforce: false
+        '400':
+          $ref: '#/components/responses/FhirBadRequest'
+        '401':
+          $ref: '#/components/responses/FhirUnauthorized'
+        '403':
+          $ref: '#/components/responses/FhirForbidden'
+        '404':
+          $ref: '#/components/responses/FhirNotFound'
+        '422':
+          $ref: '#/components/responses/FhirBusinessRule'
+        '503':
+          $ref: '#/components/responses/FhirUnavailable'
+        default:
+          $ref: '#/components/responses/FhirError'
+
+  /fhir/ExplanationOfBenefit:
+    get:
+      operationId: searchExplanationOfBenefit
+      summary: Rechercher l'historique certifié des prises en charge
+      description: |
+        Traduit en SOAP `consulterHistorique` et renvoie un `Bundle` de type `searchset` : un
+        `ExplanationOfBenefit` par bulletin de soins liquidé, avec le solde du plafond annuel dans `benefitBalance`.
+        Par défaut, la période couvre l'exercice en cours.
+      tags: [FHIR]
+      x-required-roles: [patient, medecin, admin, service]
+      parameters:
+        - name: patient
+          in: query
+          required: true
+          description: Identifiant plateforme du patient (paramètre de recherche FHIR `patient`).
+          schema:
+            type: string
+            format: uuid
+          example: 0190a000-0000-7000-8000-000000000003
+        - name: from
+          in: query
+          description: Début de période (date des soins, incluse).
+          schema:
+            type: string
+            format: date
+          example: '2026-01-01'
+        - name: to
+          in: query
+          description: Fin de période (date des soins, incluse).
+          schema:
+            type: string
+            format: date
+          example: '2026-11-17'
+      responses:
+        '200':
+          description: Historique certifié.
+          content:
+            application/fhir+json:
+              schema:
+                $ref: '#/components/schemas/FhirExplanationOfBenefitBundle'
+              examples:
+                historiqueMohamed:
+                  summary: Extrait de l'historique de Mohamed Gharbi (APCI diabète, 100 % hors plafond)
+                  value:
+                    resourceType: Bundle
+                    type: searchset
+                    total: 1
+                    entry:
+                      - resource:
+                          resourceType: ExplanationOfBenefit
+                          identifier:
+                            - system: https://nabd.tn/fhir/sid/cnam-numero-bs
+                              value: BS-2026-000005
+                          status: active
+                          use: claim
+                          patient:
+                            reference: Patient/0190a000-0000-7000-8000-000000000003
+                          created: '2026-03-20'
+                          insurer:
+                            display: CNAM (simulation Nabd)
+                          provider:
+                            identifier:
+                              system: https://nabd.tn/fhir/sid/cnam-code-conventionnel
+                              value: CNV-MED-0003
+                          outcome: complete
+                          total:
+                            - category:
+                                coding:
+                                  - code: submitted
+                              amount: {value: 30.000, currency: TND}
+                            - category:
+                                coding:
+                                  - code: benefit
+                              amount: {value: 30.000, currency: TND}
+                            - category:
+                                coding:
+                                  - code: copay
+                              amount: {value: 0.000, currency: TND}
+                          benefitBalance:
+                            - category:
+                                coding:
+                                  - code: medical
+                              financial:
+                                - type:
+                                    coding:
+                                      - code: benefit
+                                  allowedMoney: {value: 900.000, currency: TND}
+                                  usedMoney: {value: 412.500, currency: TND}
+        '400':
+          $ref: '#/components/responses/FhirBadRequest'
+        '401':
+          $ref: '#/components/responses/FhirUnauthorized'
+        '403':
+          $ref: '#/components/responses/FhirForbidden'
+        '404':
+          $ref: '#/components/responses/FhirNotFound'
+        '503':
+          $ref: '#/components/responses/FhirUnavailable'
+        default:
+          $ref: '#/components/responses/FhirError'
+
+  /fhir/Claim/$submit:
+    post:
+      operationId: submitClaim
+      summary: Soumettre une feuille de soins
+      description: |
+        Traduit la `Claim` en SOAP `emettreFeuilleDeSoins`, vérifie la signature XMLDSig de la feuille certifiée et
+        renvoie une `ClaimResponse`. `priority = stat` signale une urgence : la feuille est alors émise même si les
+        droits sont fermés (`outcome = queued`, « à régulariser »). Idempotent sur `Claim.identifier`.
+        Un rejet métier de la CNAM (délai de dépôt, médecin de famille requis…) est renvoyé en `422`.
+      tags: [FHIR]
+      x-required-roles: [admin, service]
+      requestBody:
+        required: true
+        content:
+          application/fhir+json:
+            schema:
+              $ref: '#/components/schemas/FhirClaim'
+            examples:
+              urgenceLeila:
+                summary: Consultation spécialisée d'urgence + ECG pour Leila Mansouri
+                value:
+                  resourceType: Claim
+                  identifier:
+                    - system: https://nabd.tn/fhir/sid/intervention-id
+                      value: 0190a000-0000-7000-8005-000000000004
+                  status: active
+                  type:
+                    coding:
+                      - code: professional
+                  use: claim
+                  patient:
+                    reference: Patient/0190a000-0000-7000-8000-000000000004
+                  created: '2026-11-17'
+                  provider:
+                    identifier:
+                      system: https://nabd.tn/fhir/sid/cnam-code-conventionnel
+                      value: CNV-ETB-0001
+                  priority:
+                    coding:
+                      - code: stat
+                  item:
+                    - sequence: 1
+                      category:
+                        coding:
+                          - system: https://nabd.tn/fhir/CodeSystem/cnam-type-prestation
+                            code: CONSULTATION
+                      productOrService:
+                        coding:
+                          - system: https://nabd.tn/fhir/CodeSystem/cnam-lettre-cle
+                            code: Cs
+                        text: CS-URG
+                      quantity: {value: 1}
+                      net: {value: 45.000, currency: TND}
+                    - sequence: 2
+                      category:
+                        coding:
+                          - system: https://nabd.tn/fhir/CodeSystem/cnam-type-prestation
+                            code: ACTE_MEDICAL
+                      productOrService:
+                        coding:
+                          - system: https://nabd.tn/fhir/CodeSystem/cnam-lettre-cle
+                            code: KE
+                        text: ECG
+                      quantity: {value: 10}
+                      net: {value: 30.000, currency: TND}
+      responses:
+        '200':
+          description: Feuille de soins liquidée (ou mise « à régulariser »).
+          content:
+            application/fhir+json:
+              schema:
+                $ref: '#/components/schemas/FhirClaimResponse'
+              examples:
+                acceptee:
+                  summary: Feuille acceptée — part CNAM plafonnée au reliquat (45,000 TND)
+                  value:
+                    resourceType: ClaimResponse
+                    identifier:
+                      - system: https://nabd.tn/fhir/sid/cnam-numero-bs
+                        value: BS-2026-000101
+                    status: active
+                    type:
+                      coding:
+                        - code: professional
+                    use: claim
+                    patient:
+                      reference: Patient/0190a000-0000-7000-8000-000000000004
+                    created: '2026-11-17T10:42:31Z'
+                    insurer:
+                      display: CNAM (simulation Nabd)
+                    outcome: complete
+                    item:
+                      - itemSequence: 1
+                        adjudication:
+                          - category:
+                              coding:
+                                - code: eligible
+                            amount: {value: 45.000, currency: TND}
+                          - category:
+                              coding:
+                                - code: eligpercent
+                            quantity: {value: 70}
+                          - category:
+                              coding:
+                                - code: benefit
+                            amount: {value: 31.500, currency: TND}
+                      - itemSequence: 2
+                        adjudication:
+                          - category:
+                              coding:
+                                - code: eligible
+                            amount: {value: 30.000, currency: TND}
+                          - category:
+                              coding:
+                                - code: eligpercent
+                            quantity: {value: 80}
+                          - category:
+                              coding:
+                                - code: benefit
+                            amount: {value: 13.500, currency: TND}
+                    total:
+                      - category:
+                          coding:
+                            - code: submitted
+                        amount: {value: 75.000, currency: TND}
+                      - category:
+                          coding:
+                            - code: benefit
+                        amount: {value: 45.000, currency: TND}
+                      - category:
+                          coding:
+                            - code: copay
+                        amount: {value: 30.000, currency: TND}
+                    payment:
+                      amount: {value: 45.000, currency: TND}
+        '400':
+          $ref: '#/components/responses/FhirBadRequest'
+        '401':
+          $ref: '#/components/responses/FhirUnauthorized'
+        '403':
+          $ref: '#/components/responses/FhirForbidden'
+        '404':
+          $ref: '#/components/responses/FhirNotFound'
+        '422':
+          $ref: '#/components/responses/FhirBusinessRule'
+        '503':
+          $ref: '#/components/responses/FhirUnavailable'
+        default:
+          $ref: '#/components/responses/FhirError'
+
+  /translate:
+    post:
+      operationId: translateMessage
+      summary: Traduire un message entre protocoles
+      description: |
+        **Laboratoire de traduction.** Reçoit un message métier dans l'une des représentations prises en charge,
+        le normalise vers le modèle canonique FHIR R5, puis renvoie **toutes** les représentations du même
+        message ainsi que la liste ordonnée des *Enterprise Integration Patterns* appliqués. Opération pure : aucun
+        appel à la CNAM, aucun effet de bord.
+
+        | `messageType` | Élément SOAP / XML | Message Protobuf (`nabd.coverage.v1`) | Ressource FHIR |
+        |---|---|---|---|
+        | `CHECK_COVERAGE_REQUEST` | `verifierDroitsCNAM` | `CheckCoverageRequest` | `CoverageEligibilityRequest` |
+        | `CHECK_COVERAGE_RESPONSE` | `verifierDroitsCNAMResponse` | `CheckCoverageResponse` | `CoverageEligibilityResponse` |
+        | `ISSUE_CARE_SHEET_REQUEST` | `emettreFeuilleDeSoins` | `IssueCareSheetRequest` | `Claim` |
+        | `ISSUE_CARE_SHEET_RESPONSE` | `emettreFeuilleDeSoinsResponse` | `IssueCareSheetResponse` | `ClaimResponse` |
+        | `GET_CERTIFIED_HISTORY_REQUEST` | `consulterHistorique` | `GetCertifiedHistoryRequest` | paramètres de recherche `ExplanationOfBenefit` |
+        | `GET_CERTIFIED_HISTORY_RESPONSE` | `consulterHistoriqueResponse` | `GetCertifiedHistoryResponse` | `Bundle` d'`ExplanationOfBenefit` |
+        | `COMPARE_PRESTATIONS_REQUEST` | `comparerPrisesEnCharge` | `ComparePrestationsRequest` | deux `Claim` (`use = predetermination`) |
+        | `COMPARE_PRESTATIONS_RESPONSE` | `comparerPrisesEnChargeResponse` | `ComparePrestationsResponse` | deux `ClaimResponse` |
+        | `GET_PATIENT_RECORD_REQUEST` | `consulterDossierPatient` | `GetPatientRecordRequest` | lecture `Patient` |
+        | `GET_PATIENT_RECORD_RESPONSE` | `consulterDossierPatientResponse` | `GetPatientRecordResponse` | `Bundle` (`Patient`, `Condition`, `AllergyIntolerance`, `MedicationRequest`) |
+
+        Le champ `payload` est le texte du message ; pour `application/x-protobuf`, c'est le message binaire encodé
+        en base64. Dans les représentations SOAP/XML, le patient est désigné par son identifiant unique CNAM ; dans
+        les représentations JSON, FHIR et Protobuf, par son identifiant plateforme.
+      tags: [Traduction]
+      x-required-roles: [medecin, infirmier, admin, service]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TranslateRequest'
+            examples:
+              depuisJson:
+                summary: Demande de vérification de couverture, fournie en JSON
+                value:
+                  sourceContentType: application/json
+                  messageType: CHECK_COVERAGE_REQUEST
+                  payload: '{"patientId":"0190a000-0000-7000-8000-000000000002","careDate":"2026-11-17","providerCode":"CNV-ETB-0001","prestationType":"CONSULTATION","beneficiaryRole":"INSURED"}'
+      responses:
+        '200':
+          description: Toutes les représentations du message et les patterns appliqués.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranslateResponse'
+              examples:
+                verificationCouverture:
+                  summary: Les cinq représentations d'une demande de vérification de couverture
+                  value:
+                    messageType: CHECK_COVERAGE_REQUEST
+                    sourceContentType: application/json
+                    representations:
+                      soapXml: '<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"><soapenv:Body><verifierDroitsCNAM xmlns="http://nabd.tn/cnam/v1"><identifiantUnique>1987654302</identifiantUnique><qualite>ASSURE_SOCIAL</qualite><rang>0</rang><dateSoins>2026-11-17</dateSoins><codeConventionnel>CNV-ETB-0001</codeConventionnel><typePrestation>CONSULTATION</typePrestation></verifierDroitsCNAM></soapenv:Body></soapenv:Envelope>'
+                      xml: '<verifierDroitsCNAM xmlns="http://nabd.tn/cnam/v1"><identifiantUnique>1987654302</identifiantUnique><qualite>ASSURE_SOCIAL</qualite><rang>0</rang><dateSoins>2026-11-17</dateSoins><codeConventionnel>CNV-ETB-0001</codeConventionnel><typePrestation>CONSULTATION</typePrestation></verifierDroitsCNAM>'
+                      json:
+                        patientId: 0190a000-0000-7000-8000-000000000002
+                        careDate: '2026-11-17'
+                        providerCode: CNV-ETB-0001
+                        prestationType: CONSULTATION
+                        beneficiaryRole: INSURED
+                      fhirJson:
+                        resourceType: CoverageEligibilityRequest
+                        status: active
+                        purpose: [validation, benefits]
+                        patient:
+                          reference: Patient/0190a000-0000-7000-8000-000000000002
+                        servicedDate: '2026-11-17'
+                        provider:
+                          identifier:
+                            system: https://nabd.tn/fhir/sid/cnam-code-conventionnel
+                            value: CNV-ETB-0001
+                        item:
+                          - category:
+                              coding:
+                                - system: https://nabd.tn/fhir/CodeSystem/cnam-type-prestation
+                                  code: CONSULTATION
+                      protobuf:
+                        messageName: nabd.coverage.v1.CheckCoverageRequest
+                        base64: CiQwMTkwYTAwMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMDISCjIwMjYtMTEtMTcaDENOVi1FVEItMDAwMSABKAE=
+                        json:
+                          patientId: 0190a000-0000-7000-8000-000000000002
+                          careDate: '2026-11-17'
+                          providerCode: CNV-ETB-0001
+                          prestationType: PRESTATION_TYPE_CONSULTATION
+                          beneficiaryRole: BENEFICIARY_ROLE_INSURED
+                    patterns:
+                      - name: NORMALIZER
+                        description: Détection du format source (JSON) et conversion vers le modèle canonique.
+                      - name: CANONICAL_DATA_MODEL
+                        description: Représentation pivot en FHIR R5 (CoverageEligibilityRequest).
+                      - name: CONTENT_ENRICHER
+                        description: Ajout de l'identifiant unique CNAM à partir de l'identifiant plateforme du patient.
+                      - name: MESSAGE_TRANSLATOR
+                        description: Traduction du modèle canonique vers SOAP, XML, JSON et Protobuf.
+                      - name: ANTI_CORRUPTION_LAYER
+                        description: Le vocabulaire français de la CNAM reste confiné à la représentation SOAP/XML.
+                    durationMs: 12
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /health/live:
+    get:
+      operationId: getLiveness
+      summary: Sonde de vivacité
+      description: Indique que le processus répond. Aucune dépendance n'est vérifiée.
+      tags: [Santé]
+      security: []
+      x-required-roles: [anonymous]
+      responses:
+        '200':
+          description: Le service est vivant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              examples:
+                vivant:
+                  value:
+                    status: UP
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /health/ready:
+    get:
+      operationId: getReadiness
+      summary: Sonde de disponibilité
+      description: Indique que le service peut traiter des requêtes (service SOAP CNAM joignable, disjoncteur fermé).
+      tags: [Santé]
+      security: []
+      x-required-roles: [anonymous]
+      responses:
+        '200':
+          description: Le service est prêt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              examples:
+                pret:
+                  value:
+                    status: UP
+                    checks:
+                      cnam-soap: UP
+        '503':
+          description: Le service n'est pas prêt.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                cnamInjoignable:
+                  value:
+                    type: https://nabd.tn/problems/not-ready
+                    title: Service non prêt
+                    status: 503
+                    detail: Le service SOAP de la CNAM est injoignable.
+                    code: NOT_READY
+        default:
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Jeton d'accès OIDC émis par Keycloak (realm `nabd`, audience `nabd-api`), revalidé par le service
+        (signature, émetteur, audience, rôles). Revendications utilisées : `realm_access.roles`, `patient_id`.
+
+  parameters:
+    PatientId:
+      name: patientId
+      in: path
+      required: true
+      description: Identifiant plateforme du patient (UUIDv7).
+      schema:
+        type: string
+        format: uuid
+      example: 0190a000-0000-7000-8000-000000000001
+
+  headers:
+    RetryAfter:
+      description: Délai en secondes avant de réessayer.
+      schema:
+        type: integer
+        minimum: 0
+      example: 30
+
+  responses:
+    FhirBadRequest:
+      description: Ressource FHIR invalide ou paramètre mal formé.
+      content:
+        application/fhir+json:
+          schema:
+            $ref: '#/components/schemas/FhirOperationOutcome'
+          examples:
+            invalide:
+              value:
+                resourceType: OperationOutcome
+                issue:
+                  - severity: error
+                    code: invalid
+                    diagnostics: "L'élément patient.reference est obligatoire."
+    FhirUnauthorized:
+      description: Jeton absent, expiré ou invalide.
+      content:
+        application/fhir+json:
+          schema:
+            $ref: '#/components/schemas/FhirOperationOutcome'
+          examples:
+            nonAuthentifie:
+              value:
+                resourceType: OperationOutcome
+                issue:
+                  - severity: error
+                    code: login
+                    diagnostics: Le jeton d'accès est absent, expiré ou invalide.
+    FhirForbidden:
+      description: Rôle insuffisant, patient non autorisé ou prestataire non conventionné.
+      content:
+        application/fhir+json:
+          schema:
+            $ref: '#/components/schemas/FhirOperationOutcome'
+          examples:
+            prestataireNonConventionne:
+              value:
+                resourceType: OperationOutcome
+                issue:
+                  - severity: error
+                    code: forbidden
+                    details:
+                      coding:
+                        - system: https://nabd.tn/fhir/CodeSystem/cnam-code-erreur
+                          code: PRESTATAIRE_NON_CONVENTIONNE
+                    diagnostics: Le prestataire CNV-MED-9999 n'est pas conventionné.
+    FhirNotFound:
+      description: Patient inconnu de la plateforme ou assuré inconnu de la CNAM.
+      content:
+        application/fhir+json:
+          schema:
+            $ref: '#/components/schemas/FhirOperationOutcome'
+          examples:
+            assureInconnu:
+              value:
+                resourceType: OperationOutcome
+                issue:
+                  - severity: error
+                    code: not-found
+                    details:
+                      coding:
+                        - system: https://nabd.tn/fhir/CodeSystem/cnam-code-erreur
+                          code: ASSURE_INCONNU
+                    diagnostics: Aucun assuré social ne correspond à ce patient.
+    FhirBusinessRule:
+      description: Rejet métier de la CNAM (le code d'erreur CNAM figure dans `issue.details`).
+      content:
+        application/fhir+json:
+          schema:
+            $ref: '#/components/schemas/FhirOperationOutcome'
+          examples:
+            delaiDepasse:
+              value:
+                resourceType: OperationOutcome
+                issue:
+                  - severity: error
+                    code: business-rule
+                    details:
+                      coding:
+                        - system: https://nabd.tn/fhir/CodeSystem/cnam-code-erreur
+                          code: DELAI_DEPOT_DEPASSE
+                    diagnostics: Le bulletin a été déposé plus de 60 jours après la date des soins.
+    FhirUnavailable:
+      description: CNAM injoignable ou disjoncteur ouvert ; réessayer plus tard.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/fhir+json:
+          schema:
+            $ref: '#/components/schemas/FhirOperationOutcome'
+          examples:
+            disjoncteurOuvert:
+              value:
+                resourceType: OperationOutcome
+                issue:
+                  - severity: error
+                    code: transient
+                    diagnostics: Le service CNAM est momentanément indisponible (disjoncteur ouvert).
+    FhirError:
+      description: Erreur inattendue.
+      content:
+        application/fhir+json:
+          schema:
+            $ref: '#/components/schemas/FhirOperationOutcome'
+          examples:
+            erreurInterne:
+              value:
+                resourceType: OperationOutcome
+                issue:
+                  - severity: fatal
+                    code: exception
+                    diagnostics: Une erreur inattendue est survenue.
+    BadRequest:
+      description: Requête invalide (corps illisible, type de contenu source non pris en charge).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            validation:
+              value:
+                type: https://nabd.tn/problems/validation-error
+                title: Requête invalide
+                status: 400
+                detail: Le champ messageType est obligatoire.
+                code: VALIDATION_ERROR
+    Unauthorized:
+      description: Jeton absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            nonAuthentifie:
+              value:
+                type: https://nabd.tn/problems/unauthenticated
+                title: Authentification requise
+                status: 401
+                detail: Le jeton d'accès est absent, expiré ou invalide.
+                code: UNAUTHENTICATED
+    Forbidden:
+      description: Rôle insuffisant.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            roleInsuffisant:
+              value:
+                type: https://nabd.tn/problems/forbidden
+                title: Accès refusé
+                status: 403
+                detail: Votre rôle ne permet pas cette opération.
+                code: FORBIDDEN
+    UnprocessableContent:
+      description: Le contenu de `payload` ne correspond pas au `messageType` annoncé ou n'est pas valide pour son schéma.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            messageNonConforme:
+              value:
+                type: https://nabd.tn/problems/untranslatable-message
+                title: Message non traduisible
+                status: 422
+                detail: "Le message XML n'est pas valide pour le schéma cnam.xsd : élément dateSoins manquant."
+                code: UNTRANSLATABLE_MESSAGE
+    TooManyRequests:
+      description: Limite de débit atteinte.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            limiteDebit:
+              value:
+                type: https://nabd.tn/problems/rate-limited
+                title: Trop de requêtes
+                status: 429
+                detail: Limite de débit atteinte ; réessayez dans 30 secondes.
+                code: RATE_LIMITED
+    InternalError:
+      description: Erreur inattendue du serveur.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            erreurInterne:
+              value:
+                type: https://nabd.tn/problems/internal-error
+                title: Erreur interne
+                status: 500
+                detail: Une erreur inattendue est survenue.
+                code: INTERNAL_ERROR
+
+  schemas:
+    Problem:
+      type: object
+      description: Détail d'un problème (RFC 9457) ; `code` et `traceId` sont des extensions Nabd.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI identifiant le type de problème.
+        title:
+          type: string
+          description: Résumé court, en français.
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          description: Code de statut HTTP.
+        detail:
+          type: string
+          description: Explication propre à cette occurrence.
+        instance:
+          type: string
+          format: uri-reference
+          description: URI de la requête en cause.
+        code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]*$'
+          description: Code d'erreur stable, exploitable par programme.
+        traceId:
+          type: string
+          description: Identifiant de trace W3C.
+
+    HealthStatus:
+      type: object
+      description: État de santé du service.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+          description: État global.
+        checks:
+          type: object
+          description: État de chaque dépendance vérifiée.
+          additionalProperties:
+            type: string
+            enum: [UP, DOWN]
+
+    # ----------------------------------------------------------------------------------------------------------
+    # Types de données FHIR R5 (sous-ensemble)
+    # ----------------------------------------------------------------------------------------------------------
+    FhirCoding:
+      type: object
+      description: Type FHIR `Coding`.
+      properties:
+        system:
+          type: string
+          description: URI du système de codage.
+        code:
+          type: string
+          description: Code.
+        display:
+          type: string
+          description: Libellé.
+
+    FhirCodeableConcept:
+      type: object
+      description: Type FHIR `CodeableConcept`.
+      properties:
+        coding:
+          type: array
+          description: Codages du concept.
+          items:
+            $ref: '#/components/schemas/FhirCoding'
+        text:
+          type: string
+          description: Texte libre.
+
+    FhirIdentifier:
+      type: object
+      description: Type FHIR `Identifier`.
+      required: [value]
+      properties:
+        use:
+          type: string
+          description: Usage (`official`, `usual`…).
+        system:
+          type: string
+          description: Espace de nommage de l'identifiant (voir `mapping-cnam.md`, §2).
+        value:
+          type: string
+          description: Valeur de l'identifiant.
+
+    FhirReference:
+      type: object
+      description: Type FHIR `Reference` ; au moins `reference`, `identifier` ou `display`.
+      minProperties: 1
+      properties:
+        reference:
+          type: string
+          description: Référence relative, ex. `Patient/0190a000-0000-7000-8000-000000000001`.
+        identifier:
+          $ref: '#/components/schemas/FhirIdentifier'
+        display:
+          type: string
+          description: Libellé.
+
+    FhirMoney:
+      type: object
+      description: Type FHIR `Money` — montant en dinars tunisiens à 3 décimales (millimes / 1000).
+      required: [value, currency]
+      properties:
+        value:
+          type: number
+          description: Montant en TND.
+        currency:
+          type: string
+          const: TND
+          description: Code ISO 4217.
+
+    FhirPeriod:
+      type: object
+      description: Type FHIR `Period`.
+      properties:
+        start:
+          type: string
+          description: Début (date ou date-heure).
+        end:
+          type: string
+          description: Fin (date ou date-heure).
+
+    FhirQuantity:
+      type: object
+      description: Type FHIR `Quantity` (sous-ensemble).
+      required: [value]
+      properties:
+        value:
+          type: number
+          description: Valeur numérique.
+        unit:
+          type: string
+          description: Unité.
+
+    # ----------------------------------------------------------------------------------------------------------
+    # Ressources FHIR R5 (sous-ensembles ; tout autre élément FHIR valide est accepté)
+    # ----------------------------------------------------------------------------------------------------------
+    FhirOperationOutcome:
+      type: object
+      description: Ressource FHIR `OperationOutcome` — format d'erreur des points d'accès `/fhir/`.
+      required: [resourceType, issue]
+      properties:
+        resourceType:
+          type: string
+          const: OperationOutcome
+          description: Type de ressource.
+        issue:
+          type: array
+          minItems: 1
+          description: Problèmes rencontrés.
+          items:
+            type: object
+            required: [severity, code]
+            properties:
+              severity:
+                type: string
+                enum: [fatal, error, warning, information]
+                description: Gravité.
+              code:
+                type: string
+                enum: [invalid, login, forbidden, not-found, conflict, business-rule, throttled, transient, exception]
+                description: Type de problème FHIR (voir `mapping-cnam.md`, §7).
+              details:
+                $ref: '#/components/schemas/FhirCodeableConcept'
+                description: Code d'erreur CNAM (système `cnam-code-erreur`), le cas échéant.
+              diagnostics:
+                type: string
+                description: Message lisible en français.
+
+    FhirPatient:
+      type: object
+      description: Ressource FHIR `Patient` (voir `mapping-portal.md`, §2 et `mapping-cnam.md`, §6).
+      required: [resourceType, id, identifier, name]
+      properties:
+        resourceType:
+          type: string
+          const: Patient
+          description: Type de ressource.
+        id:
+          type: string
+          format: uuid
+          description: Identifiant plateforme du patient.
+        identifier:
+          type: array
+          description: Identifiants, dont l'identifiant unique CNAM.
+          items:
+            $ref: '#/components/schemas/FhirIdentifier'
+        name:
+          type: array
+          description: Noms du patient.
+          items:
+            type: object
+            properties:
+              family:
+                type: string
+                description: Nom de famille.
+              given:
+                type: array
+                description: Prénoms.
+                items:
+                  type: string
+        gender:
+          type: string
+          enum: [male, female, other, unknown]
+          description: Sexe administratif.
+        birthDate:
+          type: string
+          format: date
+          description: Date de naissance.
+        generalPractitioner:
+          type: array
+          description: Médecin référent.
+          items:
+            $ref: '#/components/schemas/FhirReference'
+
+    FhirCoverageEligibilityRequest:
+      type: object
+      description: Ressource FHIR `CoverageEligibilityRequest` (voir `mapping-cnam.md`, §3).
+      required: [resourceType, status, purpose, patient, created, insurer]
+      properties:
+        resourceType:
+          type: string
+          const: CoverageEligibilityRequest
+          description: Type de ressource.
+        status:
+          type: string
+          enum: [active]
+          description: État de la demande.
+        purpose:
+          type: array
+          minItems: 1
+          description: Objet de la demande.
+          items:
+            type: string
+            enum: [auth-requirements, benefits, discovery, validation]
+        patient:
+          $ref: '#/components/schemas/FhirReference'
+          description: Patient (`Patient/{patientId}`).
+        servicedDate:
+          type: string
+          format: date
+          description: Date des soins ; par défaut la date du jour.
+        created:
+          type: string
+          format: date-time
+          description: Date de création de la demande.
+        provider:
+          $ref: '#/components/schemas/FhirReference'
+          description: Prestataire demandeur (code conventionnel) ; par défaut l'établissement Nabd.
+        insurer:
+          $ref: '#/components/schemas/FhirReference'
+          description: Assureur (CNAM).
+        item:
+          type: array
+          description: Prestations envisagées ; `category` porte le type de prestation CNAM.
+          items:
+            type: object
+            properties:
+              category:
+                $ref: '#/components/schemas/FhirCodeableConcept'
+
+    FhirCoverageEligibilityResponse:
+      type: object
+      description: Ressource FHIR `CoverageEligibilityResponse` (voir `mapping-cnam.md`, §3).
+      required: [resourceType, status, purpose, patient, created, insurer, outcome]
+      properties:
+        resourceType:
+          type: string
+          const: CoverageEligibilityResponse
+          description: Type de ressource.
+        status:
+          type: string
+          enum: [active]
+          description: État de la réponse.
+        purpose:
+          type: array
+          description: Objet de la demande d'origine.
+          items:
+            type: string
+        patient:
+          $ref: '#/components/schemas/FhirReference'
+        created:
+          type: string
+          format: date-time
+          description: Date de la vérification.
+        insurer:
+          $ref: '#/components/schemas/FhirReference'
+        outcome:
+          type: string
+          enum: [queued, complete, error, partial]
+          description: "`complete` : vérification effectuée ; `error` : assuré inconnu (voir `error`)."
+        disposition:
+          type: string
+          description: Message de la CNAM (ex. motif de fermeture des droits).
+        insurance:
+          type: array
+          description: Couverture du patient.
+          items:
+            type: object
+            required: [inforce]
+            properties:
+              inforce:
+                type: boolean
+                description: Vrai si les droits sont ouverts à la date des soins.
+              benefitPeriod:
+                $ref: '#/components/schemas/FhirPeriod'
+              item:
+                type: array
+                description: Garanties par type de prestation.
+                items:
+                  type: object
+                  properties:
+                    category:
+                      $ref: '#/components/schemas/FhirCodeableConcept'
+                    excluded:
+                      type: boolean
+                      description: Vrai si la prestation n'est pas couverte.
+                    benefit:
+                      type: array
+                      description: "Garanties : `benefit` (plafond annuel) et `copay-percent` (reste à charge en %)."
+                      items:
+                        type: object
+                        required: [type]
+                        properties:
+                          type:
+                            $ref: '#/components/schemas/FhirCodeableConcept'
+                          allowedMoney:
+                            $ref: '#/components/schemas/FhirMoney'
+                          usedMoney:
+                            $ref: '#/components/schemas/FhirMoney'
+                          allowedUnsignedInt:
+                            type: integer
+                            minimum: 0
+                            description: Valeur entière (pourcentage de reste à charge).
+        error:
+          type: array
+          description: Erreurs métier (code d'erreur CNAM).
+          items:
+            type: object
+            required: [code]
+            properties:
+              code:
+                $ref: '#/components/schemas/FhirCodeableConcept'
+
+    FhirClaimItem:
+      type: object
+      description: Ligne de `Claim` — acte (lettre-clé, coefficient) ou médicament (CODE_PCT, quantité).
+      required: [sequence, productOrService]
+      properties:
+        sequence:
+          type: integer
+          minimum: 1
+          description: Rang de la ligne.
+        category:
+          $ref: '#/components/schemas/FhirCodeableConcept'
+          description: Type de prestation CNAM.
+        productOrService:
+          $ref: '#/components/schemas/FhirCodeableConcept'
+          description: Lettre-clé (acte) ou CODE_PCT (médicament) ; `text` porte le code de l'acte.
+        quantity:
+          $ref: '#/components/schemas/FhirQuantity'
+          description: Coefficient de l'acte ou nombre de boîtes.
+        net:
+          $ref: '#/components/schemas/FhirMoney'
+          description: Montant facturé.
+
+    FhirClaim:
+      type: object
+      description: Ressource FHIR `Claim` — feuille de soins (voir `mapping-cnam.md`, §4).
+      required: [resourceType, identifier, status, type, use, patient, created, provider, item]
+      properties:
+        resourceType:
+          type: string
+          const: Claim
+          description: Type de ressource.
+        identifier:
+          type: array
+          minItems: 1
+          description: Référence émetteur — clé d'idempotence (ex. identifiant d'intervention).
+          items:
+            $ref: '#/components/schemas/FhirIdentifier'
+        status:
+          type: string
+          enum: [active]
+          description: État.
+        type:
+          $ref: '#/components/schemas/FhirCodeableConcept'
+          description: "`professional` (actes) ou `pharmacy` (médicaments)."
+        use:
+          type: string
+          enum: [claim, predetermination]
+          description: "`claim` : facturation ; `predetermination` : simulation."
+        patient:
+          $ref: '#/components/schemas/FhirReference'
+        created:
+          type: string
+          description: Date des soins (date ou date-heure).
+        provider:
+          $ref: '#/components/schemas/FhirReference'
+          description: Prestataire (code conventionnel).
+        priority:
+          $ref: '#/components/schemas/FhirCodeableConcept'
+          description: "`stat` : urgence ; `normal` sinon."
+        item:
+          type: array
+          minItems: 1
+          description: Actes et médicaments facturés.
+          items:
+            $ref: '#/components/schemas/FhirClaimItem'
+
+    FhirAdjudication:
+      type: object
+      description: "Élément de décompte : `eligible` (base), `eligpercent` (taux), `benefit` (part CNAM), `copay` (reste à charge)."
+      required: [category]
+      properties:
+        category:
+          $ref: '#/components/schemas/FhirCodeableConcept'
+        amount:
+          $ref: '#/components/schemas/FhirMoney'
+        quantity:
+          $ref: '#/components/schemas/FhirQuantity'
+
+    FhirTotal:
+      type: object
+      description: "Total par catégorie : `submitted` (facturé), `benefit` (part CNAM), `copay` (ticket modérateur)."
+      required: [category, amount]
+      properties:
+        category:
+          $ref: '#/components/schemas/FhirCodeableConcept'
+        amount:
+          $ref: '#/components/schemas/FhirMoney'
+
+    FhirClaimResponse:
+      type: object
+      description: Ressource FHIR `ClaimResponse` — feuille de soins certifiée (voir `mapping-cnam.md`, §4).
+      required: [resourceType, status, type, use, patient, created, insurer, outcome]
+      properties:
+        resourceType:
+          type: string
+          const: ClaimResponse
+          description: Type de ressource.
+        identifier:
+          type: array
+          description: Numéro du bulletin de soins.
+          items:
+            $ref: '#/components/schemas/FhirIdentifier'
+        status:
+          type: string
+          enum: [active]
+          description: État.
+        type:
+          $ref: '#/components/schemas/FhirCodeableConcept'
+        use:
+          type: string
+          enum: [claim, predetermination]
+          description: Reprend `Claim.use`.
+        patient:
+          $ref: '#/components/schemas/FhirReference'
+        created:
+          type: string
+          format: date-time
+          description: Date d'émission.
+        insurer:
+          $ref: '#/components/schemas/FhirReference'
+        outcome:
+          type: string
+          enum: [queued, complete, error, partial]
+          description: "`complete` : acceptée ; `queued` : à régulariser (urgence sans droits ouverts) ; `error` : rejetée."
+        disposition:
+          type: string
+          description: Message de la CNAM.
+        item:
+          type: array
+          description: Décompte ligne par ligne.
+          items:
+            type: object
+            required: [itemSequence, adjudication]
+            properties:
+              itemSequence:
+                type: integer
+                minimum: 1
+                description: Rang de la ligne de `Claim` correspondante.
+              adjudication:
+                type: array
+                description: Éléments du décompte.
+                items:
+                  $ref: '#/components/schemas/FhirAdjudication'
+        total:
+          type: array
+          description: Totaux de la feuille.
+          items:
+            $ref: '#/components/schemas/FhirTotal'
+        payment:
+          type: object
+          description: Paiement de la CNAM.
+          properties:
+            amount:
+              $ref: '#/components/schemas/FhirMoney'
+
+    FhirExplanationOfBenefit:
+      type: object
+      description: Ressource FHIR `ExplanationOfBenefit` — bulletin de soins liquidé (voir `mapping-cnam.md`, §5).
+      required: [resourceType, status, use, patient, created, insurer, outcome]
+      properties:
+        resourceType:
+          type: string
+          const: ExplanationOfBenefit
+          description: Type de ressource.
+        identifier:
+          type: array
+          description: Numéro du bulletin de soins.
+          items:
+            $ref: '#/components/schemas/FhirIdentifier'
+        status:
+          type: string
+          enum: [active]
+          description: État.
+        use:
+          type: string
+          enum: [claim]
+          description: Usage.
+        patient:
+          $ref: '#/components/schemas/FhirReference'
+        created:
+          type: string
+          description: Date de dépôt.
+        insurer:
+          $ref: '#/components/schemas/FhirReference'
+        provider:
+          $ref: '#/components/schemas/FhirReference'
+        outcome:
+          type: string
+          enum: [queued, complete, error, partial]
+          description: Issue de la liquidation.
+        total:
+          type: array
+          description: Totaux du bulletin.
+          items:
+            $ref: '#/components/schemas/FhirTotal'
+        benefitBalance:
+          type: array
+          description: Solde du plafond annuel (`allowedMoney` = plafond, `usedMoney` = consommé).
+          items:
+            type: object
+            required: [category]
+            properties:
+              category:
+                $ref: '#/components/schemas/FhirCodeableConcept'
+              financial:
+                type: array
+                description: Montants du solde.
+                items:
+                  type: object
+                  required: [type]
+                  properties:
+                    type:
+                      $ref: '#/components/schemas/FhirCodeableConcept'
+                    allowedMoney:
+                      $ref: '#/components/schemas/FhirMoney'
+                    usedMoney:
+                      $ref: '#/components/schemas/FhirMoney'
+
+    FhirExplanationOfBenefitBundle:
+      type: object
+      description: Ressource FHIR `Bundle` de type `searchset` contenant des `ExplanationOfBenefit`.
+      required: [resourceType, type, total, entry]
+      properties:
+        resourceType:
+          type: string
+          const: Bundle
+          description: Type de ressource.
+        type:
+          type: string
+          const: searchset
+          description: Type de lot.
+        total:
+          type: integer
+          minimum: 0
+          description: Nombre de résultats.
+        entry:
+          type: array
+          description: Résultats.
+          items:
+            type: object
+            required: [resource]
+            properties:
+              fullUrl:
+                type: string
+                description: URL absolue de la ressource.
+              resource:
+                $ref: '#/components/schemas/FhirExplanationOfBenefit'
+
+    # ----------------------------------------------------------------------------------------------------------
+    # Laboratoire de traduction
+    # ----------------------------------------------------------------------------------------------------------
+    SourceContentType:
+      type: string
+      description: |
+        Représentation du message fourni : enveloppe SOAP, XML métier (élément du schéma `cnam.xsd`), JSON métier
+        (rendu JSON du message Protobuf, noms camelCase), ressource FHIR R5 ou Protobuf binaire (base64).
+      enum:
+        - application/soap+xml
+        - application/xml
+        - application/json
+        - application/fhir+json
+        - application/x-protobuf
+
+    MessageType:
+      type: string
+      description: Message métier traduit (requête ou réponse d'une des cinq opérations de couverture).
+      enum:
+        - CHECK_COVERAGE_REQUEST
+        - CHECK_COVERAGE_RESPONSE
+        - ISSUE_CARE_SHEET_REQUEST
+        - ISSUE_CARE_SHEET_RESPONSE
+        - GET_CERTIFIED_HISTORY_REQUEST
+        - GET_CERTIFIED_HISTORY_RESPONSE
+        - COMPARE_PRESTATIONS_REQUEST
+        - COMPARE_PRESTATIONS_RESPONSE
+        - GET_PATIENT_RECORD_REQUEST
+        - GET_PATIENT_RECORD_RESPONSE
+
+    IntegrationPattern:
+      type: string
+      description: |
+        *Enterprise Integration Pattern* (Hohpe & Woolf) ou pattern DDD nommé dans le code du service de médiation.
+      enum:
+        - CANONICAL_DATA_MODEL
+        - MESSAGE_TRANSLATOR
+        - NORMALIZER
+        - CONTENT_BASED_ROUTER
+        - CONTENT_ENRICHER
+        - ANTI_CORRUPTION_LAYER
+        - CIRCUIT_BREAKER
+        - DEAD_LETTER_CHANNEL
+
+    TranslateRequest:
+      type: object
+      description: Message à traduire.
+      additionalProperties: false
+      required: [sourceContentType, messageType, payload]
+      properties:
+        sourceContentType:
+          $ref: '#/components/schemas/SourceContentType'
+        messageType:
+          $ref: '#/components/schemas/MessageType'
+        payload:
+          type: string
+          minLength: 1
+          maxLength: 262144
+          description: Texte du message (XML ou JSON) ; base64 du message binaire pour `application/x-protobuf`.
+
+    TranslateResponse:
+      type: object
+      description: Toutes les représentations du message et les patterns appliqués.
+      required: [messageType, sourceContentType, representations, patterns]
+      properties:
+        messageType:
+          $ref: '#/components/schemas/MessageType'
+        sourceContentType:
+          $ref: '#/components/schemas/SourceContentType'
+        representations:
+          type: object
+          description: Le même message dans chaque représentation.
+          required: [soapXml, xml, json, fhirJson, protobuf]
+          properties:
+            soapXml:
+              type: string
+              description: Enveloppe SOAP 1.1 (`application/soap+xml`).
+            xml:
+              type: string
+              description: Élément métier du schéma `cnam.xsd` (`application/xml`).
+            json:
+              type: object
+              description: JSON métier (`application/json`).
+            fhirJson:
+              type: object
+              description: Ressource du modèle canonique FHIR R5 (`application/fhir+json`).
+              required: [resourceType]
+              properties:
+                resourceType:
+                  type: string
+                  description: Type de ressource FHIR.
+            protobuf:
+              type: object
+              description: Message Protobuf (`application/x-protobuf`) et son rendu JSON canonique.
+              required: [messageName, base64, json]
+              properties:
+                messageName:
+                  type: string
+                  description: Nom complet du message, ex. `nabd.coverage.v1.CheckCoverageRequest`.
+                base64:
+                  type: string
+                  contentEncoding: base64
+                  description: Message binaire encodé en base64.
+                json:
+                  type: object
+                  description: Rendu JSON canonique du message Protobuf (ProtoJSON).
+        patterns:
+          type: array
+          minItems: 1
+          description: Patterns appliqués, dans l'ordre d'exécution.
+          items:
+            type: object
+            required: [name, description]
+            properties:
+              name:
+                $ref: '#/components/schemas/IntegrationPattern'
+              description:
+                type: string
+                description: Ce que le pattern a fait pour ce message.
+        durationMs:
+          type: integer
+          minimum: 0
+          description: Durée de la traduction, en millisecondes.

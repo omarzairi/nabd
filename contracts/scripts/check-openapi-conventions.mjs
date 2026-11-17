@@ -2,17 +2,17 @@
 //   1. chaque POST qui crée une ressource (201) exige l'en-tête Idempotency-Key ;
 //   2. chaque réponse d'erreur est exclusivement en application/problem+json ;
 //   3. chaque PUT / PATCH exige If-Match ; chaque GET unitaire modifiable renvoie un ETag ;
-//   4. tous les chemins de la spécification §6.2 sont présents.
-// Usage : node contracts/scripts/check-openapi-conventions.mjs [fichier.yaml]
+//   4. toutes les opérations attendues de chaque contrat (spécification §6.2, §6.5, §8.2, §10) sont présentes.
+// Exception FHIR : sous /fhir/, les erreurs sont des OperationOutcome en application/fhir+json.
+// Usage : node contracts/scripts/check-openapi-conventions.mjs [fichier.yaml]   (sans argument : tous les contrats)
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { basename, dirname, resolve } from 'node:path';
 import { parse } from 'yaml';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const file = process.argv[2] ?? resolve(root, 'openapi/patient-portal.v1.yaml');
-const doc = parse(readFileSync(file, 'utf8'));
 const errors = [];
+let doc;
 const methods = ['get', 'put', 'post', 'patch', 'delete'];
 
 const deref = (node) => {
@@ -26,7 +26,20 @@ const deref = (node) => {
   return current;
 };
 
-const expectedOperations = [
+const expectedByContract = {
+  'integration-hub.v1.yaml': [
+    'GET /fhir/Patient/{patientId}',
+    'POST /fhir/CoverageEligibilityRequest/$check',
+    'GET /fhir/ExplanationOfBenefit',
+    'POST /fhir/Claim/$submit',
+    'POST /translate',
+    'GET /health/live',
+    'GET /health/ready',
+  ],
+  'ai-copilot.v1.yaml': ['POST /v1/briefings', 'POST /v1/assistant/messages', 'GET /health/live', 'GET /health/ready'],
+  'device-simulator.v1.yaml': ['GET /devices', 'POST /scenarios/{patientId}', 'GET /scenarios', 'GET /health/live', 'GET /health/ready'],
+};
+expectedByContract['patient-portal.v1.yaml'] = [
   'GET /patients/{patientId}',
   'PATCH /patients/{patientId}',
   'GET /practitioners',
@@ -43,6 +56,11 @@ const expectedOperations = [
   'POST /emergency/ambulance-dispatches/{dispatchId}/cancel',
 ];
 
+function checkContract(file) {
+const name = basename(file);
+const before = errors.length;
+doc = parse(readFileSync(file, 'utf8'));
+const expectedOperations = expectedByContract[name] ?? [];
 const found = new Set();
 let operations = 0;
 let errorResponses = 0;
@@ -61,40 +79,50 @@ for (const [path, item] of Object.entries(doc.paths ?? {})) {
     if (method === 'post' && op.responses?.['201']) {
       creatingPosts += 1;
       if (!header('Idempotency-Key')?.required) {
-        errors.push(`${label} : POST créateur sans en-tête Idempotency-Key obligatoire`);
+        errors.push(`${name} ${label} : POST créateur sans en-tête Idempotency-Key obligatoire`);
       }
     }
     if ((method === 'put' || method === 'patch') && !header('If-Match')?.required) {
-      errors.push(`${label} : ${method.toUpperCase()} sans en-tête If-Match obligatoire`);
+      errors.push(`${name} ${label} : ${method.toUpperCase()} sans en-tête If-Match obligatoire`);
     }
     for (const [status, raw] of Object.entries(op.responses ?? {})) {
       const response = deref(raw);
       if (/^[45]/.test(status) || status === 'default') {
         errorResponses += 1;
         const types = Object.keys(response.content ?? {});
-        if (types.length !== 1 || types[0] !== 'application/problem+json') {
-          errors.push(`${label} ${status} : contenu d'erreur ≠ application/problem+json (${types.join(', ') || 'aucun'})`);
+        const expectedType = path.startsWith('/fhir/') ? 'application/fhir+json' : 'application/problem+json';
+        if (types.length !== 1 || types[0] !== expectedType) {
+          errors.push(`${name} ${label} ${status} : contenu d'erreur ≠ ${expectedType} (${types.join(', ') || 'aucun'})`);
         }
       }
     }
     if (item.put || item.patch) {
       const ok = deref(item.get?.responses?.['200']);
       if (method === 'get' && !ok?.headers?.ETag) {
-        errors.push(`${label} : ressource modifiable sans en-tête ETag sur le GET`);
+        errors.push(`${name} ${label} : ressource modifiable sans en-tête ETag sur le GET`);
       }
     }
   }
 }
 
 for (const expected of expectedOperations) {
-  if (!found.has(expected)) errors.push(`Opération de la spécification absente : ${expected}`);
+  if (!found.has(expected)) errors.push(`${name} : opération attendue absente — ${expected}`);
 }
+if (expectedOperations.length === 0) errors.push(`${name} : aucune liste d'opérations attendues n'est définie pour ce contrat`);
+if (errors.length === before) {
+  console.log(
+    `OK    ${name} conforme aux conventions : ${operations} opérations, ${creatingPosts} POST créateur(s) avec ` +
+      `Idempotency-Key, ${errorResponses} réponses d'erreur typées (problem+json, ou OperationOutcome sous /fhir/).`,
+  );
+}
+}
+
+const files = process.argv[2]
+  ? [resolve(process.argv[2])]
+  : Object.keys(expectedByContract).sort().map((f) => resolve(root, 'openapi', f));
+for (const file of files) checkContract(file);
 
 if (errors.length > 0) {
   for (const e of errors) console.error(`ERREUR ${e}`);
   process.exit(1);
 }
-console.log(
-  `OK    OpenAPI conforme aux conventions : ${operations} opérations, ${creatingPosts} POST créateurs avec ` +
-    `Idempotency-Key, ${errorResponses} réponses d'erreur en application/problem+json.`,
-);

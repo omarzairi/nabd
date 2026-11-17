@@ -1,0 +1,918 @@
+openapi: 3.1.0
+info:
+  title: Nabd — API du copilote IA
+  version: 1.0.0
+  summary: API REST du service `ai-copilot` (S7).
+  description: |
+    Fonctions d'**IA responsable** de Nabd :
+
+    - `POST /v1/briefings` — **fiche d'intervention d'urgence** : synthèse en français, à partir d'un contexte
+      structuré fourni par l'orchestrateur (étape `AI_BRIEFING` du processus de prise en charge) ;
+    - `POST /v1/assistant/messages` — **assistant patient** du portail (rendez-vous, ordonnances), client MCP du
+      `mcp-server`.
+
+    ## Principes (OWASP Top 10 LLM 2025, NIST AI RMF)
+
+    - Le modèle de langage n'est **jamais** dans le chemin de décision d'une alerte : les règles NEWS2 et
+      l'orientation sont déterministes ; la fiche est une **aide**, validée par un médecin.
+    - **Pseudonymisation** : le contexte d'une fiche ne contient ni nom, ni identifiant CNAM, ni adresse — le
+      patient est désigné par `patientRef`, un pseudonyme opaque.
+    - **Sorties structurées** : la réponse suit le schéma ci-dessous ; chaque constat cite sa donnée source
+      (`sourceRef`).
+    - **Repli déterministe** : si le modèle est indisponible, trop lent, refuse ou renvoie une sortie non conforme,
+      le service répond quand même `200` avec `generatedBy = RULES`. Une panne d'IA ne fait jamais échouer une
+      urgence.
+
+    `generatedBy` vaut `LLM` ou `RULES` ; l'orchestrateur le traduit en `BriefingSource` (`AI` / `RULES_FALLBACK`)
+    dans la mutation GraphQL `publishInterventionSheet`. Les énumérations `AlertType`, `RiskLevel`, `VitalType`,
+    `News2Parameter`, `CoverageStatus` et `RoutingDecision` sont celles des événements
+    (`contracts/jsonschema/common.schema.json`).
+
+    Erreurs : RFC 9457 (`application/problem+json`). Données d'exemple fictives.
+  contact:
+    name: Équipe Nabd — ENICAR
+    url: https://nabd.tn
+    email: contact@nabd.tn
+  license:
+    name: Usage académique
+    identifier: LicenseRef-Academic
+
+servers:
+  - url: http://localhost:8000/api/ai
+    description: Via l'API Gateway (APISIX) — le préfixe de routage est fixé au jalon M2.
+  - url: http://ai-copilot:8086
+    description: Accès interne direct (réseau Docker), réservé aux autres services.
+
+tags:
+  - name: Fiches d'intervention
+    description: Synthèse d'urgence pour le médecin (usage orchestrateur).
+  - name: Assistant patient
+    description: Dialogue en langage naturel du portail patient.
+  - name: Santé
+    description: Sondes de vivacité et de disponibilité.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /v1/briefings:
+    post:
+      operationId: createBriefing
+      summary: Générer une fiche d'intervention d'urgence
+      description: |
+        Produit la fiche d'intervention à partir du contexte structuré et pseudonymisé. Le délai est borné
+        (8 secondes par défaut) ; au-delà, ou en cas d'erreur du modèle, la fiche est produite par les règles
+        (`generatedBy = RULES`). Opération sans effet de bord : rien n'est créé côté serveur (réponse `200`),
+        l'appel peut être rejoué sans risque.
+      tags: [Fiches d'intervention]
+      x-required-roles: [service]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BriefingRequest'
+            examples:
+              infarctus:
+                $ref: '#/components/examples/BriefingRequestInfarctus'
+      responses:
+        '200':
+          description: Fiche d'intervention (issue du modèle de langage ou du repli par règles).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BriefingResponse'
+              examples:
+                llm:
+                  $ref: '#/components/examples/BriefingResponseLlm'
+                regles:
+                  $ref: '#/components/examples/BriefingResponseRules'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /v1/assistant/messages:
+    post:
+      operationId: sendAssistantMessage
+      summary: Envoyer un message à l'assistant patient
+      description: |
+        Un tour de conversation : le patient écrit, l'assistant répond. Le patient est celui du jeton
+        (revendication `patient_id`) — il n'est jamais passé dans le corps. Pour agir, l'assistant appelle les
+        outils du `mcp-server` avec un jeton du patient obtenu par **échange de jeton** (RFC 8693, moindre
+        privilège) ; les appels effectués sont listés dans `toolCalls`. L'assistant ne donne **aucun avis
+        médical** et renvoie vers un soignant ou les urgences si nécessaire. Sans modèle de langage disponible, il
+        répond par règles (`generatedBy = RULES`) pour les demandes simples.
+      tags: [Assistant patient]
+      x-required-roles: [patient]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantMessageRequest'
+            examples:
+              prochainRendezVous:
+                summary: Première question d'une conversation
+                value:
+                  message: Quand est mon prochain rendez-vous avec le cardiologue ?
+      responses:
+        '200':
+          description: Réponse de l'assistant et outils appelés.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssistantMessageResponse'
+              examples:
+                reponse:
+                  summary: Réponse appuyée sur un appel d'outil MCP
+                  value:
+                    conversationId: 0190a000-0000-7000-800a-000000000001
+                    reply:
+                      role: assistant
+                      content: Votre prochain rendez-vous est demain à 9 h 00 (heure de Tunis) avec le Dr Karim Belhadj, cardiologue, pour une consultation de suivi.
+                      createdAt: '2026-11-17T09:02:11Z'
+                    toolCalls:
+                      - tool: get_patient_summary
+                        arguments:
+                          patientId: 0190a000-0000-7000-8000-000000000001
+                        status: SUCCEEDED
+                        summary: Résumé du patient lu (1 rendez-vous à venir).
+                    generatedBy: LLM
+                    model: claude-opus-5-5
+                    disclaimer: Cet assistant ne remplace pas un avis médical. En cas d'urgence, appelez le 190.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /health/live:
+    get:
+      operationId: getLiveness
+      summary: Sonde de vivacité
+      description: Indique que le processus répond. Aucune dépendance n'est vérifiée.
+      tags: [Santé]
+      security: []
+      x-required-roles: [anonymous]
+      responses:
+        '200':
+          description: Le service est vivant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              examples:
+                vivant:
+                  value:
+                    status: UP
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /health/ready:
+    get:
+      operationId: getReadiness
+      summary: Sonde de disponibilité
+      description: |
+        Indique que le service peut traiter des requêtes. L'indisponibilité du modèle de langage ne rend **pas** le
+        service indisponible (repli par règles) : elle apparaît seulement dans `checks.llm`.
+      tags: [Santé]
+      security: []
+      x-required-roles: [anonymous]
+      responses:
+        '200':
+          description: Le service est prêt.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthStatus'
+              examples:
+                pretSansLlm:
+                  summary: Prêt, modèle de langage indisponible (repli actif)
+                  value:
+                    status: UP
+                    checks:
+                      kafka: UP
+                      llm: DOWN
+        '503':
+          description: Le service n'est pas prêt.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              examples:
+                nonPret:
+                  value:
+                    type: https://nabd.tn/problems/not-ready
+                    title: Service non prêt
+                    status: 503
+                    detail: Le courtier Kafka est injoignable.
+                    code: NOT_READY
+        default:
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Jeton d'accès OIDC émis par Keycloak (realm `nabd`, audience `nabd-api`), revalidé par le service.
+        `/v1/briefings` exige le rôle `service` ; `/v1/assistant/messages` le rôle `patient`.
+
+  headers:
+    RetryAfter:
+      description: Délai en secondes avant de réessayer.
+      schema:
+        type: integer
+        minimum: 0
+      example: 30
+
+  responses:
+    BadRequest:
+      description: Requête invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            validation:
+              value:
+                type: https://nabd.tn/problems/validation-error
+                title: Requête invalide
+                status: 400
+                detail: Le champ news2.total doit être compris entre 0 et 20.
+                code: VALIDATION_ERROR
+    Unauthorized:
+      description: Jeton absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            nonAuthentifie:
+              value:
+                type: https://nabd.tn/problems/unauthenticated
+                title: Authentification requise
+                status: 401
+                detail: Le jeton d'accès est absent, expiré ou invalide.
+                code: UNAUTHENTICATED
+    Forbidden:
+      description: Rôle insuffisant.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            roleInsuffisant:
+              value:
+                type: https://nabd.tn/problems/forbidden
+                title: Accès refusé
+                status: 403
+                detail: Votre rôle ne permet pas cette opération.
+                code: FORBIDDEN
+    NotFound:
+      description: Conversation inconnue ou appartenant à un autre patient.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            conversationInconnue:
+              value:
+                type: https://nabd.tn/problems/not-found
+                title: Ressource introuvable
+                status: 404
+                detail: Aucune conversation ne porte cet identifiant.
+                code: NOT_FOUND
+    TooManyRequests:
+      description: Limite de débit atteinte.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            limiteDebit:
+              value:
+                type: https://nabd.tn/problems/rate-limited
+                title: Trop de requêtes
+                status: 429
+                detail: Limite de débit atteinte ; réessayez dans 30 secondes.
+                code: RATE_LIMITED
+    InternalError:
+      description: Erreur inattendue du serveur.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            erreurInterne:
+              value:
+                type: https://nabd.tn/problems/internal-error
+                title: Erreur interne
+                status: 500
+                detail: Une erreur inattendue est survenue.
+                code: INTERNAL_ERROR
+
+  examples:
+    BriefingRequestInfarctus:
+      summary: Scénario « infarctus » — contexte pseudonymisé
+      value:
+        interventionId: 0190a000-0000-7000-8005-000000000001
+        patientRef: patient-7f3a91c2
+        patient:
+          age: 67
+          sex: MALE
+          service: CARDIOLOGY
+        alert:
+          type: SUSPECTED_CARDIAC_EVENT
+          risk: HIGH
+          message: Suspicion d'événement cardiaque — NEWS2 = 9 (risque élevé)
+          raisedAt: '2026-11-17T10:20:30Z'
+        vitalsWindow:
+          windowStart: '2026-11-17T10:05:30Z'
+          windowEnd: '2026-11-17T10:20:30Z'
+          aggregates:
+            - {type: HEART_RATE, loincCode: 8867-4, unit: /min, min: 74, max: 132, mean: 101.4, last: 132, trend: RISING}
+            - {type: SPO2, loincCode: 59408-5, unit: '%', min: 93, max: 97, mean: 95.2, last: 93, trend: FALLING}
+            - {type: RESPIRATORY_RATE, loincCode: 9279-1, unit: /min, min: 16, max: 24, mean: 19.8, last: 24, trend: RISING}
+            - {type: SYSTOLIC_BP, loincCode: 8480-6, unit: 'mm[Hg]', min: 95, max: 132, mean: 112.5, last: 95, trend: FALLING}
+        news2:
+          total: 9
+          risk: HIGH
+          spo2Scale: SCALE_1
+          components:
+            - {parameter: RESPIRATORY_RATE, value: 24, points: 2}
+            - {parameter: SPO2, value: 93, points: 2}
+            - {parameter: SUPPLEMENTAL_OXYGEN, value: 0, points: 0}
+            - {parameter: SYSTOLIC_BP, value: 95, points: 2}
+            - {parameter: PULSE, value: 132, points: 3}
+            - {parameter: CONSCIOUSNESS, value: 0, points: 0}
+            - {parameter: TEMPERATURE, value: 37.2, points: 0}
+          redParameter: PULSE
+          complete: true
+        conditions:
+          - {icd10Code: I50.9, label: Insuffisance cardiaque, apci: true}
+          - {icd10Code: I10, label: Hypertension artérielle essentielle, apci: false}
+        allergies:
+          - {substance: Pénicilline, severity: SEVERE, reaction: Éruption cutanée généralisée}
+        treatments:
+          - {dci: Bisoprolol, atcCode: C07AB07, dosage: 1 comprimé le matin}
+          - {dci: Furosémide, atcCode: C03CA01, dosage: 1 comprimé le matin}
+          - {dci: Ramipril, atcCode: C09AA05, dosage: 1 comprimé le soir}
+        coverageStatus: COVERED
+        routingDecision: AMBULANCE
+        locale: fr
+    BriefingResponseLlm:
+      summary: Fiche générée par le modèle de langage
+      value:
+        sheet:
+          summary: Homme de 67 ans, insuffisant cardiaque et hypertendu, présentant une tachycardie à 132/min avec baisse de la pression systolique (95 mmHg) et de la SpO2 (93 %). NEWS2 = 9, risque élevé. Ambulance dépêchée.
+          findings:
+            - statement: Fréquence cardiaque à 132/min, en hausse sur 15 minutes (paramètre NEWS2 à 3 points).
+              sourceRef: vitals.HEART_RATE
+            - statement: Pression artérielle systolique à 95 mmHg, en baisse.
+              sourceRef: vitals.SYSTOLIC_BP
+            - statement: SpO2 à 93 % sous air ambiant.
+              sourceRef: vitals.SPO2
+            - statement: Score NEWS2 de 9, bande de risque élevé.
+              sourceRef: news2.total
+            - statement: Antécédent d'insuffisance cardiaque (APCI) et d'hypertension artérielle.
+              sourceRef: conditions
+          recommendations:
+            - Évaluation médicale immédiate ; ECG dès l'arrivée de l'équipe.
+            - Surveillance continue des constantes pendant le transport.
+          allergies:
+            - Pénicilline (sévère) — éruption cutanée généralisée.
+          currentTreatments:
+            - Bisoprolol — 1 comprimé le matin
+            - Furosémide — 1 comprimé le matin
+            - Ramipril — 1 comprimé le soir
+          coverageNote: Droits CNAM ouverts ; prise en charge habituelle.
+        generatedBy: LLM
+        model: claude-opus-5-5
+        sources:
+          - {ref: vitals.HEART_RATE, label: Fenêtre de fréquence cardiaque (15 min)}
+          - {ref: vitals.SYSTOLIC_BP, label: Fenêtre de pression systolique (15 min)}
+          - {ref: vitals.SPO2, label: Fenêtre de SpO2 (15 min)}
+          - {ref: news2.total, label: Décomposition du score NEWS2}
+          - {ref: conditions, label: Antécédents du dossier patient certifié}
+        disclaimer: Aide à la décision générée automatiquement, à valider par un médecin. Elle ne constitue ni un diagnostic ni une prescription.
+        generatedAt: '2026-11-17T10:20:47Z'
+        latencyMs: 2140
+    BriefingResponseRules:
+      summary: Fiche produite par le repli déterministe (modèle indisponible)
+      value:
+        sheet:
+          summary: 'Alerte SUSPECTED_CARDIAC_EVENT, risque élevé. NEWS2 = 9 (paramètre à 3 points : fréquence cardiaque). Orientation : ambulance.'
+          findings:
+            - statement: Fréquence cardiaque 132/min (3 points NEWS2).
+              sourceRef: news2.components.PULSE
+            - statement: Fréquence respiratoire 24/min (2 points NEWS2).
+              sourceRef: news2.components.RESPIRATORY_RATE
+            - statement: SpO2 93 % (2 points NEWS2).
+              sourceRef: news2.components.SPO2
+            - statement: Pression systolique 95 mmHg (2 points NEWS2).
+              sourceRef: news2.components.SYSTOLIC_BP
+          recommendations:
+            - Réponse d'urgence (NEWS2 ≥ 7) ; surveillance continue.
+          allergies:
+            - Pénicilline (sévère)
+          currentTreatments:
+            - Bisoprolol — 1 comprimé le matin
+            - Furosémide — 1 comprimé le matin
+            - Ramipril — 1 comprimé le soir
+          coverageNote: Droits CNAM ouverts.
+        generatedBy: RULES
+        sources:
+          - {ref: news2.components, label: Décomposition du score NEWS2}
+        disclaimer: Aide à la décision générée automatiquement, à valider par un médecin. Elle ne constitue ni un diagnostic ni une prescription.
+        generatedAt: '2026-11-17T10:20:39Z'
+        latencyMs: 8003
+
+  schemas:
+    Problem:
+      type: object
+      description: Détail d'un problème (RFC 9457) ; `code` et `traceId` sont des extensions Nabd.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI identifiant le type de problème.
+        title:
+          type: string
+          description: Résumé court, en français.
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          description: Code de statut HTTP.
+        detail:
+          type: string
+          description: Explication propre à cette occurrence.
+        instance:
+          type: string
+          format: uri-reference
+          description: URI de la requête en cause.
+        code:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]*$'
+          description: Code d'erreur stable, exploitable par programme.
+        traceId:
+          type: string
+          description: Identifiant de trace W3C.
+
+    HealthStatus:
+      type: object
+      description: État de santé du service.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [UP, DOWN]
+          description: État global.
+        checks:
+          type: object
+          description: État de chaque dépendance vérifiée.
+          additionalProperties:
+            type: string
+            enum: [UP, DOWN]
+
+    Sex:
+      type: string
+      description: Sexe administratif.
+      enum: [MALE, FEMALE]
+
+    ClinicalService:
+      type: string
+      description: Service hospitalier qui suit le patient.
+      enum: [CARDIOLOGY, PNEUMOLOGY, ENDOCRINOLOGY, GERIATRICS, EMERGENCY]
+
+    AlertType:
+      type: string
+      description: Type d'alerte clinique.
+      enum: [TACHYCARDIA, BRADYCARDIA, HYPOXEMIA, RESPIRATORY_DISTRESS, FALL, SUSPECTED_CARDIAC_EVENT, NEWS2_THRESHOLD]
+
+    RiskLevel:
+      type: string
+      description: Risque clinique NEWS2 (RCP 2017).
+      enum: [LOW, LOW_MEDIUM, MEDIUM, HIGH]
+
+    VitalType:
+      type: string
+      description: Nature d'une constante vitale.
+      enum: [HEART_RATE, RESPIRATORY_RATE, SPO2, SYSTOLIC_BP, DIASTOLIC_BP, TEMPERATURE, BLOOD_GLUCOSE]
+
+    Spo2Scale:
+      type: string
+      description: Échelle SpO2 du NEWS2.
+      enum: [SCALE_1, SCALE_2]
+
+    News2Parameter:
+      type: string
+      description: Paramètre entrant dans le score NEWS2.
+      enum: [RESPIRATORY_RATE, SPO2, SUPPLEMENTAL_OXYGEN, SYSTOLIC_BP, PULSE, CONSCIOUSNESS, TEMPERATURE]
+
+    CoverageStatus:
+      type: string
+      description: "Couverture CNAM : droits ouverts, fermés, ou assuré inconnu."
+      enum: [COVERED, CLOSED, UNKNOWN]
+
+    RoutingDecision:
+      type: string
+      description: Orientation décidée par l'orchestrateur (règles explicites).
+      enum: [AMBULANCE, EMERGENCY_APPOINTMENT]
+
+    Trend:
+      type: string
+      description: Tendance de la constante sur la fenêtre.
+      enum: [RISING, FALLING, STABLE]
+
+    GeneratedBy:
+      type: string
+      description: |
+        Origine du contenu : `LLM` (modèle de langage) ou `RULES` (repli déterministe). Correspondance avec
+        l'énumération GraphQL `BriefingSource` : `LLM` → `AI`, `RULES` → `RULES_FALLBACK`.
+      enum: [LLM, RULES]
+
+    VitalAggregate:
+      type: object
+      description: Agrégat d'une constante sur la fenêtre (issu de `MonitoringService.GetVitalsWindow`).
+      required: [type, loincCode, unit, min, max, mean, last]
+      properties:
+        type:
+          $ref: '#/components/schemas/VitalType'
+        loincCode:
+          type: string
+          pattern: '^[0-9]{1,5}-[0-9]$'
+          description: Code LOINC.
+        unit:
+          type: string
+          enum: ['/min', '%', 'mm[Hg]', Cel, mg/dL]
+          description: Unité UCUM.
+        min:
+          type: number
+          description: Minimum.
+        max:
+          type: number
+          description: Maximum.
+        mean:
+          type: number
+          description: Moyenne.
+        last:
+          type: number
+          description: Dernière valeur.
+        trend:
+          $ref: '#/components/schemas/Trend'
+
+    News2Score:
+      type: object
+      description: Score NEWS2 et sa décomposition (même forme que dans les événements).
+      required: [total, risk, spo2Scale, components, complete]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          maximum: 20
+          description: Score total.
+        risk:
+          $ref: '#/components/schemas/RiskLevel'
+        spo2Scale:
+          $ref: '#/components/schemas/Spo2Scale'
+        components:
+          type: array
+          description: Contribution de chaque paramètre.
+          items:
+            type: object
+            required: [parameter, value, points]
+            properties:
+              parameter:
+                $ref: '#/components/schemas/News2Parameter'
+              value:
+                type: number
+                description: Valeur observée.
+              points:
+                type: integer
+                minimum: 0
+                maximum: 3
+                description: Points attribués.
+        redParameter:
+          $ref: '#/components/schemas/News2Parameter'
+        complete:
+          type: boolean
+          description: Faux si des paramètres manquaient.
+
+    BriefingRequest:
+      type: object
+      description: |
+        Contexte structuré et **pseudonymisé** d'une intervention. Aucun nom, identifiant CNAM, adresse ni
+        téléphone : toute propriété non décrite est refusée.
+      additionalProperties: false
+      required: [interventionId, patientRef, patient, alert, news2, conditions, allergies, treatments, coverageStatus, routingDecision]
+      properties:
+        interventionId:
+          type: string
+          format: uuid
+          description: Identifiant de l'intervention (sert à la corrélation et à l'audit).
+        patientRef:
+          type: string
+          pattern: '^patient-[0-9a-f]{8,32}$'
+          description: Pseudonyme opaque du patient, calculé par l'orchestrateur (non réversible côté IA).
+        patient:
+          type: object
+          description: Données démographiques minimales.
+          additionalProperties: false
+          required: [age, sex]
+          properties:
+            age:
+              type: integer
+              minimum: 16
+              maximum: 130
+              description: Âge en années (le NEWS2 ne s'applique pas avant 16 ans).
+            sex:
+              $ref: '#/components/schemas/Sex'
+            service:
+              $ref: '#/components/schemas/ClinicalService'
+        alert:
+          type: object
+          description: Alerte à l'origine de l'intervention.
+          additionalProperties: false
+          required: [type, risk, raisedAt]
+          properties:
+            type:
+              $ref: '#/components/schemas/AlertType'
+            risk:
+              $ref: '#/components/schemas/RiskLevel'
+            message:
+              type: string
+              maxLength: 500
+              description: Message de l'alerte.
+            raisedAt:
+              type: string
+              format: date-time
+              description: Instant de l'alerte.
+        vitalsWindow:
+          type: object
+          description: Fenêtre récente des constantes (tendance).
+          additionalProperties: false
+          required: [windowStart, windowEnd, aggregates]
+          properties:
+            windowStart:
+              type: string
+              format: date-time
+              description: Début de la fenêtre.
+            windowEnd:
+              type: string
+              format: date-time
+              description: Fin de la fenêtre.
+            aggregates:
+              type: array
+              description: Agrégat par constante.
+              items:
+                $ref: '#/components/schemas/VitalAggregate'
+        news2:
+          $ref: '#/components/schemas/News2Score'
+        conditions:
+          type: array
+          description: Antécédents et pathologies (dossier patient certifié).
+          items:
+            type: object
+            additionalProperties: false
+            required: [icd10Code, label]
+            properties:
+              icd10Code:
+                type: string
+                pattern: '^[A-Z][0-9]{2}(\.[0-9A-Z]{1,2})?$'
+                description: Code CIM-10.
+              label:
+                type: string
+                description: Libellé.
+              apci:
+                type: boolean
+                description: Pathologie faisant l'objet d'une APCI.
+        allergies:
+          type: array
+          description: Allergies connues.
+          items:
+            type: object
+            additionalProperties: false
+            required: [substance, severity]
+            properties:
+              substance:
+                type: string
+                description: Substance.
+              severity:
+                type: string
+                enum: [MILD, MODERATE, SEVERE]
+                description: Sévérité.
+              reaction:
+                type: string
+                description: Réaction observée.
+        treatments:
+          type: array
+          description: Traitements en cours.
+          items:
+            type: object
+            additionalProperties: false
+            required: [dci]
+            properties:
+              dci:
+                type: string
+                description: Dénomination commune internationale.
+              atcCode:
+                type: string
+                pattern: '^[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}$'
+                description: Code ATC.
+              dosage:
+                type: string
+                description: Posologie.
+        coverageStatus:
+          $ref: '#/components/schemas/CoverageStatus'
+        routingDecision:
+          $ref: '#/components/schemas/RoutingDecision'
+        locale:
+          type: string
+          enum: [fr]
+          default: fr
+          description: Langue de la fiche.
+
+    BriefingSheet:
+      type: object
+      description: |
+        Fiche d'intervention structurée, en français. Les champs `summary`, `findings`, `recommendations`,
+        `allergies` et `currentTreatments` alimentent tels quels `InterventionSheetInput` (GraphQL).
+      required: [summary, findings, recommendations, allergies, currentTreatments]
+      properties:
+        summary:
+          type: string
+          maxLength: 1200
+          description: Synthèse de la situation.
+        findings:
+          type: array
+          description: Constats ; chacun cite la donnée du contexte dont il découle (traçabilité).
+          items:
+            type: object
+            required: [statement, sourceRef]
+            properties:
+              statement:
+                type: string
+                description: Constat.
+              sourceRef:
+                type: string
+                description: Chemin de la donnée source dans le contexte, ex. `vitals.SPO2`, `news2.total`, `allergies[0]`.
+        recommendations:
+          type: array
+          description: Points d'attention pour le médecin (jamais une prescription).
+          items:
+            type: string
+        allergies:
+          type: array
+          description: Allergies à signaler.
+          items:
+            type: string
+        currentTreatments:
+          type: array
+          description: Traitements en cours à connaître.
+          items:
+            type: string
+        coverageNote:
+          type: string
+          description: Note sur la couverture CNAM (ex. droits fermés, facturation à régulariser).
+
+    BriefingResponse:
+      type: object
+      description: Fiche d'intervention et métadonnées de génération.
+      required: [sheet, generatedBy, sources, disclaimer, generatedAt]
+      properties:
+        sheet:
+          $ref: '#/components/schemas/BriefingSheet'
+        generatedBy:
+          $ref: '#/components/schemas/GeneratedBy'
+        model:
+          type: string
+          description: Modèle de langage utilisé ; absent si `generatedBy = RULES`.
+        sources:
+          type: array
+          description: Données du contexte effectivement utilisées.
+          items:
+            type: object
+            required: [ref, label]
+            properties:
+              ref:
+                type: string
+                description: Chemin de la donnée dans le contexte.
+              label:
+                type: string
+                description: Description lisible.
+        disclaimer:
+          type: string
+          description: Mention obligatoire affichée avec la fiche.
+        generatedAt:
+          type: string
+          format: date-time
+          description: Instant de génération.
+        latencyMs:
+          type: integer
+          minimum: 0
+          description: Durée de génération, en millisecondes.
+
+    AssistantMessageRequest:
+      type: object
+      description: Message du patient.
+      additionalProperties: false
+      required: [message]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+          description: Conversation à poursuivre ; absent pour en commencer une nouvelle.
+        message:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Texte saisi par le patient.
+
+    McpTool:
+      type: string
+      description: Outil du serveur MCP de Nabd.
+      enum:
+        - search_patients
+        - get_patient_summary
+        - get_latest_vitals
+        - list_active_alerts
+        - check_cnam_coverage
+        - find_available_slots
+        - book_appointment
+        - get_intervention_status
+        - translate_message
+
+    AssistantMessageResponse:
+      type: object
+      description: Réponse de l'assistant.
+      required: [conversationId, reply, toolCalls, generatedBy, disclaimer]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+          description: Identifiant de la conversation, à renvoyer au tour suivant.
+        reply:
+          type: object
+          description: Message de l'assistant.
+          required: [role, content, createdAt]
+          properties:
+            role:
+              type: string
+              const: assistant
+              description: Auteur du message.
+            content:
+              type: string
+              description: Texte de la réponse, en français.
+            createdAt:
+              type: string
+              format: date-time
+              description: Instant de la réponse.
+        toolCalls:
+          type: array
+          description: Outils MCP appelés pendant ce tour, dans l'ordre.
+          items:
+            type: object
+            required: [tool, status]
+            properties:
+              tool:
+                $ref: '#/components/schemas/McpTool'
+              arguments:
+                type: object
+                description: Arguments passés à l'outil.
+              status:
+                type: string
+                enum: [SUCCEEDED, FAILED]
+                description: Issue de l'appel.
+              summary:
+                type: string
+                description: Résumé lisible du résultat.
+        generatedBy:
+          $ref: '#/components/schemas/GeneratedBy'
+        model:
+          type: string
+          description: Modèle de langage utilisé ; absent si `generatedBy = RULES`.
+        disclaimer:
+          type: string
+          description: Mention affichée avec la réponse.
