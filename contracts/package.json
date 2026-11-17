@@ -10,7 +10,7 @@
     "validate:openapi": "spectral lint \"openapi/*.v1.yaml\" --ruleset openapi/.spectral.yaml --fail-severity warn && node scripts/check-openapi-conventions.mjs",
     "validate:proto": "cd proto && buf lint && buf build",
     "validate:graphql": "node scripts/validate-graphql.mjs",
-    "validate:asyncapi": "asyncapi validate asyncapi/nabd-events.v1.yaml --fail-severity error",
+    "validate:asyncapi": "node scripts/validate-asyncapi.mjs",
     "validate:events": "node scripts/validate-events.mjs",
     "validate:seed": "node scripts/validate-seed.mjs",
     "validate:consistency": "node scripts/check-consistency.mjs"
