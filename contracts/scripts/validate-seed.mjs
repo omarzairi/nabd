@@ -254,6 +254,12 @@ const news2 = (t, scale) => {
   return { total, red, risk };
 };
 check(seed.scenarios.length === 6, 'un scénario par patient attendu');
+// Scénario du simulateur (contracts/openapi/device-simulator.v1.yaml) -> type d'alerte attendu.
+const simulatorAlert = { CARDIAC_EVENT: 'SUSPECTED_CARDIAC_EVENT', RESPIRATORY_DISTRESS: 'RESPIRATORY_DISTRESS', TACHYCARDIA: 'TACHYCARDIA', FALL: 'FALL', NORMAL: undefined };
+for (const s of seed.scenarios) {
+  check(s.simulatorScenario in simulatorAlert, `scénario ${s.id} : simulatorScenario inconnu`);
+  check(simulatorAlert[s.simulatorScenario] === s.expected.alertType, `scénario ${s.id} : alerte attendue incohérente avec le scénario du simulateur`);
+}
 for (const s of seed.scenarios) {
   const patient = patientById.get(s.patientId);
   check(patient, `scénario ${s.id} : patient inconnu`);
