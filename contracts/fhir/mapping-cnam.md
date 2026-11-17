@@ -96,7 +96,7 @@ correspondent une à une, dans l'ordre de déclaration ; chaque valeur Protobuf 
 | `reliquatApres` | `remaining_after_millimes` | extension `…/cnam-reliquat-apres` |
 | `decomptes/decompte` | `lines` (`Adjudication`) | `item.adjudication` : `eligible` (base), `eligpercent` (taux), `benefit` (part CNAM), `copay` (reste à charge) |
 | `motifRejet` | faute gRPC (voir §7) | `error.code` |
-| `ds:Signature` (XMLDSig enveloppée) | `signed_document`, `signature_verified` | `Provenance.signature` (type `1.2.840.10065.1.12.1.5`, données = document XML signé) |
+| `ds:Signature` (XMLDSig enveloppée) | `signed_document`, `signature_verified` | `Provenance.signature` (type `1.2.840.10065.1.12.1.1` « Author's Signature » du système `urn:iso-astm:E1762-95:2013` — la CNAM signe le document qu'elle émet ; `sigFormat = application/signature+xml`, données = document XML signé) |
 
 ## 5. `consulterHistorique` ↔ ExplanationOfBenefit
 
@@ -115,7 +115,7 @@ correspondent une à une, dans l'ordre de déclaration ; chaque valeur Protobuf 
 |---|---|---|
 | `identifiantUnique` | `cnam_identifier` | `Patient.identifier` |
 | `identite` (`nom`, `prenom`, `dateNaissance`, `sexe`) | `family_name`, `given_name`, `birth_date`, `sex` | `Patient.name`, `birthDate`, `gender` (`M` → `male`, `F` → `female`) |
-| `groupeSanguin` | `blood_group` | `Observation` (LOINC `882-1`, groupe ABO et Rh) |
+| `groupeSanguin` | `blood_group` | `Observation` (LOINC `882-1` « ABO and Rh group [Type] in Blood ») |
 | `antecedents/antecedent` | `history` | `Condition` (`clinicalStatus` = `active` / `resolved`) |
 | `allergies/allergie` | `allergies` | `AllergyIntolerance` (`code`, `reaction.manifestation`, `criticality` : `LEGERE` → `low`, `MODEREE` → `low`, `SEVERE` → `high`) |
 | `traitementsEnCours/traitement` | `treatments` | `MedicationRequest` (`medication` : CODE_PCT + ATC + DCI, `dosageInstruction.text`, `authoredOn`) |
@@ -140,7 +140,16 @@ correspondent une à une, dans l'ordre de déclaration ; chaque valeur Protobuf 
 `OperationOutcome.issue.details.coding` porte le code d'erreur CNAM (système `cnam-code-erreur`) et
 `issue.diagnostics` le message français de la faute SOAP.
 
-## 8. Exemple — réponse d'éligibilité de Fatma Trabelsi (extrait)
+## 8. Codes externes vérifiés
+
+Vérifiés en ligne le 2026-11-17 :
+
+| Code | Libellé officiel | Source |
+|---|---|---|
+| LOINC `882-1` | ABO and Rh group [Type] in Blood | Serveur de terminologie HL7, LOINC 2.83 : <https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://loinc.org&code=882-1> (la page <https://loinc.org/882-1/> est protégée contre les robots) |
+| `urn:iso-astm:E1762-95:2013` `1.2.840.10065.1.12.1.1` | Author's Signature | Jeu de valeurs FHIR R5 *Signature Type Codes* : <https://hl7.org/fhir/R5/valueset-signature-type.html> |
+
+## 9. Exemple — réponse d'éligibilité de Fatma Trabelsi (extrait)
 
 Traduction de `contracts/wsdl/examples/verifierDroitsCNAM-response.xml`.
 
