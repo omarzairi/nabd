@@ -43,7 +43,11 @@ node_modules/
 dist/
 .turbo/
 *.tsbuildinfo
-coverage/
+# Test-coverage output only (anchored: never match source packages such as contracts/proto/nabd/coverage/).
+/web/coverage/
+/services/*/coverage/
+/contracts/coverage/
+/tests/**/coverage/
 .vite/
 playwright-report/
 test-results/
