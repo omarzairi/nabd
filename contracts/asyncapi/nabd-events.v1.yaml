@@ -11,8 +11,14 @@ info:
       `ce_*`, la valeur du message Kafka est la charge utile seule.
     - `ce_source` = `/nabd/<service>` ; `ce_type` = `tn.nabd.<domaine>.<événement>.v1` ; `ce_subject` = `patientId`.
     - **Clé de partition = `patientId`** : tous les événements d'un patient sont ordonnés entre eux.
-    - En-têtes de traçabilité : `traceparent` (W3C Trace Context) et `correlationid` (identifiant de l'alerte à
-      l'origine de la chaîne d'événements).
+    - En-têtes de traçabilité : `traceparent` (W3C Trace Context) et `correlationid`, identifiant de la chaîne
+      d'événements métier :
+      - chaîne d'une alerte (`alert.raised` et tout ce qui en découle : intervention, ambulance, rendez-vous
+        d'urgence, commandes, acquittement) → l'`alertId` ;
+      - événement **racine** hors alerte (rendez-vous courant réservé par un patient, pré-alerte IA, lot de
+        constantes) → un nouvel UUIDv7, **égal à `ce_id`** ;
+      - événement **dérivé** d'un autre (ex. annulation d'un rendez-vous courant) → le `correlationid` de
+        l'événement d'origine, recopié tel quel.
     - Charges utiles en **JSON** (schémas dans `contracts/jsonschema/`), sauf le flux haute fréquence des
       constantes en **Protobuf** (`contracts/proto/nabd/events/v1/vitals_event.proto`).
 
@@ -269,13 +275,13 @@ operations:
     channel:
       $ref: '#/channels/telemetryAlerts'
     summary: clinical-dashboard met à jour son modèle de lecture et pousse l'abonnement alertRaised.
+    description: Toutes les alertes sont affichées, y compris celles de risque LOW / LOW_MEDIUM qui ne déclenchent aucune intervention (décision R10).
     x-nabd-service: clinical-dashboard
     bindings:
       kafka:
         groupId:
           type: string
           enum: [clinical-dashboard]
-    description: Toutes les alertes sont affichées, y compris celles de risque LOW / LOW_MEDIUM qui ne déclenchent aucune intervention (décision R10).
         bindingVersion: '0.5.0'
     messages:
       - $ref: '#/channels/telemetryAlerts/messages/alertRaised'
@@ -473,7 +479,10 @@ components:
           correlationid:
             type: string
             format: uuid
-            description: Identifiant de corrélation métier — l'`alertId` à l'origine de la chaîne quand il existe.
+            description: |
+              Identifiant de corrélation de la chaîne d'événements : l'`alertId` pour toute la chaîne d'une alerte ;
+              sinon, égal à `ce_id` pour un événement racine et recopié de l'événement d'origine pour un événement
+              dérivé.
       correlationId:
         description: Identifiant de corrélation métier.
         location: '$message.header#/correlationid'
@@ -650,7 +659,7 @@ components:
             ce_subject: 0190a000-0000-7000-8000-000000000003
             content-type: application/json
             traceparent: 00-0af7651916cd43dd8448eb211c80319c-b9c7c989f97918e1-01
-            correlationid: 0190a000-0000-7000-8007-000000000003
+            correlationid: 0190a000-0000-7000-8009-000000000003
           payload:
             anomalyId: 0190a000-0000-7000-8007-000000000003
             patientId: 0190a000-0000-7000-8000-000000000003
