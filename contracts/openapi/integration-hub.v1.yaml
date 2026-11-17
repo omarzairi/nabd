@@ -34,7 +34,8 @@ info:
     - **Erreurs.** Sous `/fhir/` : ressource FHIR **`OperationOutcome`** (`application/fhir+json`). Ailleurs :
       problème **RFC 9457** (`application/problem+json`).
     - **Une urgence n'est jamais refusée.** `$check` répond `200` avec `insurance.inforce = false` quand les droits
-      sont fermés, et `outcome = error` quand l'assuré est inconnu : ce ne sont pas des erreurs HTTP.
+      sont fermés ou la carte de soins expirée, et `outcome = error` quand l'assuré est inconnu : ce ne sont pas des
+      erreurs HTTP. Seule une panne technique de la CNAM est une erreur (`503`, réessayable).
     - **Idempotence.** `$submit` est idempotent sur `Claim.identifier` (référence émetteur) : rejouer la même
       demande renvoie la même `ClaimResponse`, sans double imputation du plafond.
     - **Résilience.** CNAM injoignable ou disjoncteur ouvert → `503` avec `Retry-After`.
@@ -121,8 +122,10 @@ paths:
       description: |
         Traduit la demande en SOAP `verifierDroitsCNAM` et renvoie une `CoverageEligibilityResponse` : droits
         ouverts ou fermés (`insurance.inforce`), plafond annuel et consommation (`allowedMoney` / `usedMoney`),
-        reste à charge en pourcentage (`copay-percent` = 100 − taux). Assuré inconnu : `outcome = error` et
-        `error.code = ASSURE_INCONNU`, toujours en `200`.
+        reste à charge en pourcentage (`copay-percent` = 100 − taux). Aucune issue métier n'est une erreur HTTP :
+        droits fermés ou carte expirée → `insurance.inforce = false` (+ `disposition`) ; assuré inconnu →
+        `outcome = error` et `error.code = ASSURE_INCONNU` ; toujours en `200`. Le `404` ne concerne qu'un `patientId`
+        inconnu de la plateforme, le `422` qu'une demande FHIR incohérente.
       tags: [FHIR]
       x-required-roles: [medecin, infirmier, admin, service]
       requestBody:
@@ -731,7 +734,7 @@ components:
                           code: PRESTATAIRE_NON_CONVENTIONNE
                     diagnostics: Le prestataire CNV-MED-9999 n'est pas conventionné.
     FhirNotFound:
-      description: Patient inconnu de la plateforme ou assuré inconnu de la CNAM.
+      description: Patient inconnu de la plateforme, ou assuré inconnu de la CNAM (hors `$check`, qui répond alors `200`).
       content:
         application/fhir+json:
           schema:
@@ -1055,7 +1058,7 @@ components:
                 description: Gravité.
               code:
                 type: string
-                enum: [invalid, login, forbidden, not-found, conflict, business-rule, throttled, transient, exception]
+                enum: [invalid, login, forbidden, not-found, conflict, business-rule, throttled, transient, timeout, exception]
                 description: Type de problème FHIR (voir `mapping-cnam.md`, §7).
               details:
                 $ref: '#/components/schemas/FhirCodeableConcept'

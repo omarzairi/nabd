@@ -12,7 +12,7 @@
 | `emettreFeuilleDeSoins` | `IssueCareSheet` | `POST /fhir/Claim/$submit` | `Claim` → `ClaimResponse` |
 | `consulterHistorique` | `GetCertifiedHistory` | `GET /fhir/ExplanationOfBenefit?patient={patientId}` | `Bundle` de `ExplanationOfBenefit` (+ `Condition`) |
 | `comparerPrisesEnCharge` | `ComparePrestations` | — (gRPC et laboratoire `/translate`) | deux `ClaimResponse` simulées (`Claim.use = predetermination`) |
-| `consulterDossierPatient` | `GetPatientRecord` | `GET /fhir/Patient/{patientId}` | `Patient` (+ `Condition`, `AllergyIntolerance`, `MedicationRequest`, `Coverage` par `_revinclude`) |
+| `consulterDossierPatient` | `GetPatientRecord` | `GET /fhir/Patient/{patientId}` | `Patient` (lecture simple). Les `Condition`, `AllergyIntolerance` et `MedicationRequest` du dossier sont produites par le même traducteur mais ne sont renvoyées que par gRPC `GetPatientRecord` et par `/translate` (`Bundle`) |
 
 Le hub reçoit un `patientId` de la plateforme (UUID) et le traduit en `identifiantUnique` CNAM grâce au jeu de
 données de référence (`contracts/seed/seed-data.yaml`, section `cnam.insured`).
@@ -58,6 +58,7 @@ correspondent une à une, dans l'ordre de déclaration ; chaque valeur Protobuf 
 | `droitsOuverts` | `status` (`COVERED` / `CLOSED`) | `insurance.inforce` |
 | `motifFermeture` | `closure_reason` | `disposition` (texte) + `error.code` si fermé |
 | faute `ASSURE_INCONNU` | `status = UNKNOWN` | `outcome = error`, `error.code = ASSURE_INCONNU` |
+| faute `CARTE_EXPIREE` | `status = CLOSED`, `closure_reason = CARD_EXPIRED` | `insurance.inforce = false`, `disposition`, `error.code = CARTE_EXPIREE` |
 | `filiere` | `pathway` | `Coverage.class` (type `plan`) |
 | `caisseAffiliation` | — | `Coverage.class` (type `group`) |
 | `codeMedecinFamille` | `family_doctor_code` | extension `…/StructureDefinition/cnam-medecin-famille` sur `Coverage` |
@@ -70,6 +71,12 @@ correspondent une à une, dans l'ordre de déclaration ; chaque valeur Protobuf 
 | `tauxApplicable` | `applicable_rate_percent` | `insurance.item.benefit` de type `copay-percent` = `100 − taux` |
 | `horsPlafond` | `outside_ceiling` | `insurance.item.excluded = false`, extension `…/cnam-hors-plafond` |
 | `dateVerification` | `checked_at` | `created` |
+
+**Une urgence n'est jamais refusée.** Pour la vérification de couverture, aucune issue métier n'est une erreur :
+`DROITS_FERMES` et `CARTE_EXPIREE` donnent `CLOSED`, `ASSURE_INCONNU` donne `UNKNOWN` (HTTP 200 côté FHIR, réponse
+normale côté gRPC). Seule une panne technique (CNAM injoignable, délai dépassé) est une erreur réessayable :
+gRPC `UNAVAILABLE` / `DEADLINE_EXCEEDED`, HTTP 503. L'orchestrateur, tentatives épuisées, retient `UNKNOWN` et
+poursuit l'intervention. `FAILED_PRECONDITION` n'est jamais utilisé par `CheckCoverage`.
 
 ## 4. `emettreFeuilleDeSoins` ↔ Claim / ClaimResponse
 
@@ -124,10 +131,13 @@ correspondent une à une, dans l'ordre de déclaration ; chaque valeur Protobuf 
 
 ## 7. Erreurs
 
+Le tableau vaut pour `IssueCareSheet`, `GetCertifiedHistory`, `ComparePrestations`, `GetPatientRecord` et leurs
+équivalents REST. **Il ne s'applique pas à `CheckCoverage` / `$check`** (voir §3 : statuts `CLOSED` / `UNKNOWN`).
+
 | `codeErreur` SOAP | Code gRPC (`ErrorInfo.reason` = code SOAP, `domain` = `cnam.nabd.tn`) | HTTP du hub + `OperationOutcome.issue.code` |
 |---|---|---|
-| `ASSURE_INCONNU` | `NOT_FOUND` (`CheckCoverage` : statut `UNKNOWN`, pas d'erreur) | 404 `not-found` |
-| `DROITS_FERMES` | `FAILED_PRECONDITION` (urgence : feuille `TO_REGULARIZE`, pas d'erreur) | 422 `business-rule` |
+| `ASSURE_INCONNU` | `NOT_FOUND` | 404 `not-found` |
+| `DROITS_FERMES` | `FAILED_PRECONDITION` (`IssueCareSheet` en urgence : feuille `TO_REGULARIZE`, pas d'erreur) | 422 `business-rule` |
 | `CARTE_EXPIREE` | `FAILED_PRECONDITION` | 422 `business-rule` |
 | `PLAFOND_ATTEINT` | `FAILED_PRECONDITION` | 422 `business-rule` |
 | `DELAI_DEPOT_DEPASSE` | `FAILED_PRECONDITION` | 422 `business-rule` |
@@ -136,6 +146,7 @@ correspondent une à une, dans l'ordre de déclaration ; chaque valeur Protobuf 
 | `PRESTATAIRE_NON_CONVENTIONNE` | `PERMISSION_DENIED` | 403 `forbidden` |
 | `MEDICAMENT_NON_REMBOURSABLE` | `FAILED_PRECONDITION` | 422 `business-rule` |
 | CNAM injoignable, disjoncteur ouvert | `UNAVAILABLE` | 503 `transient` |
+| Délai dépassé | `DEADLINE_EXCEEDED` | 504 `timeout` |
 
 `OperationOutcome.issue.details.coding` porte le code d'erreur CNAM (système `cnam-code-erreur`) et
 `issue.diagnostics` le message français de la faute SOAP.
