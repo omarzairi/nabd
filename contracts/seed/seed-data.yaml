@@ -1,0 +1,844 @@
+# =====================================================================================================================
+# Nabd — Jeu de données de référence partagé (FICTIF)
+# =====================================================================================================================
+# Source de vérité unique des données de démonstration : chaque service en dérive ses migrations de données
+# (spécification de conception §5). Aucune donnée réelle : personnes, identifiants CNAM, codes conventionnels,
+# CODE_PCT, noms commerciaux et prix sont inventés.
+#
+# Conventions
+#   - Montants en MILLIMES (TND × 1000), entiers : 30,000 TND = 30000.
+#   - Dates civiles AAAA-MM-JJ ; heures en UTC.
+#   - « hypothèse » : détail CNAM non publié officiellement (docs/research/03-healthcare-domain.md, partie C).
+#   - Aucun mot de passe ici : les mots de passe de démonstration sont définis dans la configuration Keycloak (M2).
+#
+# Schéma d'identifiants (fixes, de forme UUIDv7)
+#   patients                 0190a000-0000-7000-8000-00000000000N   (N = 1..6)
+#   praticiens / personnel   0190a000-0000-7000-8001-00000000000N   (N = 1..5)
+#   créneaux                 0190a000-0000-7000-8002-0000000000NN
+#   rendez-vous              0190a000-0000-7000-8003-00000000000N
+#   ordonnances              0190a000-0000-7000-8004-00000000000N
+#   alertes / interventions  0190a000-0000-7000-8005-00000000000N   (exemples des contrats ; N = n° du patient)
+#   envois d'ambulance       0190a000-0000-7000-8006-00000000000N   (exemples des contrats)
+#   capteurs                 NBD-DEV-000N                           (N = n° du patient)
+#   ambulances               AMB-0N
+#   identifiant unique CNAM  198765430N                             (hypothèse : 10 caractères)
+#   décisions APCI           APCI-AAAA-000N                         (hypothèse)
+#   bulletins de soins       BS-AAAA-NNNNNN                         (hypothèse ; 000001–000099 = historique du jeu)
+#   codes conventionnels     CNV-<TYPE>-NNNN                        (hypothèse)
+#   médicaments              PCTF0000NN                             (CODE_PCT FICTIFS)
+# =====================================================================================================================
+
+meta:
+  version: 1.0.0
+  fictitious: true
+  # Date de référence : les âges sont exacts à cette date ; les décalages `dayOffset` des créneaux sont relatifs
+  # à la date de chargement du jeu (jour J).
+  referenceDate: '2026-11-17'
+  currency: TND
+  amountUnit: millimes
+  fiscalYear: 2026
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 1. Comptes Keycloak (realm nabd) — spécification §5.2
+# ---------------------------------------------------------------------------------------------------------------------
+keycloak:
+  realm: nabd
+  apiAudience: nabd-api
+  roles:
+    - name: patient
+      description: Patient ; n'accède qu'à ses propres données (revendication patient_id).
+    - name: medecin
+      description: Médecin.
+    - name: infirmier
+      description: Infirmier ou infirmière.
+    - name: admin
+      description: Administrateur de la plateforme.
+    - name: service
+      description: Compte de service (client credentials).
+  users:
+    - username: dr.belhadj
+      roles: [medecin]
+      staffId: 0190a000-0000-7000-8001-000000000001
+    - username: dr.chaabane
+      roles: [medecin]
+      staffId: 0190a000-0000-7000-8001-000000000002
+    - username: dr.dridi
+      roles: [medecin]
+      staffId: 0190a000-0000-7000-8001-000000000003
+    - username: inf.ayari
+      roles: [infirmier]
+      staffId: 0190a000-0000-7000-8001-000000000004
+    - username: admin.nabd
+      roles: [admin]
+      staffId: 0190a000-0000-7000-8001-000000000005
+    - username: ahmed.bensalah
+      roles: [patient]
+      attributes:
+        patient_id: 0190a000-0000-7000-8000-000000000001
+    - username: fatma.trabelsi
+      roles: [patient]
+      attributes:
+        patient_id: 0190a000-0000-7000-8000-000000000002
+    - username: mohamed.gharbi
+      roles: [patient]
+      attributes:
+        patient_id: 0190a000-0000-7000-8000-000000000003
+    - username: leila.mansouri
+      roles: [patient]
+      attributes:
+        patient_id: 0190a000-0000-7000-8000-000000000004
+    - username: youssef.hammami
+      roles: [patient]
+      attributes:
+        patient_id: 0190a000-0000-7000-8000-000000000005
+    - username: salma.jaziri
+      roles: [patient]
+      attributes:
+        patient_id: 0190a000-0000-7000-8000-000000000006
+  serviceAccounts:
+    - clientId: svc-orchestrator
+      roles: [service]
+      description: care-orchestrator (appels REST d'urgence, gRPC couverture, mutation publishInterventionSheet).
+    - clientId: svc-hub
+      roles: [service]
+      description: integration-hub (également utilisateur WS-Security du service SOAP cnam-soap).
+    - clientId: svc-dashboard
+      roles: [service]
+      description: clinical-dashboard (lecture du portail, de la télémétrie et de la médiation).
+    - clientId: svc-ai
+      roles: [service]
+      description: ai-copilot.
+    - clientId: svc-mcp
+      roles: [service]
+      description: mcp-server (échange de jeton vers l'audience nabd-api).
+    - clientId: svc-simulator
+      roles: [service]
+      description: device-simulator (flux gRPC DeviceGateway.Connect).
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 2. Praticiens et personnel
+# ---------------------------------------------------------------------------------------------------------------------
+staff:
+  - id: 0190a000-0000-7000-8001-000000000001
+    kind: PRACTITIONER
+    role: PHYSICIAN
+    title: Dr
+    givenName: Karim
+    familyName: Belhadj
+    specialty: CARDIOLOGY
+    specialtyLabel: Cardiologue
+    conventionCode: CNV-MED-0001
+    acceptsTeleconsultation: true
+    username: dr.belhadj
+    # Second médecin notifié si l'acquittement tarde (étape ESCALATED).
+    escalationBackupId: 0190a000-0000-7000-8001-000000000002
+  - id: 0190a000-0000-7000-8001-000000000002
+    kind: PRACTITIONER
+    role: PHYSICIAN
+    title: Dr
+    givenName: Ines
+    familyName: Chaabane
+    specialty: PNEUMOLOGY
+    specialtyLabel: Pneumologue
+    conventionCode: CNV-MED-0002
+    acceptsTeleconsultation: true
+    username: dr.chaabane
+    escalationBackupId: 0190a000-0000-7000-8001-000000000001
+  - id: 0190a000-0000-7000-8001-000000000003
+    kind: PRACTITIONER
+    role: PHYSICIAN
+    title: Dr
+    givenName: Sami
+    familyName: Dridi
+    specialty: FAMILY_MEDICINE
+    specialtyLabel: Médecin de famille
+    conventionCode: CNV-MED-0003
+    acceptsTeleconsultation: true
+    username: dr.dridi
+    escalationBackupId: 0190a000-0000-7000-8001-000000000001
+  - id: 0190a000-0000-7000-8001-000000000004
+    kind: PRACTITIONER
+    role: NURSE
+    title: Mme
+    givenName: Nour
+    familyName: Ayari
+    specialty: NURSING
+    specialtyLabel: Infirmière
+    conventionCode: CNV-PAR-0004
+    acceptsTeleconsultation: false
+    username: inf.ayari
+  - id: 0190a000-0000-7000-8001-000000000005
+    kind: ADMINISTRATOR
+    givenName: Administrateur
+    familyName: Nabd
+    username: admin.nabd
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 3. Patients — spécification §5.1
+# ---------------------------------------------------------------------------------------------------------------------
+patients:
+  - id: 0190a000-0000-7000-8000-000000000001
+    number: 1
+    username: ahmed.bensalah
+    cnamIdentifier: '1987654301'
+    givenName: Ahmed
+    familyName: Ben Salah
+    birthDate: '1959-03-14'
+    age: 67
+    sex: MALE
+    service: CARDIOLOGY
+    attendingPractitionerId: 0190a000-0000-7000-8001-000000000001
+    phone: '+21620000001'
+    email: ahmed.bensalah@nabd.example
+    preferredLanguage: fr
+    address: {line: 12 rue de la Liberté, city: Tunis, postalCode: '1002', governorate: Tunis}
+    emergencyContact: {name: Sonia Ben Salah, relationship: Épouse, phone: '+21620000011'}
+    bloodGroup: A+
+    conditions:
+      - {icd10Code: I50.9, label: Insuffisance cardiaque, since: '2024-11-08', active: true, apci: true, apciCode: 7}
+      - {icd10Code: I10, label: Hypertension artérielle essentielle, since: '2012-05-02', active: true, apci: false}
+    allergies:
+      - {substance: Pénicilline, reaction: Éruption cutanée généralisée, severity: SEVERE}
+    monitoring:
+      deviceId: NBD-DEV-0001
+      spo2Scale: SCALE_1
+      onSupplementalOxygen: false
+      baseline: {heartRate: 74, respiratoryRate: 16, spo2: 97, systolicBp: 132, diastolicBp: 82, temperature: 36.8}
+    demoScenario: infarctus
+
+  - id: 0190a000-0000-7000-8000-000000000002
+    number: 2
+    username: fatma.trabelsi
+    cnamIdentifier: '1987654302'
+    givenName: Fatma
+    familyName: Trabelsi
+    birthDate: '1954-06-02'
+    age: 72
+    sex: FEMALE
+    service: PNEUMOLOGY
+    attendingPractitionerId: 0190a000-0000-7000-8001-000000000002
+    phone: '+21620000002'
+    email: fatma.trabelsi@nabd.example
+    preferredLanguage: fr
+    address: {line: 5 avenue Habib Bourguiba, city: Ariana, postalCode: '2080', governorate: Ariana}
+    emergencyContact: {name: Anis Trabelsi, relationship: Fils, phone: '+21620000012'}
+    bloodGroup: O+
+    conditions:
+      - {icd10Code: J44.9, label: Bronchopneumopathie chronique obstructive (BPCO), since: '2019-02-11', active: true, apci: true, apciCode: 11}
+    allergies:
+      - {substance: Acide acétylsalicylique, reaction: Bronchospasme, severity: MODERATE}
+    monitoring:
+      deviceId: NBD-DEV-0002
+      # Insuffisance respiratoire hypercapnique confirmée : échelle SpO2 n°2 du NEWS2 (cible 88–92 %).
+      spo2Scale: SCALE_2
+      onSupplementalOxygen: false
+      baseline: {heartRate: 80, respiratoryRate: 18, spo2: 90, systolicBp: 128, diastolicBp: 78, temperature: 36.7}
+    demoScenario: detresse-respiratoire
+
+  - id: 0190a000-0000-7000-8000-000000000003
+    number: 3
+    username: mohamed.gharbi
+    cnamIdentifier: '1987654303'
+    givenName: Mohamed
+    familyName: Gharbi
+    birthDate: '1968-01-23'
+    age: 58
+    sex: MALE
+    service: ENDOCRINOLOGY
+    attendingPractitionerId: 0190a000-0000-7000-8001-000000000003
+    phone: '+21620000003'
+    email: mohamed.gharbi@nabd.example
+    preferredLanguage: fr
+    address: {line: 27 rue Ibn Khaldoun, city: Sousse, postalCode: '4000', governorate: Sousse}
+    emergencyContact: {name: Amel Gharbi, relationship: Épouse, phone: '+21620000013'}
+    bloodGroup: B+
+    conditions:
+      - {icd10Code: E11.9, label: 'Diabète sucré de type 2, sans complication', since: '2015-04-20', active: true, apci: true, apciCode: 1}
+      - {icd10Code: I25.1, label: Cardiopathie artérioscléreuse (coronaropathie), since: '2022-10-05', active: true, apci: false}
+    allergies:
+      - {substance: Sulfamides, reaction: Urticaire, severity: MILD}
+    monitoring:
+      deviceId: NBD-DEV-0003
+      spo2Scale: SCALE_1
+      onSupplementalOxygen: false
+      baseline: {heartRate: 70, respiratoryRate: 15, spo2: 98, systolicBp: 126, diastolicBp: 80, temperature: 36.6, bloodGlucose: 128}
+    demoScenario: stable
+
+  - id: 0190a000-0000-7000-8000-000000000004
+    number: 4
+    username: leila.mansouri
+    cnamIdentifier: '1987654304'
+    givenName: Leila
+    familyName: Mansouri
+    birthDate: '1981-09-08'
+    age: 45
+    sex: FEMALE
+    service: CARDIOLOGY
+    attendingPractitionerId: 0190a000-0000-7000-8001-000000000001
+    phone: '+21620000004'
+    email: leila.mansouri@nabd.example
+    preferredLanguage: fr
+    address: {line: 8 rue des Jasmins, city: La Marsa, postalCode: '2070', governorate: Tunis}
+    emergencyContact: {name: Hatem Mansouri, relationship: Époux, phone: '+21620000014'}
+    bloodGroup: AB+
+    conditions:
+      - {icd10Code: I48.9, label: Fibrillation auriculaire, since: '2026-09-20', active: true, apci: false}
+    allergies:
+      - {substance: Produits de contraste iodés, reaction: Nausées, severity: MILD}
+    monitoring:
+      deviceId: NBD-DEV-0004
+      spo2Scale: SCALE_1
+      onSupplementalOxygen: false
+      baseline: {heartRate: 82, respiratoryRate: 16, spo2: 98, systolicBp: 122, diastolicBp: 76, temperature: 36.7}
+    demoScenario: tachycardie
+
+  - id: 0190a000-0000-7000-8000-000000000005
+    number: 5
+    username: youssef.hammami
+    cnamIdentifier: '1987654305'
+    givenName: Youssef
+    familyName: Hammami
+    birthDate: '1946-04-19'
+    age: 80
+    sex: MALE
+    service: GERIATRICS
+    attendingPractitionerId: 0190a000-0000-7000-8001-000000000003
+    phone: '+21620000005'
+    email: youssef.hammami@nabd.example
+    preferredLanguage: ar
+    address: {line: 3 impasse des Oliviers, city: Sfax, postalCode: '3000', governorate: Sfax}
+    emergencyContact: {name: Rim Hammami, relationship: Fille, phone: '+21620000015'}
+    bloodGroup: O-
+    conditions:
+      - {icd10Code: R29.6, label: 'Tendance aux chutes, non classée ailleurs (risque de chute)', since: '2025-12-01', active: true, apci: false}
+    allergies: []
+    monitoring:
+      deviceId: NBD-DEV-0005
+      spo2Scale: SCALE_1
+      onSupplementalOxygen: false
+      baseline: {heartRate: 68, respiratoryRate: 16, spo2: 96, systolicBp: 138, diastolicBp: 84, temperature: 36.5}
+    demoScenario: chute
+
+  - id: 0190a000-0000-7000-8000-000000000006
+    number: 6
+    username: salma.jaziri
+    cnamIdentifier: '1987654306'
+    givenName: Salma
+    familyName: Jaziri
+    birthDate: '1992-07-30'
+    age: 34
+    sex: FEMALE
+    service: EMERGENCY
+    attendingPractitionerId: 0190a000-0000-7000-8001-000000000003
+    phone: '+21620000006'
+    email: salma.jaziri@nabd.example
+    preferredLanguage: fr
+    address: {line: 41 avenue de la République, city: Bizerte, postalCode: '7000', governorate: Bizerte}
+    emergencyContact: {name: Mehdi Jaziri, relationship: Frère, phone: '+21620000016'}
+    bloodGroup: A-
+    conditions:
+      - {icd10Code: Z48.8, label: Suivi post-opératoire (appendicectomie du 2026-11-08), since: '2026-11-08', active: true, apci: false}
+    allergies:
+      - {substance: Latex, reaction: Dermatite de contact, severity: MODERATE}
+    monitoring:
+      deviceId: NBD-DEV-0006
+      spo2Scale: SCALE_1
+      onSupplementalOxygen: false
+      baseline: {heartRate: 78, respiratoryRate: 16, spo2: 98, systolicBp: 116, diastolicBp: 72, temperature: 37.1}
+    demoScenario: droits-fermes
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4. Capteurs et ambulances
+# ---------------------------------------------------------------------------------------------------------------------
+devices:
+  - {id: NBD-DEV-0001, patientId: 0190a000-0000-7000-8000-000000000001, model: Nabd Band v2, firmwareVersion: 1.4.2, samplingIntervalMs: 5000, hasAccelerometer: true, capabilities: [HEART_RATE, RESPIRATORY_RATE, SPO2, SYSTOLIC_BP, DIASTOLIC_BP, TEMPERATURE]}
+  - {id: NBD-DEV-0002, patientId: 0190a000-0000-7000-8000-000000000002, model: Nabd Band v2, firmwareVersion: 1.4.2, samplingIntervalMs: 5000, hasAccelerometer: true, capabilities: [HEART_RATE, RESPIRATORY_RATE, SPO2, SYSTOLIC_BP, DIASTOLIC_BP, TEMPERATURE]}
+  - {id: NBD-DEV-0003, patientId: 0190a000-0000-7000-8000-000000000003, model: Nabd Band v2 Gluco, firmwareVersion: 1.4.2, samplingIntervalMs: 5000, hasAccelerometer: true, capabilities: [HEART_RATE, RESPIRATORY_RATE, SPO2, SYSTOLIC_BP, DIASTOLIC_BP, TEMPERATURE, BLOOD_GLUCOSE]}
+  - {id: NBD-DEV-0004, patientId: 0190a000-0000-7000-8000-000000000004, model: Nabd Band v2, firmwareVersion: 1.4.2, samplingIntervalMs: 5000, hasAccelerometer: true, capabilities: [HEART_RATE, RESPIRATORY_RATE, SPO2, SYSTOLIC_BP, DIASTOLIC_BP, TEMPERATURE]}
+  - {id: NBD-DEV-0005, patientId: 0190a000-0000-7000-8000-000000000005, model: Nabd Band v2, firmwareVersion: 1.4.2, samplingIntervalMs: 5000, hasAccelerometer: true, capabilities: [HEART_RATE, RESPIRATORY_RATE, SPO2, SYSTOLIC_BP, DIASTOLIC_BP, TEMPERATURE]}
+  - {id: NBD-DEV-0006, patientId: 0190a000-0000-7000-8000-000000000006, model: Nabd Band v2, firmwareVersion: 1.4.2, samplingIntervalMs: 5000, hasAccelerometer: true, capabilities: [HEART_RATE, RESPIRATORY_RATE, SPO2, SYSTOLIC_BP, DIASTOLIC_BP, TEMPERATURE]}
+
+ambulances:
+  - {id: AMB-01, label: Ambulance médicalisée 1, base: Tunis, defaultEtaMinutes: 8}
+  - {id: AMB-02, label: Ambulance médicalisée 2, base: Ariana, defaultEtaMinutes: 11}
+  - {id: AMB-03, label: Ambulance médicalisée 3, base: Sousse, defaultEtaMinutes: 14}
+defaultDestination: Hôpital Nabd — Urgences
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 5. Créneaux et rendez-vous (portail patient)
+# ---------------------------------------------------------------------------------------------------------------------
+# start = (date de chargement + dayOffset jours) à startTimeUtc. Les créneaux emergencyReserved ne sont réservables
+# que par POST /emergency/appointments ; le portail en régénère chaque jour (mêmes horaires) et, si aucun n'est
+# libre, crée un créneau d'urgence à la volée : une urgence n'est jamais refusée faute de créneau.
+slots:
+  - {id: 0190a000-0000-7000-8002-000000000001, practitionerId: 0190a000-0000-7000-8001-000000000001, dayOffset: 1, startTimeUtc: '08:00', durationMinutes: 30, mode: IN_PERSON, status: BOOKED, emergencyReserved: false}
+  - {id: 0190a000-0000-7000-8002-000000000002, practitionerId: 0190a000-0000-7000-8001-000000000001, dayOffset: 1, startTimeUtc: '08:30', durationMinutes: 30, mode: IN_PERSON, status: FREE, emergencyReserved: false}
+  - {id: 0190a000-0000-7000-8002-000000000003, practitionerId: 0190a000-0000-7000-8001-000000000001, dayOffset: 1, startTimeUtc: '09:00', durationMinutes: 30, mode: TELECONSULTATION, status: FREE, emergencyReserved: false}
+  - {id: 0190a000-0000-7000-8002-000000000004, practitionerId: 0190a000-0000-7000-8001-000000000001, dayOffset: 2, startTimeUtc: '14:00', durationMinutes: 30, mode: IN_PERSON, status: FREE, emergencyReserved: false}
+  - {id: 0190a000-0000-7000-8002-000000000005, practitionerId: 0190a000-0000-7000-8001-000000000002, dayOffset: 2, startTimeUtc: '09:00', durationMinutes: 30, mode: IN_PERSON, status: BOOKED, emergencyReserved: false}
+  - {id: 0190a000-0000-7000-8002-000000000006, practitionerId: 0190a000-0000-7000-8001-000000000002, dayOffset: 2, startTimeUtc: '09:30', durationMinutes: 30, mode: TELECONSULTATION, status: FREE, emergencyReserved: false}
+  - {id: 0190a000-0000-7000-8002-000000000007, practitionerId: 0190a000-0000-7000-8001-000000000003, dayOffset: -14, startTimeUtc: '10:00', durationMinutes: 30, mode: IN_PERSON, status: BOOKED, emergencyReserved: false}
+  - {id: 0190a000-0000-7000-8002-000000000008, practitionerId: 0190a000-0000-7000-8001-000000000003, dayOffset: 1, startTimeUtc: '10:00', durationMinutes: 30, mode: IN_PERSON, status: FREE, emergencyReserved: false}
+  - {id: 0190a000-0000-7000-8002-000000000009, practitionerId: 0190a000-0000-7000-8001-000000000001, dayOffset: 0, startTimeUtc: '10:30', durationMinutes: 15, mode: TELECONSULTATION, status: FREE, emergencyReserved: true}
+  - {id: 0190a000-0000-7000-8002-000000000010, practitionerId: 0190a000-0000-7000-8001-000000000002, dayOffset: 0, startTimeUtc: '10:30', durationMinutes: 15, mode: TELECONSULTATION, status: FREE, emergencyReserved: true}
+  - {id: 0190a000-0000-7000-8002-000000000011, practitionerId: 0190a000-0000-7000-8001-000000000003, dayOffset: 0, startTimeUtc: '10:30', durationMinutes: 15, mode: TELECONSULTATION, status: FREE, emergencyReserved: true}
+  - {id: 0190a000-0000-7000-8002-000000000012, practitionerId: 0190a000-0000-7000-8001-000000000001, dayOffset: 3, startTimeUtc: '08:00', durationMinutes: 30, mode: IN_PERSON, status: BLOCKED, emergencyReserved: false}
+
+appointments:
+  - id: 0190a000-0000-7000-8003-000000000001
+    patientId: 0190a000-0000-7000-8000-000000000001
+    practitionerId: 0190a000-0000-7000-8001-000000000001
+    slotId: 0190a000-0000-7000-8002-000000000001
+    status: BOOKED
+    type: ROUTINE
+    mode: IN_PERSON
+    reason: Consultation de suivi — insuffisance cardiaque
+  - id: 0190a000-0000-7000-8003-000000000002
+    patientId: 0190a000-0000-7000-8000-000000000002
+    practitionerId: 0190a000-0000-7000-8001-000000000002
+    slotId: 0190a000-0000-7000-8002-000000000005
+    status: BOOKED
+    type: ROUTINE
+    mode: IN_PERSON
+    reason: Contrôle de la fonction respiratoire — BPCO
+  - id: 0190a000-0000-7000-8003-000000000003
+    patientId: 0190a000-0000-7000-8000-000000000003
+    practitionerId: 0190a000-0000-7000-8001-000000000003
+    slotId: 0190a000-0000-7000-8002-000000000007
+    status: COMPLETED
+    type: ROUTINE
+    mode: IN_PERSON
+    reason: Suivi trimestriel du diabète
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 6. Ordonnances (portail patient) — lignes référencées par CODE_PCT fictif (voir cnam.referenceTables.medicines)
+# ---------------------------------------------------------------------------------------------------------------------
+prescriptions:
+  - id: 0190a000-0000-7000-8004-000000000001
+    patientId: 0190a000-0000-7000-8000-000000000001
+    prescriberId: 0190a000-0000-7000-8001-000000000001
+    issuedAt: '2026-10-28T14:05:00Z'
+    validUntil: '2027-01-28'
+    status: ACTIVE
+    apciRelated: true
+    lines:
+      - {lineNumber: 1, codePct: PCTF000001, dosage: 1 comprimé le matin, durationDays: 90, quantity: 3}
+      - {lineNumber: 2, codePct: PCTF000002, dosage: 1 comprimé le matin, durationDays: 90, quantity: 3}
+      - {lineNumber: 3, codePct: PCTF000003, dosage: 1 comprimé le soir, durationDays: 90, quantity: 3}
+  - id: 0190a000-0000-7000-8004-000000000002
+    patientId: 0190a000-0000-7000-8000-000000000002
+    prescriberId: 0190a000-0000-7000-8001-000000000002
+    issuedAt: '2026-10-15T09:40:00Z'
+    validUntil: '2027-01-15'
+    status: ACTIVE
+    apciRelated: true
+    lines:
+      - {lineNumber: 1, codePct: PCTF000005, dosage: 2 bouffées en cas de gêne respiratoire, durationDays: 90, quantity: 2}
+      - {lineNumber: 2, codePct: PCTF000006, dosage: 1 inhalation le matin, durationDays: 90, quantity: 3}
+  - id: 0190a000-0000-7000-8004-000000000003
+    patientId: 0190a000-0000-7000-8000-000000000003
+    prescriberId: 0190a000-0000-7000-8001-000000000003
+    issuedAt: '2026-11-03T10:25:00Z'
+    validUntil: '2027-02-03'
+    status: ACTIVE
+    apciRelated: true
+    lines:
+      - {lineNumber: 1, codePct: PCTF000007, dosage: 1 comprimé matin et soir, durationDays: 90, quantity: 6}
+      - {lineNumber: 2, codePct: PCTF000009, dosage: 1 comprimé le soir, durationDays: 90, quantity: 3}
+      - {lineNumber: 3, codePct: PCTF000004, dosage: 1 comprimé à midi, durationDays: 90, quantity: 3}
+  - id: 0190a000-0000-7000-8004-000000000004
+    patientId: 0190a000-0000-7000-8000-000000000004
+    prescriberId: 0190a000-0000-7000-8001-000000000001
+    issuedAt: '2026-11-02T16:10:00Z'
+    validUntil: '2027-02-02'
+    status: ACTIVE
+    apciRelated: false
+    lines:
+      - {lineNumber: 1, codePct: PCTF000010, dosage: 1 comprimé matin et soir, durationDays: 90, quantity: 3}
+      - {lineNumber: 2, codePct: PCTF000001, dosage: 1 comprimé le matin, durationDays: 90, quantity: 3}
+  - id: 0190a000-0000-7000-8004-000000000005
+    patientId: 0190a000-0000-7000-8000-000000000005
+    prescriberId: 0190a000-0000-7000-8001-000000000003
+    issuedAt: '2026-10-01T11:00:00Z'
+    validUntil: '2027-01-01'
+    status: ACTIVE
+    apciRelated: false
+    lines:
+      - {lineNumber: 1, codePct: PCTF000011, dosage: 1 comprimé en cas de douleur (3 par jour au plus), durationDays: 30, quantity: 2}
+      - {lineNumber: 2, codePct: PCTF000013, dosage: 1 ampoule par mois, durationDays: 90, quantity: 3}
+  - id: 0190a000-0000-7000-8004-000000000006
+    patientId: 0190a000-0000-7000-8000-000000000006
+    prescriberId: 0190a000-0000-7000-8001-000000000003
+    issuedAt: '2026-11-10T08:30:00Z'
+    validUntil: '2026-12-10'
+    status: ACTIVE
+    apciRelated: false
+    lines:
+      - {lineNumber: 1, codePct: PCTF000011, dosage: 1 comprimé toutes les 6 heures si douleur, durationDays: 7, quantity: 1}
+      - {lineNumber: 2, codePct: PCTF000012, dosage: 1 comprimé matin et soir, durationDays: 7, quantity: 2}
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 7. CNAM — référentiels, prestataires, assurés, historique (service SOAP cnam-soap) — spécification §5.3
+# ---------------------------------------------------------------------------------------------------------------------
+cnam:
+  referenceTables:
+    # Les valeurs évoluent (2007 / 2021 / 2024) : chaque table porte sa date d'effet et doit rester configurable.
+    rates:
+      effectiveFrom: '2007-06-11'
+      source: Décret n° 2007-1367 du 11 juin 2007, art. 13 ; CLEISS pour le transport sanitaire
+      # Taux de prise en charge en % du tarif conventionnel (ou du tarif de référence pour les médicaments).
+      percentByPrestationType:
+        CONSULTATION: 70
+        ACTE_MEDICAL: 80
+        PARAMEDICAL: 70
+        RADIOLOGIE: 75
+        BIOLOGIE: 75
+        DENTAIRE: 50
+        MEDICAMENT_V: 100
+        MEDICAMENT_E: 85
+        MEDICAMENT_I: 40
+        TRANSPORT_SANITAIRE: 100
+      apciPercent: 100
+      # Prestations non imputées sur le plafond annuel (en plus de tout soin lié à une APCI).
+      outsideCeilingPrestationTypes: [TRANSPORT_SANITAIRE]
+    annualCeilings:
+      effectiveFrom: '2024-02-01'
+      source: CLEISS ; La Presse (mai 2026)
+      appliesToFilieres: [PRIVEE, REMBOURSEMENT]
+      # Plafond annuel des soins ambulatoires selon le nombre d'ayants droit.
+      byDependants:
+        - {dependants: 0, ceilingMillimes: 450000}
+        - {dependants: 1, ceilingMillimes: 675000}
+        - {dependants: 2, ceilingMillimes: 900000}
+        - {dependants: 3, ceilingMillimes: 1125000}
+        - {dependants: 4, ceilingMillimes: 1350000, orMore: true}
+      addOnsMillimes:
+        perDependentAscendant: 100000
+        perDisabledChild: 100000
+        dentalCare: 150000
+    deadlines:
+      source: CLEISS (60 jours) ; convention sectorielle des médecins 2020, art. 96 (90 jours)
+      depotBulletinJours: 60
+      noteHonorairesTiersPayantJours: 90
+    keyLetters:
+      effectiveFrom: '2021-09-01'
+      source: Conventions sectorielles 2020 et fiche tarifaire CNAM (valeurs 2021)
+      # Tarif conventionnel d'un acte = coefficient × valueMillimes.
+      # Exception KE : coefficient 41–50 → 135,000 ; 51–60 → 150,000 ; 61–70 → 157,500 ; 71–80 → 165,000 ;
+      # 81–90 → 172,500 (forfaits) ; au-delà de 90 → 1,800 TND par KE.
+      letters:
+        - {code: C, label: Consultation du médecin généraliste, valueMillimes: 30000}
+        - {code: Cs, label: Consultation du médecin spécialiste, valueMillimes: 45000}
+        - {code: KE, label: 'Acte en ambulatoire coté en KE (KE ≤ 40)', valueMillimes: 3000}
+        - {code: KC, label: Acte en ambulatoire coté en KC, valueMillimes: 6000}
+        - {code: Z, label: 'Acte d''imagerie médicale coté en Z (Z ≤ 25)', valueMillimes: 1500}
+        - {code: E, label: Acte d'imagerie médicale coté en E, valueMillimes: 6000}
+        - {code: Cd, label: Consultation du médecin dentiste, valueMillimes: 30000}
+        - {code: Cds, label: Consultation du médecin dentiste spécialiste, valueMillimes: 45000}
+        - {code: D, label: Acte réalisé par un médecin dentiste, valueMillimes: 3000}
+        - {code: S, label: Lettre S (signification non publiée — hypothèse), valueMillimes: 10000}
+        - {code: I, label: Lettre I (signification non publiée — hypothèse), valueMillimes: 20000}
+        - {code: B, label: Acte de biologie médicale, valueMillimes: 280}
+        - {code: P, label: Acte d'anatomie et de cytologie pathologique, valueMillimes: 280}
+        - {code: APB, label: Acte de prélèvement de produits biologiques, valueMillimes: 1500}
+        - {code: KINE_SEANCE, label: Séance de kinésithérapie (forfait par séance), valueMillimes: 11500}
+        # FORFAIT : pas de valeur de lettre ; le tarif conventionnel est le forfait de l'acte (voir actCatalogue).
+        - {code: FORFAIT, label: Acte tarifé au forfait, valueMillimes: null}
+      keBands:
+        - {from: 41, to: 50, flatFeeMillimes: 135000}
+        - {from: 51, to: 60, flatFeeMillimes: 150000}
+        - {from: 61, to: 70, flatFeeMillimes: 157500}
+        - {from: 71, to: 80, flatFeeMillimes: 165000}
+        - {from: 81, to: 90, flatFeeMillimes: 172500}
+      keAbove90ValueMillimes: 1800
+    # Actes utilisés par la plateforme (hypothèse : codes internes Nabd, la nomenclature officielle n'est pas reprise).
+    actCatalogue:
+      - {code: C, label: Consultation du médecin généraliste, prestationType: CONSULTATION, keyLetter: C, coefficient: 1, tariffMillimes: 30000}
+      - {code: CS, label: Consultation du médecin spécialiste, prestationType: CONSULTATION, keyLetter: Cs, coefficient: 1, tariffMillimes: 45000}
+      - {code: CS-URG, label: Consultation spécialisée d'urgence (téléconsultation), prestationType: CONSULTATION, keyLetter: Cs, coefficient: 1, tariffMillimes: 45000}
+      - {code: ECG, label: Électrocardiogramme, prestationType: ACTE_MEDICAL, keyLetter: KE, coefficient: 10, tariffMillimes: 30000}
+      - {code: BIO-HBA1C, label: 'Bilan biologique (hémoglobine glyquée, B 60)', prestationType: BIOLOGIE, keyLetter: B, coefficient: 60, tariffMillimes: 16800}
+      # Forfait de transport sanitaire : montant fictif (hypothèse).
+      - {code: TRANSPORT-AMB, label: Transport sanitaire médicalisé (forfait), prestationType: TRANSPORT_SANITAIRE, keyLetter: FORFAIT, coefficient: 1, tariffMillimes: 60000}
+    # Actes facturés par l'orchestrateur à la clôture d'une intervention, selon l'orientation (hypothèse Nabd).
+    emergencyCareSheetTemplates:
+      providerCode: CNV-ETB-0001
+      AMBULANCE: [TRANSPORT-AMB, CS-URG, ECG]
+      EMERGENCY_APPOINTMENT: [CS-URG, ECG]
+    # Liste officielle des 24 Affections Prises en Charge Intégralement (libellés CNAM).
+    apciList:
+      - {code: 1, label: Diabète insulinodépendant ou non insulinodépendant ne pouvant être équilibré par le seul régime}
+      - {code: 2, label: Dysthyroïdies}
+      - {code: 3, label: Affections hypophysaires}
+      - {code: 4, label: Affections surrénaliennes}
+      - {code: 5, label: HTA sévère}
+      - {code: 6, label: Cardiopathies congénitales et valvulopathies}
+      - {code: 7, label: Insuffisance cardiaque et troubles du rythme}
+      - {code: 8, label: Affections coronariennes et leurs complications}
+      - {code: 9, label: Phlébites}
+      - {code: 10, label: Tuberculose active}
+      - {code: 11, label: Insuffisance respiratoire chronique}
+      - {code: 12, label: Sclérose en plaques}
+      - {code: 13, label: Epilepsie}
+      - {code: 14, label: Maladie de Parkinson}
+      - {code: 15, label: Psychoses et névroses}
+      - {code: 16, label: Insuffisance rénale chronique}
+      - {code: 17, label: Rhumatismes inflammatoires chroniques}
+      - {code: 18, label: Maladies auto-immunes}
+      - {code: 19, label: Tumeurs et hémopathies malignes}
+      - {code: 20, label: Maladies inflammatoires chroniques de l'intestin}
+      - {code: 21, label: Hépatites chroniques actives}
+      - {code: 22, label: Cirrhoses et insuffisance hépatique}
+      - {code: 23, label: Glaucome}
+      - {code: 24, label: Mucoviscidose}
+    # Médicaments — colonnes de la liste V/E/I de la CNAM (CODE_PCT, NOM_COMMERCIAL, PRIX_PUBLIC, TARIF_REFERENCE,
+    # CATEGORIE, DCI, AP). TOUT EST FICTIF : codes (préfixe PCTF), noms commerciaux, prix et classement V/E/I sont
+    # illustratifs et ne reflètent pas la liste officielle. Prix pour une boîte, en millimes.
+    medicines:
+      - {codePct: PCTF000001, brandName: BISONABD 5 mg, dci: Bisoprolol, atcCode: C07AB07, category: E, publicPriceMillimes: 8500, referenceTariffMillimes: 7200, priorApprovalRequired: false}
+      - {codePct: PCTF000002, brandName: FURONABD 40 mg, dci: Furosémide, atcCode: C03CA01, category: V, publicPriceMillimes: 3200, referenceTariffMillimes: 3200, priorApprovalRequired: false}
+      - {codePct: PCTF000003, brandName: RAMINABD 5 mg, dci: Ramipril, atcCode: C09AA05, category: E, publicPriceMillimes: 9800, referenceTariffMillimes: 8400, priorApprovalRequired: false}
+      - {codePct: PCTF000004, brandName: ASPINABD 100 mg, dci: Acide acétylsalicylique, atcCode: B01AC06, category: E, publicPriceMillimes: 2900, referenceTariffMillimes: 2900, priorApprovalRequired: false}
+      - {codePct: PCTF000005, brandName: SALBUNABD 100 µg, dci: Salbutamol, atcCode: R03AC02, category: V, publicPriceMillimes: 6400, referenceTariffMillimes: 6400, priorApprovalRequired: false}
+      - {codePct: PCTF000006, brandName: TIONABD 18 µg, dci: Tiotropium, atcCode: R03BB04, category: E, publicPriceMillimes: 42000, referenceTariffMillimes: 38500, priorApprovalRequired: false}
+      - {codePct: PCTF000007, brandName: METFONABD 850 mg, dci: Metformine, atcCode: A10BA02, category: V, publicPriceMillimes: 4100, referenceTariffMillimes: 3600, priorApprovalRequired: false}
+      - {codePct: PCTF000008, brandName: GLARNABD 100 UI/mL, dci: Insuline glargine, atcCode: A10AE04, category: V, publicPriceMillimes: 58000, referenceTariffMillimes: 58000, priorApprovalRequired: false}
+      - {codePct: PCTF000009, brandName: ATORNABD 20 mg, dci: Atorvastatine, atcCode: C10AA05, category: E, publicPriceMillimes: 18500, referenceTariffMillimes: 14200, priorApprovalRequired: false}
+      - {codePct: PCTF000010, brandName: APIXNABD 5 mg, dci: Apixaban, atcCode: B01AF02, category: E, publicPriceMillimes: 96000, referenceTariffMillimes: 96000, priorApprovalRequired: true}
+      - {codePct: PCTF000011, brandName: PARANABD 1 g, dci: Paracétamol, atcCode: N02BE01, category: I, publicPriceMillimes: 2400, referenceTariffMillimes: 2100, priorApprovalRequired: false}
+      - {codePct: PCTF000012, brandName: AMOXINABD 1 g, dci: Amoxicilline, atcCode: J01CA04, category: E, publicPriceMillimes: 7800, referenceTariffMillimes: 6900, priorApprovalRequired: false}
+      - {codePct: PCTF000013, brandName: VITANABD D3, dci: Cholécalciférol, atcCode: A11CC05, category: NON_REMBOURSABLE, publicPriceMillimes: 11500, referenceTariffMillimes: 0, priorApprovalRequired: false}
+
+  # Prestataires connus de la CNAM. `conventionne: false` sert à démontrer la faute PRESTATAIRE_NON_CONVENTIONNE.
+  providers:
+    - {codeConventionnel: CNV-ETB-0001, type: ETABLISSEMENT, name: Hôpital Nabd, conventionne: true}
+    - {codeConventionnel: CNV-MED-0001, type: MEDECIN, name: Dr Karim Belhadj, specialty: CARDIOLOGY, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000001}
+    - {codeConventionnel: CNV-MED-0002, type: MEDECIN, name: Dr Ines Chaabane, specialty: PNEUMOLOGY, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000002}
+    - {codeConventionnel: CNV-MED-0003, type: MEDECIN, name: Dr Sami Dridi, specialty: FAMILY_MEDICINE, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000003}
+    - {codeConventionnel: CNV-PAR-0004, type: PARAMEDICAL, name: Nour Ayari, specialty: NURSING, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000004}
+    - {codeConventionnel: CNV-LAB-0001, type: LABORATOIRE, name: Laboratoire d'analyses Nabd, conventionne: true}
+    - {codeConventionnel: CNV-PHA-0001, type: PHARMACIE, name: Pharmacie Nabd, conventionne: true}
+    - {codeConventionnel: CNV-MED-9999, type: MEDECIN, name: Dr Test Non Conventionné, conventionne: false}
+
+  # Utilisateurs WS-Security acceptés par cnam-soap (mots de passe fournis par variables d'environnement).
+  wsSecurityUsers: [svc-hub, svc-gateway]
+
+  # Assurés sociaux. `dependants` = nombre d'ayants droit (détermine le plafond). Le plafond ne s'applique qu'aux
+  # filières PRIVEE et REMBOURSEMENT. `consumedMillimes` est le cumul de l'exercice (solde d'ouverture du jeu) ;
+  # les bulletins listés plus bas n'en sont qu'un extrait.
+  insured:
+    - identifiantUnique: '1987654301'
+      patientId: 0190a000-0000-7000-8000-000000000001
+      caisseAffiliation: CNRPS
+      filiere: PUBLIQUE
+      droitsOuverts: true
+      dependants: 1
+      carteSoins: {numero: CS-1987654301, couleur: BLEUE, dateValidite: '2026-12-31'}
+      apciDecisions:
+        - {numeroDecision: APCI-2025-0001, codeAPCI: 7, diagnosticCIM10: I50.9, dateDebut: '2025-03-01', dureeMois: 36, statut: ACCORDEE, codeMedecinTraitant: CNV-MED-0001}
+    - identifiantUnique: '1987654302'
+      patientId: 0190a000-0000-7000-8000-000000000002
+      caisseAffiliation: CNSS
+      filiere: PRIVEE
+      codeMedecinFamille: CNV-MED-0003
+      droitsOuverts: true
+      dependants: 0
+      carteSoins: {numero: CS-1987654302, couleur: JAUNE, dateValidite: '2026-12-31'}
+      plafond: {ceilingMillimes: 450000, consumedMillimes: 180000, remainingMillimes: 270000}
+      apciDecisions:
+        - {numeroDecision: APCI-2024-0002, codeAPCI: 11, diagnosticCIM10: J44.9, dateDebut: '2024-09-01', dureeMois: 36, statut: ACCORDEE, codeMedecinTraitant: CNV-MED-0002}
+    - identifiantUnique: '1987654303'
+      patientId: 0190a000-0000-7000-8000-000000000003
+      caisseAffiliation: CNSS
+      filiere: PRIVEE
+      codeMedecinFamille: CNV-MED-0003
+      droitsOuverts: true
+      dependants: 2
+      carteSoins: {numero: CS-1987654303, couleur: JAUNE, dateValidite: '2026-12-31'}
+      plafond: {ceilingMillimes: 900000, consumedMillimes: 412500, remainingMillimes: 487500}
+      apciDecisions:
+        - {numeroDecision: APCI-2025-0003, codeAPCI: 1, diagnosticCIM10: E11.9, dateDebut: '2025-06-01', dureeMois: 36, statut: ACCORDEE, codeMedecinTraitant: CNV-MED-0003}
+    - identifiantUnique: '1987654304'
+      patientId: 0190a000-0000-7000-8000-000000000004
+      caisseAffiliation: CNSS
+      filiere: REMBOURSEMENT
+      droitsOuverts: true
+      dependants: 3
+      carteSoins: {numero: CS-1987654304, couleur: VERTE, dateValidite: '2026-12-31'}
+      # Plafond presque épuisé : la feuille de soins du scénario « tachycardie » est plafonnée au reliquat.
+      plafond: {ceilingMillimes: 1125000, consumedMillimes: 1080000, remainingMillimes: 45000}
+      apciDecisions:
+        # Demande en cours d'instruction : n'ouvre aucun droit tant qu'elle n'est pas ACCORDEE.
+        - {numeroDecision: APCI-2026-0004, codeAPCI: 7, diagnosticCIM10: I48.9, dateDebut: '2026-11-02', dureeMois: 12, statut: EN_COURS, codeMedecinTraitant: CNV-MED-0001}
+    - identifiantUnique: '1987654305'
+      patientId: 0190a000-0000-7000-8000-000000000005
+      caisseAffiliation: CNRPS
+      filiere: PUBLIQUE
+      droitsOuverts: true
+      dependants: 0
+      carteSoins: {numero: CS-1987654305, couleur: BLEUE, dateValidite: '2026-12-31'}
+      apciDecisions: []
+    - identifiantUnique: '1987654306'
+      patientId: 0190a000-0000-7000-8000-000000000006
+      caisseAffiliation: CNSS
+      filiere: PUBLIQUE
+      # Droits fermés : l'urgence est prise en charge malgré tout, facturation « à régulariser ».
+      droitsOuverts: false
+      motifFermeture: COTISATIONS_INSUFFISANTES
+      dependants: 0
+      carteSoins: {numero: CS-1987654306, couleur: BLEUE, dateValidite: '2026-12-31'}
+      apciDecisions: []
+
+  # Assurés de test hors plateforme (aucun patient associé), pour démontrer les fautes SOAP.
+  testInsured:
+    - identifiantUnique: '1987654390'
+      nom: Test
+      prenom: Carte Expirée
+      dateNaissance: '1975-05-05'
+      sexe: M
+      caisseAffiliation: CNSS
+      filiere: REMBOURSEMENT
+      droitsOuverts: true
+      dependants: 0
+      carteSoins: {numero: CS-1987654390, couleur: VERTE, dateValidite: '2026-06-30'}
+      plafond: {ceilingMillimes: 450000, consumedMillimes: 0, remainingMillimes: 450000}
+      expectedFault: CARTE_EXPIREE
+  # Identifiant garanti absent du référentiel (faute ASSURE_INCONNU).
+  unknownIdentifiantUnique: '0000000000'
+
+  # Extrait de l'historique des bulletins de soins de l'exercice (consulterHistorique).
+  # Invariant : montantTotal = partCNAM + ticketModerateur. horsPlafond = non imputé sur le plafond annuel.
+  careSheets:
+    - {numeroBS: BS-2026-000001, identifiantUnique: '1987654301', dateSoins: '2026-02-10', dateDepot: '2026-02-10', codeConventionnelPrestataire: CNV-MED-0001, modePaiement: TIERS_PAYANT, actes: [{codeActe: CS, diagnosticCIM10: I50.9, lieAPCI: true}], montantTotal: 45000, partCNAM: 45000, ticketModerateur: 0, horsPlafond: true, statut: ACCEPTEE}
+    - {numeroBS: BS-2026-000002, identifiantUnique: '1987654301', dateSoins: '2026-06-18', dateDepot: '2026-06-18', codeConventionnelPrestataire: CNV-MED-0001, modePaiement: TIERS_PAYANT, actes: [{codeActe: ECG, diagnosticCIM10: I50.9, lieAPCI: true}], montantTotal: 30000, partCNAM: 30000, ticketModerateur: 0, horsPlafond: true, statut: ACCEPTEE}
+    - {numeroBS: BS-2026-000003, identifiantUnique: '1987654302', dateSoins: '2026-04-07', dateDepot: '2026-04-07', codeConventionnelPrestataire: CNV-MED-0002, modePaiement: TIERS_PAYANT, actes: [{codeActe: CS, diagnosticCIM10: J44.9, lieAPCI: true}], montantTotal: 45000, partCNAM: 45000, ticketModerateur: 0, horsPlafond: true, statut: ACCEPTEE}
+    - {numeroBS: BS-2026-000004, identifiantUnique: '1987654302', dateSoins: '2026-08-22', dateDepot: '2026-08-22', codeConventionnelPrestataire: CNV-MED-0003, modePaiement: TIERS_PAYANT, actes: [{codeActe: C, lieAPCI: false}], montantTotal: 30000, partCNAM: 21000, ticketModerateur: 9000, horsPlafond: false, statut: ACCEPTEE}
+    - {numeroBS: BS-2026-000005, identifiantUnique: '1987654303', dateSoins: '2026-03-12', dateDepot: '2026-03-20', codeConventionnelPrestataire: CNV-MED-0003, modePaiement: TIERS_PAYANT, actes: [{codeActe: C, diagnosticCIM10: E11.9, lieAPCI: true}], montantTotal: 30000, partCNAM: 30000, ticketModerateur: 0, horsPlafond: true, statut: ACCEPTEE}
+    - {numeroBS: BS-2026-000006, identifiantUnique: '1987654303', dateSoins: '2026-09-03', dateDepot: '2026-09-10', codeConventionnelPrestataire: CNV-LAB-0001, modePaiement: TIERS_PAYANT, actes: [{codeActe: BIO-HBA1C, diagnosticCIM10: E11.9, lieAPCI: true}], montantTotal: 16800, partCNAM: 16800, ticketModerateur: 0, horsPlafond: true, statut: ACCEPTEE}
+    - {numeroBS: BS-2026-000007, identifiantUnique: '1987654304', dateSoins: '2026-05-15', dateDepot: '2026-05-20', codeConventionnelPrestataire: CNV-MED-0001, modePaiement: REMBOURSEMENT, actes: [{codeActe: CS, lieAPCI: false}], montantTotal: 45000, partCNAM: 31500, ticketModerateur: 13500, horsPlafond: false, statut: ACCEPTEE}
+    # Dépôt 82 jours après les soins (> 60 jours) : rejet.
+    - {numeroBS: BS-2026-000008, identifiantUnique: '1987654304', dateSoins: '2026-01-10', dateDepot: '2026-04-02', codeConventionnelPrestataire: CNV-MED-0001, modePaiement: REMBOURSEMENT, actes: [{codeActe: CS, lieAPCI: false}], montantTotal: 45000, partCNAM: 0, ticketModerateur: 45000, horsPlafond: false, statut: REJETEE, motifRejet: DELAI_DEPOT_DEPASSE}
+    # Filière publique : pas de plafond annuel, donc non imputé (horsPlafond = true).
+    - {numeroBS: BS-2026-000009, identifiantUnique: '1987654305', dateSoins: '2026-07-01', dateDepot: '2026-07-01', codeConventionnelPrestataire: CNV-MED-0003, modePaiement: TIERS_PAYANT, actes: [{codeActe: C, diagnosticCIM10: R29.6, lieAPCI: false}], montantTotal: 30000, partCNAM: 21000, ticketModerateur: 9000, horsPlafond: true, statut: ACCEPTEE}
+  # Premier numéro attribué aux feuilles de soins émises pendant la démonstration.
+  nextCareSheetSequence: 101
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 8. Référentiel clinique (service telemetry) — spécification §5.4
+# ---------------------------------------------------------------------------------------------------------------------
+clinical:
+  vitals:
+    # Codes LOINC et unités UCUM (profil FHIR vital-signs).
+    - {type: HEART_RATE, loincCode: 8867-4, unit: /min, label: Fréquence cardiaque}
+    - {type: RESPIRATORY_RATE, loincCode: 9279-1, unit: /min, label: Fréquence respiratoire}
+    - {type: SPO2, loincCode: 59408-5, alternateLoincCode: 2708-6, unit: '%', label: Saturation en oxygène (oxymétrie de pouls)}
+    - {type: SYSTOLIC_BP, loincCode: 8480-6, unit: 'mm[Hg]', label: Pression artérielle systolique}
+    - {type: DIASTOLIC_BP, loincCode: 8462-4, unit: 'mm[Hg]', label: Pression artérielle diastolique}
+    - {type: TEMPERATURE, loincCode: 8310-5, unit: Cel, label: Température corporelle}
+    - {type: BLOOD_GLUCOSE, loincCode: 41653-7, unit: mg/dL, label: Glycémie capillaire (glucomètre)}
+  news2:
+    source: Royal College of Physicians, National Early Warning Score (NEWS) 2, 2017 — tableaux 1, 2 et 4
+    notApplicable: Ne pas utiliser avant 16 ans ni chez la femme enceinte.
+    # Chaque bande : bornes incluses (min/max absents = non borné) -> points.
+    scoring:
+      RESPIRATORY_RATE:
+        - {max: 8, points: 3}
+        - {min: 9, max: 11, points: 1}
+        - {min: 12, max: 20, points: 0}
+        - {min: 21, max: 24, points: 2}
+        - {min: 25, points: 3}
+      SPO2_SCALE_1:
+        - {max: 91, points: 3}
+        - {min: 92, max: 93, points: 2}
+        - {min: 94, max: 95, points: 1}
+        - {min: 96, points: 0}
+      # Échelle 2 : sous air, toute valeur ≥ 88 vaut 0 ; sous oxygène, 93–94 → 1, 95–96 → 2, ≥ 97 → 3.
+      SPO2_SCALE_2:
+        - {max: 83, points: 3}
+        - {min: 84, max: 85, points: 2}
+        - {min: 86, max: 87, points: 1}
+        - {min: 88, max: 92, points: 0}
+        - {min: 93, onOxygen: false, points: 0}
+        - {min: 93, max: 94, onOxygen: true, points: 1}
+        - {min: 95, max: 96, onOxygen: true, points: 2}
+        - {min: 97, onOxygen: true, points: 3}
+      SUPPLEMENTAL_OXYGEN:
+        - {onOxygen: true, points: 2}
+        - {onOxygen: false, points: 0}
+      SYSTOLIC_BP:
+        - {max: 90, points: 3}
+        - {min: 91, max: 100, points: 2}
+        - {min: 101, max: 110, points: 1}
+        - {min: 111, max: 219, points: 0}
+        - {min: 220, points: 3}
+      PULSE:
+        - {max: 40, points: 3}
+        - {min: 41, max: 50, points: 1}
+        - {min: 51, max: 90, points: 0}
+        - {min: 91, max: 110, points: 1}
+        - {min: 111, max: 130, points: 2}
+        - {min: 131, points: 3}
+      CONSCIOUSNESS:
+        - {level: ALERT, points: 0}
+        - {level: CVPU, points: 3}
+      # Température en dixièmes de degré près : ≤ 35,0 → 3 ; 35,1–36,0 → 1 ; 36,1–38,0 → 0 ; 38,1–39,0 → 1 ; ≥ 39,1 → 2.
+      TEMPERATURE:
+        - {max: 35.0, points: 3}
+        - {min: 35.1, max: 36.0, points: 1}
+        - {min: 36.1, max: 38.0, points: 0}
+        - {min: 38.1, max: 39.0, points: 1}
+        - {min: 39.1, points: 2}
+    riskBands:
+      - {risk: LOW, rule: score agrégé 0 à 4, monitoring: toutes les 4 à 6 heures (12 heures si score 0)}
+      - {risk: LOW_MEDIUM, rule: un paramètre isolé à 3 points (score rouge), monitoring: toutes les heures}
+      - {risk: MEDIUM, rule: score agrégé 5 ou 6, monitoring: toutes les heures}
+      - {risk: HIGH, rule: score agrégé supérieur ou égal à 7, monitoring: continue}
+  alertRules:
+    # Paramètres par défaut (configurables) ; anti-rebond pour limiter les fausses alertes.
+    persistenceSamples: 3
+    hysteresisPercent: 5
+    tachycardiaAboveBpm: 100
+    bradycardiaBelowBpm: 60
+    fall: {freeFallBelowG: 0.5, freeFallMinMs: 100, impactAtLeastG: 3.5, immobilitySeconds: 30, cancelWindowSeconds: 30}
+  orchestration:
+    # Règles d'orientation (étape ROUTING_DECISION) et minuterie d'escalade de démonstration.
+    ambulanceWhen: risque HIGH, ou chute confirmée avec immobilité
+    emergencyAppointmentWhen: risque MEDIUM ou LOW_MEDIUM
+    acknowledgementTimeoutSeconds: 120
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 9. Scénarios de démonstration (device-simulator) et résultats attendus de bout en bout
+# ---------------------------------------------------------------------------------------------------------------------
+scenarios:
+  - id: infarctus
+    patientId: 0190a000-0000-7000-8000-000000000001
+    label: Suspicion d'événement cardiaque (infarctus)
+    # Constantes cibles atteintes en fin de dégradation.
+    target: {heartRate: 132, respiratoryRate: 24, spo2: 93, systolicBp: 95, diastolicBp: 60, temperature: 37.2, consciousness: ALERT, onSupplementalOxygen: false}
+    expected: {news2Total: 9, news2Risk: HIGH, redParameter: PULSE, alertType: SUSPECTED_CARDIAC_EVENT, alertRisk: HIGH, routingDecision: AMBULANCE, coverageStatus: COVERED, billingStatus: ACCEPTED}
+  - id: detresse-respiratoire
+    patientId: 0190a000-0000-7000-8000-000000000002
+    label: Détresse respiratoire sur BPCO (échelle SpO2 n°2)
+    target: {heartRate: 112, respiratoryRate: 27, spo2: 82, systolicBp: 118, diastolicBp: 74, temperature: 37.0, consciousness: ALERT, onSupplementalOxygen: false}
+    expected: {news2Total: 8, news2Risk: HIGH, redParameter: RESPIRATORY_RATE, alertType: RESPIRATORY_DISTRESS, alertRisk: HIGH, routingDecision: AMBULANCE, coverageStatus: COVERED, billingStatus: ACCEPTED}
+  - id: stable
+    patientId: 0190a000-0000-7000-8000-000000000003
+    label: Suivi stable (aucune alerte)
+    target: {heartRate: 72, respiratoryRate: 15, spo2: 98, systolicBp: 126, diastolicBp: 80, temperature: 36.6, consciousness: ALERT, onSupplementalOxygen: false, bloodGlucose: 132}
+    expected: {news2Total: 0, news2Risk: LOW}
+  - id: tachycardie
+    patientId: 0190a000-0000-7000-8000-000000000004
+    label: Tachycardie persistante sur fibrillation auriculaire
+    target: {heartRate: 125, respiratoryRate: 22, spo2: 95, systolicBp: 124, diastolicBp: 78, temperature: 36.8, consciousness: ALERT, onSupplementalOxygen: false}
+    expected: {news2Total: 5, news2Risk: MEDIUM, alertType: TACHYCARDIA, alertRisk: MEDIUM, routingDecision: EMERGENCY_APPOINTMENT, coverageStatus: COVERED, billingStatus: ACCEPTED}
+  - id: chute
+    patientId: 0190a000-0000-7000-8000-000000000005
+    label: Chute avec immobilité
+    target: {heartRate: 88, respiratoryRate: 18, spo2: 96, systolicBp: 134, diastolicBp: 82, temperature: 36.5, consciousness: ALERT, onSupplementalOxygen: false}
+    motion: {freeFallMs: 350, impactG: 4.2, immobilitySeconds: 30, cancelled: false}
+    expected: {news2Total: 0, news2Risk: LOW, alertType: FALL, alertRisk: HIGH, routingDecision: AMBULANCE, coverageStatus: COVERED, billingStatus: ACCEPTED}
+  - id: droits-fermes
+    patientId: 0190a000-0000-7000-8000-000000000006
+    label: Complication post-opératoire, droits CNAM fermés
+    target: {heartRate: 118, respiratoryRate: 22, spo2: 95, systolicBp: 98, diastolicBp: 58, temperature: 39.3, consciousness: ALERT, onSupplementalOxygen: false}
+    expected: {news2Total: 9, news2Risk: HIGH, alertType: NEWS2_THRESHOLD, alertRisk: HIGH, routingDecision: AMBULANCE, coverageStatus: CLOSED, billingStatus: TO_REGULARIZE}
