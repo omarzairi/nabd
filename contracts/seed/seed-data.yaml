@@ -803,7 +803,7 @@ clinical:
   orchestration:
     # Règles d'orientation (étape ROUTING_DECISION) et minuterie d'escalade de démonstration.
     ambulanceWhen: risque HIGH, ou chute confirmée avec immobilité
-    emergencyAppointmentWhen: risque MEDIUM ou LOW_MEDIUM
+    emergencyAppointmentWhen: tout autre cas ayant démarré le workflow (risque MEDIUM, ou type déclencheur à risque moindre)
     acknowledgementTimeoutSeconds: 120
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -813,6 +813,13 @@ scenarios:
   - id: infarctus
     # Scénario du simulateur (POST /scenarios/{patientId}, contracts/openapi/device-simulator.v1.yaml).
     simulatorScenario: CARDIAC_EVENT
+    # Décision R10 — déclenchement : telemetry publie TOUTE alerte (alert.raised) avec son risque ; l'orchestrateur ne
+    # démarre EmergencyCareWorkflow que si risk ∈ startWorkflowWhen.risks OU type ∈ startWorkflowWhen.alertTypes.
+    # Les alertes LOW / LOW_MEDIUM d'un autre type sont seulement affichées sur le tableau de bord.
+    startWorkflowWhen:
+      risks: [MEDIUM, HIGH]
+      alertTypes: [FALL, SUSPECTED_CARDIAC_EVENT]
+    dashboardOnlyRisks: [LOW, LOW_MEDIUM]
     patientId: 0190a000-0000-7000-8000-000000000001
     label: Suspicion d'événement cardiaque (infarctus)
     # Constantes cibles atteintes en fin de dégradation.

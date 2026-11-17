@@ -285,6 +285,14 @@ check(fall.motion.immobilitySeconds >= seed.clinical.alertRules.fall.immobilityS
 if (errors.length > 0) {
   for (const e of errors) console.error(`ERREUR ${e}`);
   process.exit(1);
+// Décision R10 : seuls certains risques / types d'alerte démarrent le workflow d'urgence.
+const start = seed.clinical.orchestration.startWorkflowWhen;
+check(JSON.stringify(start.risks) === JSON.stringify(['MEDIUM', 'HIGH']), 'R10 : risques déclencheurs ≠ [MEDIUM, HIGH]');
+check(JSON.stringify(start.alertTypes) === JSON.stringify(['FALL', 'SUSPECTED_CARDIAC_EVENT']), 'R10 : types déclencheurs inattendus');
+for (const s of seed.scenarios) {
+  const starts = start.risks.includes(s.expected.alertRisk) || start.alertTypes.includes(s.expected.alertType);
+  check(starts === Boolean(s.expected.routingDecision), `scénario ${s.id} : démarrage du workflow incohérent avec la décision R10`);
+}
 }
 console.log(
   `OK    Jeu de données cohérent : ${seed.patients.length} patients, ${seed.staff.length} praticiens/personnel, ` +

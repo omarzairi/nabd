@@ -246,7 +246,13 @@ operations:
     action: receive
     channel:
       $ref: '#/channels/telemetryAlerts'
-    summary: care-orchestrator démarre un workflow EmergencyCareWorkflow par alerte levée (identifiant = alertId).
+    summary: care-orchestrator démarre un workflow EmergencyCareWorkflow pour les alertes qui le justifient.
+    description: |
+      **Règle de déclenchement (décision R10).** `telemetry` publie **toute** alerte levée, avec son niveau de
+      risque. `care-orchestrator` ne démarre `EmergencyCareWorkflow` (identifiant de workflow = `alertId`, donc
+      démarrage exactement une fois) que si `risk` ∈ {`MEDIUM`, `HIGH`} **ou** `type` ∈ {`FALL`,
+      `SUSPECTED_CARDIAC_EVENT`}. Les autres alertes (`LOW`, `LOW_MEDIUM`) sont consommées sans effet : elles
+      restent visibles sur le tableau de bord uniquement.
     x-nabd-service: care-orchestrator
     tags:
       - name: care
@@ -269,6 +275,7 @@ operations:
         groupId:
           type: string
           enum: [clinical-dashboard]
+    description: Toutes les alertes sont affichées, y compris celles de risque LOW / LOW_MEDIUM qui ne déclenchent aucune intervention (décision R10).
         bindingVersion: '0.5.0'
     messages:
       - $ref: '#/channels/telemetryAlerts/messages/alertRaised'
