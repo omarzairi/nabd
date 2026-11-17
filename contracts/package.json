@@ -1,0 +1,27 @@
+{
+  "name": "nabd-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Outillage de validation des contrats Nabd (WSDL/XSD, OpenAPI, GraphQL, Protobuf, AsyncAPI, JSON Schema).",
+  "type": "module",
+  "scripts": {
+    "validate": "node scripts/validate-all.mjs",
+    "validate:xsd": "java scripts/ValidateXsd.java wsdl/cnam.xsd wsdl/cnam.wsdl wsdl/examples",
+    "validate:openapi": "spectral lint openapi/patient-portal.v1.yaml --ruleset openapi/.spectral.yaml --fail-severity warn && node scripts/check-openapi-conventions.mjs",
+    "validate:proto": "cd proto && buf lint && buf build",
+    "validate:graphql": "node scripts/validate-graphql.mjs",
+    "validate:asyncapi": "asyncapi validate asyncapi/nabd-events.v1.yaml --fail-severity error",
+    "validate:events": "node scripts/validate-events.mjs",
+    "validate:seed": "node scripts/validate-seed.mjs",
+    "validate:consistency": "node scripts/check-consistency.mjs"
+  },
+  "devDependencies": {
+    "@asyncapi/cli": "4.1.1",
+    "@bufbuild/buf": "1.75.0",
+    "@stoplight/spectral-cli": "6.17.1",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
+    "graphql": "17.1.0",
+    "yaml": "2.9.1"
+  }
+}
