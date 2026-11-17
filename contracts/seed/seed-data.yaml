@@ -19,6 +19,10 @@
 #   ordonnances              0190a000-0000-7000-8004-00000000000N
 #   alertes / interventions  0190a000-0000-7000-8005-00000000000N   (exemples des contrats ; N = n° du patient)
 #   envois d'ambulance       0190a000-0000-7000-8006-00000000000N   (exemples des contrats)
+#   pré-alertes IA           0190a000-0000-7000-8007-00000000000N   (exemples des contrats ; anomalyId)
+#   lots de constantes       0190a000-0000-7000-8008-00000000000N   (exemples des contrats ; batch_id = ce_id)
+#   événements CloudEvents   0190a000-0000-7000-8009-00000000000N   (exemples des contrats ; ce_id)
+#   conversations assistant  0190a000-0000-7000-800a-00000000000N   (exemples des contrats ; conversationId)
 #   capteurs                 NBD-DEV-000N                           (N = n° du patient)
 #   ambulances               AMB-0N
 #   identifiant unique CNAM  198765430N                             (hypothèse : 10 caractères)
@@ -610,17 +614,22 @@ cnam:
       - {codePct: PCTF000013, brandName: VITANABD D3, dci: Cholécalciférol, atcCode: A11CC05, category: NON_REMBOURSABLE, publicPriceMillimes: 11500, referenceTariffMillimes: 0, priorApprovalRequired: false}
 
   # Prestataires connus de la CNAM. `conventionne: false` sert à démontrer la faute PRESTATAIRE_NON_CONVENTIONNE.
+  # `secteur` : PUBLIC (structure publique, seule accessible en filière PUBLIQUE) ou PRIVE (libéral conventionné).
   providers:
-    - {codeConventionnel: CNV-ETB-0001, type: ETABLISSEMENT, name: Hôpital Nabd, conventionne: true}
-    - {codeConventionnel: CNV-MED-0001, type: MEDECIN, name: Dr Karim Belhadj, specialty: CARDIOLOGY, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000001}
-    - {codeConventionnel: CNV-MED-0002, type: MEDECIN, name: Dr Ines Chaabane, specialty: PNEUMOLOGY, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000002}
-    - {codeConventionnel: CNV-MED-0003, type: MEDECIN, name: Dr Sami Dridi, specialty: FAMILY_MEDICINE, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000003}
-    - {codeConventionnel: CNV-PAR-0004, type: PARAMEDICAL, name: Nour Ayari, specialty: NURSING, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000004}
-    - {codeConventionnel: CNV-LAB-0001, type: LABORATOIRE, name: Laboratoire d'analyses Nabd, conventionne: true}
-    - {codeConventionnel: CNV-PHA-0001, type: PHARMACIE, name: Pharmacie Nabd, conventionne: true}
-    - {codeConventionnel: CNV-MED-9999, type: MEDECIN, name: Dr Test Non Conventionné, conventionne: false}
+    - {codeConventionnel: CNV-ETB-0001, type: ETABLISSEMENT, name: Hôpital Nabd, secteur: PUBLIC, conventionne: true}
+    - {codeConventionnel: CNV-MED-0001, type: MEDECIN, name: Dr Karim Belhadj, secteur: PRIVE, specialty: CARDIOLOGY, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000001}
+    - {codeConventionnel: CNV-MED-0002, type: MEDECIN, name: Dr Ines Chaabane, secteur: PRIVE, specialty: PNEUMOLOGY, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000002}
+    - {codeConventionnel: CNV-MED-0003, type: MEDECIN, name: Dr Sami Dridi, secteur: PRIVE, specialty: FAMILY_MEDICINE, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000003}
+    - {codeConventionnel: CNV-PAR-0004, type: PARAMEDICAL, name: Nour Ayari, secteur: PRIVE, specialty: NURSING, conventionne: true, staffId: 0190a000-0000-7000-8001-000000000004}
+    - {codeConventionnel: CNV-LAB-0001, type: LABORATOIRE, name: Laboratoire d'analyses Nabd, secteur: PRIVE, conventionne: true}
+    - {codeConventionnel: CNV-PHA-0001, type: PHARMACIE, name: Pharmacie Nabd, secteur: PRIVE, conventionne: true}
+    - {codeConventionnel: CNV-MED-9999, type: MEDECIN, name: Dr Test Non Conventionné, secteur: PRIVE, conventionne: false}
 
-  # Utilisateurs WS-Security acceptés par cnam-soap (mots de passe fournis par variables d'environnement).
+  # Utilisateurs WS-Security acceptés par cnam-soap (mots de passe fournis par variables d'environnement) :
+  #   svc-hub     : service de médiation integration-hub (chemin nominal) ;
+  #   svc-gateway : API Gateway APISIX, pour la route de démonstration de traduction en périphérie JSON -> SOAP
+  #                 `/api/cnam-json/droits` (décision R3). Ce n'est PAS un compte Keycloak : il n'existe que dans
+  #                 cnam-soap.
   wsSecurityUsers: [svc-hub, svc-gateway]
 
   # Assurés sociaux. `dependants` = nombre d'ayants droit (détermine le plafond). Le plafond ne s'applique qu'aux
@@ -707,10 +716,12 @@ cnam:
   unknownIdentifiantUnique: '0000000000'
 
   # Extrait de l'historique des bulletins de soins de l'exercice (consulterHistorique).
+  # Cohérence filière / prestataire / paiement (Décret 2007-1367) : PUBLIQUE -> structure publique, tiers payant ;
+  # PRIVEE -> prestataire conventionné, tiers payant ; REMBOURSEMENT -> l'assuré avance les frais (REMBOURSEMENT).
   # Invariant : montantTotal = partCNAM + ticketModerateur. horsPlafond = non imputé sur le plafond annuel.
   careSheets:
-    - {numeroBS: BS-2026-000001, identifiantUnique: '1987654301', dateSoins: '2026-02-10', dateDepot: '2026-02-10', codeConventionnelPrestataire: CNV-MED-0001, modePaiement: TIERS_PAYANT, actes: [{codeActe: CS, diagnosticCIM10: I50.9, lieAPCI: true}], montantTotal: 45000, partCNAM: 45000, ticketModerateur: 0, horsPlafond: true, statut: ACCEPTEE}
-    - {numeroBS: BS-2026-000002, identifiantUnique: '1987654301', dateSoins: '2026-06-18', dateDepot: '2026-06-18', codeConventionnelPrestataire: CNV-MED-0001, modePaiement: TIERS_PAYANT, actes: [{codeActe: ECG, diagnosticCIM10: I50.9, lieAPCI: true}], montantTotal: 30000, partCNAM: 30000, ticketModerateur: 0, horsPlafond: true, statut: ACCEPTEE}
+    - {numeroBS: BS-2026-000001, identifiantUnique: '1987654301', dateSoins: '2026-02-10', dateDepot: '2026-02-10', codeConventionnelPrestataire: CNV-ETB-0001, modePaiement: TIERS_PAYANT, actes: [{codeActe: CS, diagnosticCIM10: I50.9, lieAPCI: true}], montantTotal: 45000, partCNAM: 45000, ticketModerateur: 0, horsPlafond: true, statut: ACCEPTEE}
+    - {numeroBS: BS-2026-000002, identifiantUnique: '1987654301', dateSoins: '2026-06-18', dateDepot: '2026-06-18', codeConventionnelPrestataire: CNV-ETB-0001, modePaiement: TIERS_PAYANT, actes: [{codeActe: ECG, diagnosticCIM10: I50.9, lieAPCI: true}], montantTotal: 30000, partCNAM: 30000, ticketModerateur: 0, horsPlafond: true, statut: ACCEPTEE}
     - {numeroBS: BS-2026-000003, identifiantUnique: '1987654302', dateSoins: '2026-04-07', dateDepot: '2026-04-07', codeConventionnelPrestataire: CNV-MED-0002, modePaiement: TIERS_PAYANT, actes: [{codeActe: CS, diagnosticCIM10: J44.9, lieAPCI: true}], montantTotal: 45000, partCNAM: 45000, ticketModerateur: 0, horsPlafond: true, statut: ACCEPTEE}
     - {numeroBS: BS-2026-000004, identifiantUnique: '1987654302', dateSoins: '2026-08-22', dateDepot: '2026-08-22', codeConventionnelPrestataire: CNV-MED-0003, modePaiement: TIERS_PAYANT, actes: [{codeActe: C, lieAPCI: false}], montantTotal: 30000, partCNAM: 21000, ticketModerateur: 9000, horsPlafond: false, statut: ACCEPTEE}
     - {numeroBS: BS-2026-000005, identifiantUnique: '1987654303', dateSoins: '2026-03-12', dateDepot: '2026-03-20', codeConventionnelPrestataire: CNV-MED-0003, modePaiement: TIERS_PAYANT, actes: [{codeActe: C, diagnosticCIM10: E11.9, lieAPCI: true}], montantTotal: 30000, partCNAM: 30000, ticketModerateur: 0, horsPlafond: true, statut: ACCEPTEE}
@@ -718,8 +729,9 @@ cnam:
     - {numeroBS: BS-2026-000007, identifiantUnique: '1987654304', dateSoins: '2026-05-15', dateDepot: '2026-05-20', codeConventionnelPrestataire: CNV-MED-0001, modePaiement: REMBOURSEMENT, actes: [{codeActe: CS, lieAPCI: false}], montantTotal: 45000, partCNAM: 31500, ticketModerateur: 13500, horsPlafond: false, statut: ACCEPTEE}
     # Dépôt 82 jours après les soins (> 60 jours) : rejet.
     - {numeroBS: BS-2026-000008, identifiantUnique: '1987654304', dateSoins: '2026-01-10', dateDepot: '2026-04-02', codeConventionnelPrestataire: CNV-MED-0001, modePaiement: REMBOURSEMENT, actes: [{codeActe: CS, lieAPCI: false}], montantTotal: 45000, partCNAM: 0, ticketModerateur: 45000, horsPlafond: false, statut: REJETEE, motifRejet: DELAI_DEPOT_DEPASSE}
-    # Filière publique : pas de plafond annuel, donc non imputé (horsPlafond = true).
-    - {numeroBS: BS-2026-000009, identifiantUnique: '1987654305', dateSoins: '2026-07-01', dateDepot: '2026-07-01', codeConventionnelPrestataire: CNV-MED-0003, modePaiement: TIERS_PAYANT, actes: [{codeActe: C, diagnosticCIM10: R29.6, lieAPCI: false}], montantTotal: 30000, partCNAM: 21000, ticketModerateur: 9000, horsPlafond: true, statut: ACCEPTEE}
+    # Filière publique : soins en structure publique (la CNAM règle directement la structure, l'assuré ne paie que
+    # le ticket modérateur) ; pas de plafond annuel, donc non imputé (horsPlafond = true).
+    - {numeroBS: BS-2026-000009, identifiantUnique: '1987654305', dateSoins: '2026-07-01', dateDepot: '2026-07-01', codeConventionnelPrestataire: CNV-ETB-0001, modePaiement: TIERS_PAYANT, actes: [{codeActe: C, diagnosticCIM10: R29.6, lieAPCI: false}], montantTotal: 30000, partCNAM: 21000, ticketModerateur: 9000, horsPlafond: true, statut: ACCEPTEE}
   # Premier numéro attribué aux feuilles de soins émises pendant la démonstration.
   nextCareSheetSequence: 101
 
@@ -801,6 +813,13 @@ clinical:
     bradycardiaBelowBpm: 60
     fall: {freeFallBelowG: 0.5, freeFallMinMs: 100, impactAtLeastG: 3.5, immobilitySeconds: 30, cancelWindowSeconds: 30}
   orchestration:
+    # Décision R10 — déclenchement : telemetry publie TOUTE alerte (alert.raised) avec son risque ; l'orchestrateur ne
+    # démarre EmergencyCareWorkflow que si risk ∈ startWorkflowWhen.risks OU type ∈ startWorkflowWhen.alertTypes.
+    # Les alertes LOW / LOW_MEDIUM d'un autre type sont seulement affichées sur le tableau de bord.
+    startWorkflowWhen:
+      risks: [MEDIUM, HIGH]
+      alertTypes: [FALL, SUSPECTED_CARDIAC_EVENT]
+    dashboardOnlyRisks: [LOW, LOW_MEDIUM]
     # Règles d'orientation (étape ROUTING_DECISION) et minuterie d'escalade de démonstration.
     ambulanceWhen: risque HIGH, ou chute confirmée avec immobilité
     emergencyAppointmentWhen: tout autre cas ayant démarré le workflow (risque MEDIUM, ou type déclencheur à risque moindre)
@@ -813,13 +832,6 @@ scenarios:
   - id: infarctus
     # Scénario du simulateur (POST /scenarios/{patientId}, contracts/openapi/device-simulator.v1.yaml).
     simulatorScenario: CARDIAC_EVENT
-    # Décision R10 — déclenchement : telemetry publie TOUTE alerte (alert.raised) avec son risque ; l'orchestrateur ne
-    # démarre EmergencyCareWorkflow que si risk ∈ startWorkflowWhen.risks OU type ∈ startWorkflowWhen.alertTypes.
-    # Les alertes LOW / LOW_MEDIUM d'un autre type sont seulement affichées sur le tableau de bord.
-    startWorkflowWhen:
-      risks: [MEDIUM, HIGH]
-      alertTypes: [FALL, SUSPECTED_CARDIAC_EVENT]
-    dashboardOnlyRisks: [LOW, LOW_MEDIUM]
     patientId: 0190a000-0000-7000-8000-000000000001
     label: Suspicion d'événement cardiaque (infarctus)
     # Constantes cibles atteintes en fin de dégradation.

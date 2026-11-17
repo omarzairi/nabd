@@ -109,7 +109,10 @@ for (const a of seed.appointments) check(uuid('8003').test(a.id), `rendez-vous $
 for (const p of seed.prescriptions) check(uuid('8004').test(p.id), `ordonnance ${p.id} : identifiant hors schéma`);
 for (const d of seed.devices) check(/^NBD-DEV-[0-9]{4}$/.test(d.id), `capteur ${d.id} : identifiant hors schéma`);
 for (const a of seed.ambulances) check(/^AMB-[0-9]{2}$/.test(a.id), `ambulance ${a.id} : identifiant hors schéma`);
-for (const p of seed.cnam.providers) check(/^[0-9A-Z][0-9A-Z/-]{3,19}$/.test(p.codeConventionnel), `code conventionnel invalide ${p.codeConventionnel}`);
+for (const p of seed.cnam.providers) {
+  check(/^[0-9A-Z][0-9A-Z/-]{3,19}$/.test(p.codeConventionnel), `code conventionnel invalide ${p.codeConventionnel}`);
+  check(['PUBLIC', 'PRIVE'].includes(p.secteur), `prestataire ${p.codeConventionnel} : secteur manquant`);
+}
 for (const i of [...seed.cnam.insured, ...seed.cnam.testInsured]) {
   check(/^[0-9A-Z]{10}$/.test(i.identifiantUnique), `identifiant unique invalide ${i.identifiantUnique}`);
 }
@@ -219,6 +222,10 @@ for (const b of seed.cnam.careSheets) {
   } else {
     check(b.partCNAM === 0 && b.motifRejet, `bulletin ${b.numeroBS} : un rejet a une part CNAM nulle et un motif`);
   }
+  const filiere = insuredById.get(b.identifiantUnique)?.filiere;
+  const provider = providerByCode.get(b.codeConventionnelPrestataire);
+  check(b.modePaiement === (filiere === 'REMBOURSEMENT' ? 'REMBOURSEMENT' : 'TIERS_PAYANT'), `bulletin ${b.numeroBS} : mode de paiement incohérent avec la filière ${filiere}`);
+  if (filiere === 'PUBLIQUE') check(provider?.secteur === 'PUBLIC', `bulletin ${b.numeroBS} : la filière publique impose une structure publique`);
   const days = (new Date(b.dateDepot) - new Date(b.dateSoins)) / 86400000;
   if (b.modePaiement === 'REMBOURSEMENT') {
     check((days > 60) === (b.motifRejet === 'DELAI_DEPOT_DEPASSE'), `bulletin ${b.numeroBS} : règle des 60 jours`);
@@ -278,13 +285,6 @@ for (const s of seed.scenarios) {
     check((s.expected.routingDecision === 'AMBULANCE') === expectAmbulance, `scénario ${s.id} : orientation incohérente avec le risque`);
   }
 }
-const fall = seed.scenarios.find((s) => s.id === 'chute');
-check(fall.motion.impactG >= seed.clinical.alertRules.fall.impactAtLeastG, 'scénario chute : impact sous le seuil');
-check(fall.motion.immobilitySeconds >= seed.clinical.alertRules.fall.immobilitySeconds, 'scénario chute : immobilité sous le seuil');
-
-if (errors.length > 0) {
-  for (const e of errors) console.error(`ERREUR ${e}`);
-  process.exit(1);
 // Décision R10 : seuls certains risques / types d'alerte démarrent le workflow d'urgence.
 const start = seed.clinical.orchestration.startWorkflowWhen;
 check(JSON.stringify(start.risks) === JSON.stringify(['MEDIUM', 'HIGH']), 'R10 : risques déclencheurs ≠ [MEDIUM, HIGH]');
@@ -293,6 +293,13 @@ for (const s of seed.scenarios) {
   const starts = start.risks.includes(s.expected.alertRisk) || start.alertTypes.includes(s.expected.alertType);
   check(starts === Boolean(s.expected.routingDecision), `scénario ${s.id} : démarrage du workflow incohérent avec la décision R10`);
 }
+const fall = seed.scenarios.find((s) => s.id === 'chute');
+check(fall.motion.impactG >= seed.clinical.alertRules.fall.impactAtLeastG, 'scénario chute : impact sous le seuil');
+check(fall.motion.immobilitySeconds >= seed.clinical.alertRules.fall.immobilitySeconds, 'scénario chute : immobilité sous le seuil');
+
+if (errors.length > 0) {
+  for (const e of errors) console.error(`ERREUR ${e}`);
+  process.exit(1);
 }
 console.log(
   `OK    Jeu de données cohérent : ${seed.patients.length} patients, ${seed.staff.length} praticiens/personnel, ` +
