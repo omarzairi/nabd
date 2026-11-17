@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Exemple : clôture d'une intervention d'urgence (tachycardie) pour Leila Mansouri (patiente fictive n°4,
+  filière REMBOURSEMENT) : consultation spécialisée d'urgence (Cs) + électrocardiogramme (KE 10).
+-->
+<emettreFeuilleDeSoins xmlns="http://nabd.tn/cnam/v1">
+  <feuilleDeSoins>
+    <referenceEmetteur>0190a000-0000-7000-8005-000000000004</referenceEmetteur>
+    <identifiantUnique>1987654304</identifiantUnique>
+    <beneficiaire>
+      <qualite>ASSURE_SOCIAL</qualite>
+      <rang>0</rang>
+    </beneficiaire>
+    <codeConventionnelPrestataire>CNV-ETB-0001</codeConventionnelPrestataire>
+    <modePaiement>REMBOURSEMENT</modePaiement>
+    <dateSoins>2026-11-17</dateSoins>
+    <dateDepot>2026-11-17</dateDepot>
+    <urgence>true</urgence>
+    <actes>
+      <acte>
+        <codeActe>CS-URG</codeActe>
+        <libelle>Consultation spécialisée d'urgence (téléconsultation)</libelle>
+        <typePrestation>CONSULTATION</typePrestation>
+        <lettreCle>Cs</lettreCle>
+        <coefficient>1</coefficient>
+        <montantHonoraires>45000</montantHonoraires>
+      </acte>
+      <acte>
+        <codeActe>ECG</codeActe>
+        <libelle>Électrocardiogramme</libelle>
+        <typePrestation>ACTE_MEDICAL</typePrestation>
+        <lettreCle>KE</lettreCle>
+        <coefficient>10</coefficient>
+        <montantHonoraires>30000</montantHonoraires>
+      </acte>
+    </actes>
+  </feuilleDeSoins>
+</emettreFeuilleDeSoins>

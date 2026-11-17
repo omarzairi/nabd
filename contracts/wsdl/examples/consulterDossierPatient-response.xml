@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exemple : résumé DPI certifié d'Ahmed Ben Salah. Les CODE_PCT (préfixe PCTF) et noms commerciaux sont FICTIFS. -->
+<consulterDossierPatientResponse xmlns="http://nabd.tn/cnam/v1">
+  <dossierPatient>
+    <identifiantUnique>1987654301</identifiantUnique>
+    <identite>
+      <nom>Ben Salah</nom>
+      <prenom>Ahmed</prenom>
+      <dateNaissance>1959-03-14</dateNaissance>
+      <sexe>M</sexe>
+    </identite>
+    <groupeSanguin>A+</groupeSanguin>
+    <antecedents>
+      <antecedent>
+        <codeCIM10>I50.9</codeCIM10>
+        <libelle>Insuffisance cardiaque</libelle>
+        <dateDebut>2024-11-08</dateDebut>
+        <actif>true</actif>
+      </antecedent>
+      <antecedent>
+        <codeCIM10>I10</codeCIM10>
+        <libelle>Hypertension artérielle essentielle</libelle>
+        <dateDebut>2012-05-02</dateDebut>
+        <actif>true</actif>
+      </antecedent>
+    </antecedents>
+    <allergies>
+      <allergie>
+        <substance>Pénicilline</substance>
+        <reaction>Éruption cutanée généralisée</reaction>
+        <severite>SEVERE</severite>
+      </allergie>
+    </allergies>
+    <traitementsEnCours>
+      <traitement>
+        <codePCT>PCTF000001</codePCT>
+        <nomCommercial>BISONABD 5 mg</nomCommercial>
+        <dci>Bisoprolol</dci>
+        <codeATC>C07AB07</codeATC>
+        <categorie>E</categorie>
+        <posologie>1 comprimé le matin</posologie>
+        <dateDebut>2025-03-10</dateDebut>
+      </traitement>
+      <traitement>
+        <codePCT>PCTF000002</codePCT>
+        <nomCommercial>FURONABD 40 mg</nomCommercial>
+        <dci>Furosémide</dci>
+        <codeATC>C03CA01</codeATC>
+        <categorie>V</categorie>
+        <posologie>1 comprimé le matin</posologie>
+        <dateDebut>2025-03-10</dateDebut>
+      </traitement>
+      <traitement>
+        <codePCT>PCTF000003</codePCT>
+        <nomCommercial>RAMINABD 5 mg</nomCommercial>
+        <dci>Ramipril</dci>
+        <codeATC>C09AA05</codeATC>
+        <categorie>E</categorie>
+        <posologie>1 comprimé le soir</posologie>
+        <dateDebut>2025-03-10</dateDebut>
+      </traitement>
+    </traitementsEnCours>
+    <apci>
+      <decisionAPCI>
+        <numeroDecision>APCI-2025-0001</numeroDecision>
+        <codeAPCI>7</codeAPCI>
+        <libelle>Insuffisance cardiaque et troubles du rythme</libelle>
+        <diagnosticCIM10>I50.9</diagnosticCIM10>
+        <dateDebut>2025-03-01</dateDebut>
+        <dureeMois>36</dureeMois>
+        <statut>ACCORDEE</statut>
+        <codeMedecinTraitant>CNV-MED-0001</codeMedecinTraitant>
+      </decisionAPCI>
+    </apci>
+    <dateMiseAJour>2026-10-28T14:05:00Z</dateMiseAJour>
+    <certification>
+      <certifiePar>CNAM (simulation Nabd)</certifiePar>
+      <dateCertification>2026-11-17T09:15:01Z</dateCertification>
+      <referenceCertification>DPI-1987654301-20261117-0001</referenceCertification>
+    </certification>
+  </dossierPatient>
+</consulterDossierPatientResponse>

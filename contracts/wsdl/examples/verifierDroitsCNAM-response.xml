@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exemple : droits ouverts, filière PRIVEE, plafond 450,000 TND dont 180,000 consommés, APCI n°11 active. -->
+<verifierDroitsCNAMResponse xmlns="http://nabd.tn/cnam/v1">
+  <droitsAssurance>
+    <identifiantUnique>1987654302</identifiantUnique>
+    <beneficiaire>
+      <qualite>ASSURE_SOCIAL</qualite>
+      <rang>0</rang>
+    </beneficiaire>
+    <droitsOuverts>true</droitsOuverts>
+    <caisseAffiliation>CNSS</caisseAffiliation>
+    <filiere>PRIVEE</filiere>
+    <codeMedecinFamille>CNV-MED-0003</codeMedecinFamille>
+    <carteSoins>
+      <numero>CS-1987654302</numero>
+      <couleur>JAUNE</couleur>
+      <dateValidite>2026-12-31</dateValidite>
+    </carteSoins>
+    <exerciceAnnuel>2026</exerciceAnnuel>
+    <plafond>
+      <plafondAnnuel>450000</plafondAnnuel>
+      <montantConsomme>180000</montantConsomme>
+      <reliquat>270000</reliquat>
+    </plafond>
+    <apciActives>
+      <decisionAPCI>
+        <numeroDecision>APCI-2024-0002</numeroDecision>
+        <codeAPCI>11</codeAPCI>
+        <libelle>Insuffisance respiratoire chronique</libelle>
+        <diagnosticCIM10>J44.9</diagnosticCIM10>
+        <dateDebut>2024-09-01</dateDebut>
+        <dureeMois>36</dureeMois>
+        <statut>ACCORDEE</statut>
+        <codeMedecinTraitant>CNV-MED-0002</codeMedecinTraitant>
+      </decisionAPCI>
+    </apciActives>
+    <typePrestation>CONSULTATION</typePrestation>
+    <tauxApplicable>70</tauxApplicable>
+    <horsPlafond>false</horsPlafond>
+    <dateVerification>2026-11-17T09:15:02Z</dateVerification>
+  </droitsAssurance>
+</verifierDroitsCNAMResponse>

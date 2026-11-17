@@ -1,0 +1,244 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Nabd — Service SOAP « cnam-soap » (S1) : description WSDL 1.1.
+  Style document/literal « wrapped » (WS-I Basic Profile 1.1) ; liaisons SOAP 1.1 et SOAP 1.2.
+  Les types sont définis dans cnam.xsd (même dossier).
+-->
+<wsdl:definitions name="CnamService"
+                  targetNamespace="http://nabd.tn/cnam/v1"
+                  xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+                  xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+                  xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/"
+                  xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                  xmlns:tns="http://nabd.tn/cnam/v1">
+
+  <wsdl:documentation xml:lang="fr">
+    Service CNAM simulé de la plateforme Nabd : système legacy d'assurance maladie (CNAM, Tunisie) et Dossier Patient
+    Informatisé (DPI) certifié.
+
+    Opérations : verifierDroitsCNAM, emettreFeuilleDeSoins, consulterHistorique, comparerPrisesEnCharge,
+    consulterDossierPatient.
+
+    Sécurité (obligatoire sur toutes les opérations) : en-tête WS-Security 1.1 (OASIS WSS) contenant
+    - un wsse:UsernameToken avec mot de passe « PasswordDigest » (wsse:Nonce + wsu:Created) ;
+    - un wsu:Timestamp (wsu:Created / wsu:Expires, durée de vie maximale 5 minutes).
+    Une requête sans en-tête valide est rejetée par une faute SOAP wsse:FailedAuthentication.
+    La réponse de emettreFeuilleDeSoins contient une signature XMLDSig enveloppée du document
+    feuilleDeSoinsCertifiee (certificat de démonstration, jamais versionné).
+
+    Erreurs métier : faute SOAP dont le detail contient l'élément tns:cnamFault (codeErreur, message, horodatage).
+    Montants en millimes (TND × 1000). Données fictives.
+  </wsdl:documentation>
+
+  <wsdl:types>
+    <xs:schema>
+      <xs:import namespace="http://nabd.tn/cnam/v1" schemaLocation="cnam.xsd"/>
+    </xs:schema>
+  </wsdl:types>
+
+  <!-- ============================== Messages ============================== -->
+
+  <wsdl:message name="verifierDroitsCNAMRequest">
+    <wsdl:part name="parameters" element="tns:verifierDroitsCNAM"/>
+  </wsdl:message>
+  <wsdl:message name="verifierDroitsCNAMResponse">
+    <wsdl:part name="parameters" element="tns:verifierDroitsCNAMResponse"/>
+  </wsdl:message>
+
+  <wsdl:message name="emettreFeuilleDeSoinsRequest">
+    <wsdl:part name="parameters" element="tns:emettreFeuilleDeSoins"/>
+  </wsdl:message>
+  <wsdl:message name="emettreFeuilleDeSoinsResponse">
+    <wsdl:part name="parameters" element="tns:emettreFeuilleDeSoinsResponse"/>
+  </wsdl:message>
+
+  <wsdl:message name="consulterHistoriqueRequest">
+    <wsdl:part name="parameters" element="tns:consulterHistorique"/>
+  </wsdl:message>
+  <wsdl:message name="consulterHistoriqueResponse">
+    <wsdl:part name="parameters" element="tns:consulterHistoriqueResponse"/>
+  </wsdl:message>
+
+  <wsdl:message name="comparerPrisesEnChargeRequest">
+    <wsdl:part name="parameters" element="tns:comparerPrisesEnCharge"/>
+  </wsdl:message>
+  <wsdl:message name="comparerPrisesEnChargeResponse">
+    <wsdl:part name="parameters" element="tns:comparerPrisesEnChargeResponse"/>
+  </wsdl:message>
+
+  <wsdl:message name="consulterDossierPatientRequest">
+    <wsdl:part name="parameters" element="tns:consulterDossierPatient"/>
+  </wsdl:message>
+  <wsdl:message name="consulterDossierPatientResponse">
+    <wsdl:part name="parameters" element="tns:consulterDossierPatientResponse"/>
+  </wsdl:message>
+
+  <wsdl:message name="CnamFaultMessage">
+    <wsdl:part name="fault" element="tns:cnamFault"/>
+  </wsdl:message>
+
+  <!-- ============================== PortType ============================== -->
+
+  <wsdl:portType name="CnamPortType">
+
+    <wsdl:operation name="verifierDroitsCNAM">
+      <wsdl:documentation xml:lang="fr">
+        Vérifie les droits d'un bénéficiaire à la date des soins : droits ouverts ou fermés, filière, carte de soins,
+        plafond annuel, montant consommé, reliquat, APCI actives et taux applicable au type de prestation.
+        Des droits fermés sont renvoyés dans la réponse (droitsOuverts = false), pas sous forme de faute.
+        Fautes : ASSURE_INCONNU, CARTE_EXPIREE, PRESTATAIRE_NON_CONVENTIONNE.
+      </wsdl:documentation>
+      <wsdl:input name="verifierDroitsCNAMRequest" message="tns:verifierDroitsCNAMRequest"/>
+      <wsdl:output name="verifierDroitsCNAMResponse" message="tns:verifierDroitsCNAMResponse"/>
+      <wsdl:fault name="CnamFault" message="tns:CnamFaultMessage"/>
+    </wsdl:operation>
+
+    <wsdl:operation name="emettreFeuilleDeSoins">
+      <wsdl:documentation xml:lang="fr">
+        Liquide une feuille de soins et renvoie la feuille certifiée et signée (XMLDSig enveloppée) : numéro BS,
+        montant total, part CNAM, ticket modérateur, reliquat après imputation, statut.
+        Règles : part CNAM d'un acte = taux × min(honoraires, coefficient × valeur de la lettre-clé) ; médicament =
+        taux V/E/I × tarif de référence × quantité ; lignes liées à une APCI = 100 % hors plafond ; sinon la part
+        CNAM est plafonnée au reliquat. Opération idempotente sur referenceEmetteur.
+        Urgence (urgence = true) avec droits fermés : feuille émise au statut A_REGULARISER.
+        Fautes : ASSURE_INCONNU, DROITS_FERMES, CARTE_EXPIREE, PLAFOND_ATTEINT, DELAI_DEPOT_DEPASSE,
+        MEDECIN_FAMILLE_REQUIS, ACCORD_PREALABLE_REQUIS, PRESTATAIRE_NON_CONVENTIONNE, MEDICAMENT_NON_REMBOURSABLE.
+      </wsdl:documentation>
+      <wsdl:input name="emettreFeuilleDeSoinsRequest" message="tns:emettreFeuilleDeSoinsRequest"/>
+      <wsdl:output name="emettreFeuilleDeSoinsResponse" message="tns:emettreFeuilleDeSoinsResponse"/>
+      <wsdl:fault name="CnamFault" message="tns:CnamFaultMessage"/>
+    </wsdl:operation>
+
+    <wsdl:operation name="consulterHistorique">
+      <wsdl:documentation xml:lang="fr">
+        Renvoie l'historique médical certifié d'un assuré sur une période : actes, diagnostics CIM-10, bulletins de
+        soins, décisions APCI et consommation du plafond annuel.
+        Fautes : ASSURE_INCONNU.
+      </wsdl:documentation>
+      <wsdl:input name="consulterHistoriqueRequest" message="tns:consulterHistoriqueRequest"/>
+      <wsdl:output name="consulterHistoriqueResponse" message="tns:consulterHistoriqueResponse"/>
+      <wsdl:fault name="CnamFault" message="tns:CnamFaultMessage"/>
+    </wsdl:operation>
+
+    <wsdl:operation name="comparerPrisesEnCharge">
+      <wsdl:documentation xml:lang="fr">
+        Compare les garanties de deux prises en charge pour un même assuré : taux, base de remboursement, part CNAM,
+        reste à charge, hors-plafond, et désigne la plus avantageuse. Simulation sans effet sur le plafond.
+        Fautes : ASSURE_INCONNU, MEDICAMENT_NON_REMBOURSABLE.
+      </wsdl:documentation>
+      <wsdl:input name="comparerPrisesEnChargeRequest" message="tns:comparerPrisesEnChargeRequest"/>
+      <wsdl:output name="comparerPrisesEnChargeResponse" message="tns:comparerPrisesEnChargeResponse"/>
+      <wsdl:fault name="CnamFault" message="tns:CnamFaultMessage"/>
+    </wsdl:operation>
+
+    <wsdl:operation name="consulterDossierPatient">
+      <wsdl:documentation xml:lang="fr">
+        Renvoie le résumé certifié du Dossier Patient Informatisé : identité, antécédents, allergies, traitements
+        en cours et APCI.
+        Fautes : ASSURE_INCONNU.
+      </wsdl:documentation>
+      <wsdl:input name="consulterDossierPatientRequest" message="tns:consulterDossierPatientRequest"/>
+      <wsdl:output name="consulterDossierPatientResponse" message="tns:consulterDossierPatientResponse"/>
+      <wsdl:fault name="CnamFault" message="tns:CnamFaultMessage"/>
+    </wsdl:operation>
+
+  </wsdl:portType>
+
+  <!-- ========================= Liaison SOAP 1.1 ========================== -->
+
+  <wsdl:binding name="CnamSoap11Binding" type="tns:CnamPortType">
+    <soap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+
+    <wsdl:operation name="verifierDroitsCNAM">
+      <soap:operation soapAction="http://nabd.tn/cnam/v1/verifierDroitsCNAM" style="document"/>
+      <wsdl:input name="verifierDroitsCNAMRequest"><soap:body use="literal"/></wsdl:input>
+      <wsdl:output name="verifierDroitsCNAMResponse"><soap:body use="literal"/></wsdl:output>
+      <wsdl:fault name="CnamFault"><soap:fault name="CnamFault" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+
+    <wsdl:operation name="emettreFeuilleDeSoins">
+      <soap:operation soapAction="http://nabd.tn/cnam/v1/emettreFeuilleDeSoins" style="document"/>
+      <wsdl:input name="emettreFeuilleDeSoinsRequest"><soap:body use="literal"/></wsdl:input>
+      <wsdl:output name="emettreFeuilleDeSoinsResponse"><soap:body use="literal"/></wsdl:output>
+      <wsdl:fault name="CnamFault"><soap:fault name="CnamFault" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+
+    <wsdl:operation name="consulterHistorique">
+      <soap:operation soapAction="http://nabd.tn/cnam/v1/consulterHistorique" style="document"/>
+      <wsdl:input name="consulterHistoriqueRequest"><soap:body use="literal"/></wsdl:input>
+      <wsdl:output name="consulterHistoriqueResponse"><soap:body use="literal"/></wsdl:output>
+      <wsdl:fault name="CnamFault"><soap:fault name="CnamFault" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+
+    <wsdl:operation name="comparerPrisesEnCharge">
+      <soap:operation soapAction="http://nabd.tn/cnam/v1/comparerPrisesEnCharge" style="document"/>
+      <wsdl:input name="comparerPrisesEnChargeRequest"><soap:body use="literal"/></wsdl:input>
+      <wsdl:output name="comparerPrisesEnChargeResponse"><soap:body use="literal"/></wsdl:output>
+      <wsdl:fault name="CnamFault"><soap:fault name="CnamFault" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+
+    <wsdl:operation name="consulterDossierPatient">
+      <soap:operation soapAction="http://nabd.tn/cnam/v1/consulterDossierPatient" style="document"/>
+      <wsdl:input name="consulterDossierPatientRequest"><soap:body use="literal"/></wsdl:input>
+      <wsdl:output name="consulterDossierPatientResponse"><soap:body use="literal"/></wsdl:output>
+      <wsdl:fault name="CnamFault"><soap:fault name="CnamFault" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+  </wsdl:binding>
+
+  <!-- ========================= Liaison SOAP 1.2 ========================== -->
+
+  <wsdl:binding name="CnamSoap12Binding" type="tns:CnamPortType">
+    <soap12:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+
+    <wsdl:operation name="verifierDroitsCNAM">
+      <soap12:operation soapAction="http://nabd.tn/cnam/v1/verifierDroitsCNAM" style="document"/>
+      <wsdl:input name="verifierDroitsCNAMRequest"><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output name="verifierDroitsCNAMResponse"><soap12:body use="literal"/></wsdl:output>
+      <wsdl:fault name="CnamFault"><soap12:fault name="CnamFault" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+
+    <wsdl:operation name="emettreFeuilleDeSoins">
+      <soap12:operation soapAction="http://nabd.tn/cnam/v1/emettreFeuilleDeSoins" style="document"/>
+      <wsdl:input name="emettreFeuilleDeSoinsRequest"><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output name="emettreFeuilleDeSoinsResponse"><soap12:body use="literal"/></wsdl:output>
+      <wsdl:fault name="CnamFault"><soap12:fault name="CnamFault" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+
+    <wsdl:operation name="consulterHistorique">
+      <soap12:operation soapAction="http://nabd.tn/cnam/v1/consulterHistorique" style="document"/>
+      <wsdl:input name="consulterHistoriqueRequest"><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output name="consulterHistoriqueResponse"><soap12:body use="literal"/></wsdl:output>
+      <wsdl:fault name="CnamFault"><soap12:fault name="CnamFault" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+
+    <wsdl:operation name="comparerPrisesEnCharge">
+      <soap12:operation soapAction="http://nabd.tn/cnam/v1/comparerPrisesEnCharge" style="document"/>
+      <wsdl:input name="comparerPrisesEnChargeRequest"><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output name="comparerPrisesEnChargeResponse"><soap12:body use="literal"/></wsdl:output>
+      <wsdl:fault name="CnamFault"><soap12:fault name="CnamFault" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+
+    <wsdl:operation name="consulterDossierPatient">
+      <soap12:operation soapAction="http://nabd.tn/cnam/v1/consulterDossierPatient" style="document"/>
+      <wsdl:input name="consulterDossierPatientRequest"><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output name="consulterDossierPatientResponse"><soap12:body use="literal"/></wsdl:output>
+      <wsdl:fault name="CnamFault"><soap12:fault name="CnamFault" use="literal"/></wsdl:fault>
+    </wsdl:operation>
+  </wsdl:binding>
+
+  <!-- ============================== Service ============================== -->
+
+  <wsdl:service name="CnamService">
+    <wsdl:documentation xml:lang="fr">
+      Point d'accès interne (réseau Docker) : http://cnam-soap:8081/ws. Le WSDL est servi à
+      http://cnam-soap:8081/ws/cnam.wsdl. Le service n'est pas exposé directement au navigateur.
+    </wsdl:documentation>
+    <wsdl:port name="CnamSoap11Port" binding="tns:CnamSoap11Binding">
+      <soap:address location="http://cnam-soap:8081/ws"/>
+    </wsdl:port>
+    <wsdl:port name="CnamSoap12Port" binding="tns:CnamSoap12Binding">
+      <soap12:address location="http://cnam-soap:8081/ws"/>
+    </wsdl:port>
+  </wsdl:service>
+
+</wsdl:definitions>

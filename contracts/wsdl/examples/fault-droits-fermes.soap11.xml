@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Exemple de faute SOAP 1.1 complète : feuille de soins NON urgente pour Salma Jaziri (patiente fictive n°6),
+  dont les droits sont fermés. (Avec urgence = true, la feuille serait émise au statut A_REGULARISER.)
+-->
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+  <soapenv:Body>
+    <soapenv:Fault>
+      <faultcode>soapenv:Client</faultcode>
+      <faultstring xml:lang="fr">Droits fermés à la date des soins.</faultstring>
+      <detail>
+        <cnam:cnamFault xmlns:cnam="http://nabd.tn/cnam/v1">
+          <cnam:codeErreur>DROITS_FERMES</cnam:codeErreur>
+          <cnam:message>Les droits de l'assuré 1987654306 sont fermés au 2026-11-17 (motif : COTISATIONS_INSUFFISANTES).</cnam:message>
+          <cnam:identifiantUnique>1987654306</cnam:identifiantUnique>
+          <cnam:horodatage>2026-11-17T09:15:05Z</cnam:horodatage>
+        </cnam:cnamFault>
+      </detail>
+    </soapenv:Fault>
+  </soapenv:Body>
+</soapenv:Envelope>
