@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nabd.tn/schemas/events/telemetry.alert.acknowledged.v1.schema.json",
+  "title": "Alerte acquittée",
+  "description": "Un soignant a acquitté l’alerte (RPC AlertService.AcknowledgeAlert). Type CloudEvents : tn.nabd.telemetry.alert.acknowledged.v1.",
+  "$comment": "ce_type=tn.nabd.telemetry.alert.acknowledged.v1",
+  "type": "object",
+  "required": [
+    "alertId",
+    "patientId",
+    "acknowledgedBy",
+    "acknowledgedAt"
+  ],
+  "properties": {
+    "alertId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "patientId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "acknowledgedBy": {
+      "$ref": "common.schema.json#/definitions/Username"
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Commentaire du soignant."
+    },
+    "acknowledgedAt": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    }
+  }
+}

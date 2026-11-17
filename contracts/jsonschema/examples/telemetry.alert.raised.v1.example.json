@@ -1,0 +1,83 @@
+{
+  "alertId": "0190a000-0000-7000-8005-000000000001",
+  "patientId": "0190a000-0000-7000-8000-000000000001",
+  "deviceId": "NBD-DEV-0001",
+  "type": "SUSPECTED_CARDIAC_EVENT",
+  "risk": "HIGH",
+  "message": "Suspicion d’événement cardiaque — NEWS2 = 9 (risque élevé)",
+  "news2": {
+    "total": 9,
+    "risk": "HIGH",
+    "spo2Scale": "SCALE_1",
+    "components": [
+      {
+        "parameter": "RESPIRATORY_RATE",
+        "value": 24,
+        "points": 2
+      },
+      {
+        "parameter": "SPO2",
+        "value": 93,
+        "points": 2
+      },
+      {
+        "parameter": "SUPPLEMENTAL_OXYGEN",
+        "value": 0,
+        "points": 0
+      },
+      {
+        "parameter": "SYSTOLIC_BP",
+        "value": 95,
+        "points": 2
+      },
+      {
+        "parameter": "PULSE",
+        "value": 132,
+        "points": 3
+      },
+      {
+        "parameter": "CONSCIOUSNESS",
+        "value": 0,
+        "points": 0
+      },
+      {
+        "parameter": "TEMPERATURE",
+        "value": 37.2,
+        "points": 0
+      }
+    ],
+    "redParameter": "PULSE",
+    "complete": true
+  },
+  "evidence": [
+    {
+      "type": "HEART_RATE",
+      "loincCode": "8867-4",
+      "value": 132,
+      "unit": "/min",
+      "effectiveAt": "2026-11-17T10:20:28Z"
+    },
+    {
+      "type": "SPO2",
+      "loincCode": "59408-5",
+      "value": 93,
+      "unit": "%",
+      "effectiveAt": "2026-11-17T10:20:28Z"
+    },
+    {
+      "type": "RESPIRATORY_RATE",
+      "loincCode": "9279-1",
+      "value": 24,
+      "unit": "/min",
+      "effectiveAt": "2026-11-17T10:20:28Z"
+    },
+    {
+      "type": "SYSTOLIC_BP",
+      "loincCode": "8480-6",
+      "value": 95,
+      "unit": "mm[Hg]",
+      "effectiveAt": "2026-11-17T10:20:25Z"
+    }
+  ],
+  "raisedAt": "2026-11-17T10:20:30Z"
+}

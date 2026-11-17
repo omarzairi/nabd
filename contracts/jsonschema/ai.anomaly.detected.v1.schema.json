@@ -1,0 +1,74 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nabd.tn/schemas/events/ai.anomaly.detected.v1.schema.json",
+  "title": "Pré-alerte d’anomalie (IA)",
+  "description": "Signal faible produit par la détection d’anomalies en flux (apprentissage non supervisé) de ai-copilot. Affiché sur le tableau de bord, JAMAIS décisionnel : il ne déclenche aucune intervention. Type CloudEvents : tn.nabd.ai.anomaly.detected.v1.",
+  "$comment": "ce_type=tn.nabd.ai.anomaly.detected.v1",
+  "type": "object",
+  "required": [
+    "anomalyId",
+    "patientId",
+    "detector",
+    "score",
+    "severity",
+    "vitalTypes",
+    "windowStart",
+    "windowEnd",
+    "decisional",
+    "detectedAt"
+  ],
+  "properties": {
+    "anomalyId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "patientId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "deviceId": {
+      "$ref": "common.schema.json#/definitions/DeviceId"
+    },
+    "detector": {
+      "type": "string",
+      "description": "Nom et version du détecteur, ex. half-space-trees/1."
+    },
+    "score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Score d’anomalie normalisé (1 = très anormal)."
+    },
+    "severity": {
+      "type": "string",
+      "enum": [
+        "INFO",
+        "WATCH"
+      ],
+      "description": "INFO : écart léger ; WATCH : à surveiller."
+    },
+    "vitalTypes": {
+      "type": "array",
+      "minItems": 1,
+      "description": "Constantes impliquées dans l’anomalie.",
+      "items": {
+        "$ref": "common.schema.json#/definitions/VitalType"
+      }
+    },
+    "windowStart": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    },
+    "windowEnd": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    },
+    "explanation": {
+      "type": "string",
+      "description": "Explication lisible en français."
+    },
+    "decisional": {
+      "const": false,
+      "description": "Toujours faux : une pré-alerte IA n’est jamais décisionnelle."
+    },
+    "detectedAt": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    }
+  }
+}

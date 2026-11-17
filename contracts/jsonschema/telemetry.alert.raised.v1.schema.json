@@ -1,0 +1,72 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nabd.tn/schemas/events/telemetry.alert.raised.v1.schema.json",
+  "title": "Alerte levée",
+  "description": "Le service de télémétrie a détecté un dépassement de seuil persistant (règles déterministes : NEWS2, paramètre rouge, chute confirmée, suspicion d’événement cardiaque). Déclenche le processus de prise en charge d’urgence ; alertId devient l’identifiant du workflow. Type CloudEvents : tn.nabd.telemetry.alert.raised.v1.",
+  "$comment": "ce_type=tn.nabd.telemetry.alert.raised.v1",
+  "type": "object",
+  "required": [
+    "alertId",
+    "patientId",
+    "deviceId",
+    "type",
+    "risk",
+    "message",
+    "evidence",
+    "raisedAt"
+  ],
+  "properties": {
+    "alertId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "patientId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "deviceId": {
+      "$ref": "common.schema.json#/definitions/DeviceId"
+    },
+    "type": {
+      "$ref": "common.schema.json#/definitions/AlertType"
+    },
+    "risk": {
+      "$ref": "common.schema.json#/definitions/RiskLevel"
+    },
+    "message": {
+      "type": "string",
+      "description": "Message lisible en français."
+    },
+    "news2": {
+      "$ref": "common.schema.json#/definitions/News2Score"
+    },
+    "evidence": {
+      "type": "array",
+      "description": "Mesures ayant déclenché l’alerte.",
+      "items": {
+        "$ref": "common.schema.json#/definitions/VitalReading"
+      }
+    },
+    "fall": {
+      "type": "object",
+      "description": "Détail d’une chute (type FALL).",
+      "required": [
+        "impactG",
+        "immobilitySeconds"
+      ],
+      "properties": {
+        "impactG": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Pic d’accélération à l’impact, en g."
+        },
+        "immobilitySeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Durée d’immobilité après l’impact, en secondes."
+        }
+      }
+    },
+    "raisedAt": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    }
+  }
+}

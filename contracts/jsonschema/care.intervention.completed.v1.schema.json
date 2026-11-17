@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nabd.tn/schemas/events/care.intervention.completed.v1.schema.json",
+  "title": "Intervention terminée",
+  "description": "Le processus de prise en charge est terminé : clôture normale (feuille de soins émise), fausse alerte (compensations exécutées) ou échec définitif. Type CloudEvents : tn.nabd.care.intervention.completed.v1.",
+  "$comment": "ce_type=tn.nabd.care.intervention.completed.v1",
+  "type": "object",
+  "required": [
+    "interventionId",
+    "alertId",
+    "patientId",
+    "outcome",
+    "escalated",
+    "startedAt",
+    "completedAt",
+    "durationMs"
+  ],
+  "properties": {
+    "interventionId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "alertId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "patientId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "outcome": {
+      "type": "string",
+      "enum": [
+        "COMPLETED",
+        "FALSE_ALARM",
+        "FAILED"
+      ],
+      "description": "Issue du processus."
+    },
+    "routingDecision": {
+      "$ref": "common.schema.json#/definitions/RoutingDecision"
+    },
+    "coverageStatus": {
+      "$ref": "common.schema.json#/definitions/CoverageStatus"
+    },
+    "billingStatus": {
+      "$ref": "common.schema.json#/definitions/BillingStatus"
+    },
+    "careSheetNumber": {
+      "type": "string",
+      "pattern": "^BS-[0-9]{4}-[0-9]{6}$",
+      "description": "Numéro de la feuille de soins certifiée."
+    },
+    "ambulanceDispatchId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "appointmentId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "acknowledgedBy": {
+      "$ref": "common.schema.json#/definitions/Username"
+    },
+    "escalated": {
+      "type": "boolean",
+      "description": "Vrai si la minuterie d’escalade a expiré avant l’acquittement."
+    },
+    "compensations": {
+      "type": "array",
+      "description": "Compensations exécutées (ordre inverse des réservations).",
+      "items": {
+        "type": "string",
+        "enum": [
+          "AMBULANCE_CANCELLED",
+          "APPOINTMENT_RELEASED"
+        ]
+      }
+    },
+    "startedAt": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    },
+    "completedAt": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    },
+    "durationMs": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Durée totale de la prise en charge, en millisecondes."
+    }
+  }
+}

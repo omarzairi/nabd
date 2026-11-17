@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nabd.tn/schemas/events/care.intervention.step.changed.v1.schema.json",
+  "title": "Étape d’intervention modifiée",
+  "description": "L’orchestrateur a fait progresser le processus de prise en charge. Le client Web surligne l’étape active sur le diagramme BPMN ; le champ step reprend l’identifiant de l’élément BPMN. Type CloudEvents : tn.nabd.care.intervention.step.changed.v1.",
+  "$comment": "ce_type=tn.nabd.care.intervention.step.changed.v1",
+  "type": "object",
+  "required": [
+    "interventionId",
+    "alertId",
+    "patientId",
+    "step",
+    "stepStatus",
+    "status",
+    "sequence",
+    "occurredAt"
+  ],
+  "properties": {
+    "interventionId": {
+      "allOf": [
+        {
+          "$ref": "common.schema.json#/definitions/Uuid"
+        }
+      ],
+      "description": "Identifiant de l’intervention (égal à alertId en v1 : identifiant du workflow Temporal)."
+    },
+    "alertId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "patientId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "step": {
+      "$ref": "common.schema.json#/definitions/InterventionStep"
+    },
+    "stepStatus": {
+      "$ref": "common.schema.json#/definitions/StepStatus"
+    },
+    "previousStep": {
+      "$ref": "common.schema.json#/definitions/InterventionStep"
+    },
+    "status": {
+      "$ref": "common.schema.json#/definitions/InterventionStatus"
+    },
+    "detail": {
+      "type": "string",
+      "description": "Précision lisible en français."
+    },
+    "attributes": {
+      "type": "object",
+      "description": "Données propres à l’étape (valeurs scalaires), ex. coverageStatus, routingDecision, dispatchId, appointmentId, careSheetNumber, billingStatus, briefingSource.",
+      "additionalProperties": {
+        "type": [
+          "string",
+          "number",
+          "boolean"
+        ]
+      }
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Numéro d’ordre croissant de l’événement dans l’intervention."
+    },
+    "occurredAt": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    }
+  }
+}

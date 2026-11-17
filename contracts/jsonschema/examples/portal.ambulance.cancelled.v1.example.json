@@ -1,0 +1,8 @@
+{
+  "dispatchId": "0190a000-0000-7000-8006-000000000001",
+  "patientId": "0190a000-0000-7000-8000-000000000001",
+  "interventionId": "0190a000-0000-7000-8005-000000000001",
+  "ambulanceId": "AMB-01",
+  "reason": "Fausse alerte confirmée par le Dr Belhadj",
+  "cancelledAt": "2026-11-17T10:23:10Z"
+}

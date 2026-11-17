@@ -1,0 +1,11 @@
+{
+  "appointmentId": "0190a000-0000-7000-8003-000000000004",
+  "patientId": "0190a000-0000-7000-8000-000000000004",
+  "practitionerId": "0190a000-0000-7000-8001-000000000001",
+  "slotId": "0190a000-0000-7000-8002-000000000009",
+  "type": "EMERGENCY",
+  "reason": "Fausse alerte confirmée par le médecin",
+  "cancelledBy": "svc-orchestrator",
+  "interventionId": "0190a000-0000-7000-8005-000000000004",
+  "cancelledAt": "2026-11-17T10:24:40Z"
+}
