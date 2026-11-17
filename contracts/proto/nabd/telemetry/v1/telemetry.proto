@@ -61,26 +61,26 @@ enum ConsciousnessLevel {
   CONSCIOUSNESS_LEVEL_UNRESPONSIVE = 5;
 }
 
-// Échelle SpO2 du NEWS2 applicable au patient.
+// Échelle SpO2 du NEWS2 applicable au patient. Valeurs nues (JSON, GraphQL) : SCALE_1, SCALE_2.
 enum Spo2Scale {
   SPO2_SCALE_UNSPECIFIED = 0;
   // Échelle n°1 : cas général (cible ≥ 96 %).
-  SPO2_SCALE_1 = 1;
+  SPO2_SCALE_SCALE_1 = 1;
   // Échelle n°2 : insuffisance respiratoire hypercapnique confirmée (cible 88–92 %), ex. BPCO.
-  SPO2_SCALE_2 = 2;
+  SPO2_SCALE_SCALE_2 = 2;
 }
 
-// Risque clinique NEWS2 (RCP, tableaux 2 et 4).
-enum ClinicalRisk {
-  CLINICAL_RISK_UNSPECIFIED = 0;
+// Niveau de risque clinique NEWS2 (RCP, tableaux 2 et 4).
+enum RiskLevel {
+  RISK_LEVEL_UNSPECIFIED = 0;
   // Score agrégé 0 à 4.
-  CLINICAL_RISK_LOW = 1;
+  RISK_LEVEL_LOW = 1;
   // Un paramètre isolé à 3 points (« score rouge »).
-  CLINICAL_RISK_LOW_MEDIUM = 2;
+  RISK_LEVEL_LOW_MEDIUM = 2;
   // Score agrégé 5 ou 6 : seuil de réponse urgente.
-  CLINICAL_RISK_MEDIUM = 3;
+  RISK_LEVEL_MEDIUM = 3;
   // Score agrégé ≥ 7 : seuil de réponse d'urgence.
-  CLINICAL_RISK_HIGH = 4;
+  RISK_LEVEL_HIGH = 4;
 }
 
 // Paramètre physiologique entrant dans le score NEWS2.
@@ -131,6 +131,7 @@ enum AlertStatus {
 // ---------------------------------------------------------------------------
 
 // Une mesure de constante vitale (-> FHIR Observation, profil vital-signs).
+// Rendu JSON (ProtoJSON) aligné sur les événements et le schéma GraphQL : `unit`, `effectiveAt`, `loincCode`.
 message VitalSample {
   option (buf.validate.message).cel = {
     id: "vital_sample.loinc_matches_type"
@@ -150,7 +151,7 @@ message VitalSample {
   // Identifiant du capteur, ex. « NBD-DEV-0001 ».
   string device_id = 2 [(buf.validate.field).string.pattern = "^NBD-DEV-[0-9]{4}$"];
   // Instant de la mesure (UTC).
-  google.protobuf.Timestamp effective_time = 3 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp effective_at = 3 [(buf.validate.field).required = true];
   // Nature de la constante.
   VitalType type = 4 [(buf.validate.field).enum = {
     defined_only: true
@@ -164,7 +165,7 @@ message VitalSample {
     lte: 1000
   }];
   // Unité UCUM : « /min », « % », « mm[Hg] », « Cel », « mg/dL ».
-  string ucum_unit = 7 [(buf.validate.field).string = {
+  string unit = 7 [(buf.validate.field).string = {
     in: [
       "/min",
       "%",
@@ -183,7 +184,7 @@ message VitalSample {
 message MotionSample {
   string patient_id = 1 [(buf.validate.field).string.uuid = true];
   string device_id = 2 [(buf.validate.field).string.pattern = "^NBD-DEV-[0-9]{4}$"];
-  google.protobuf.Timestamp effective_time = 3 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp effective_at = 3 [(buf.validate.field).required = true];
   // Accélération sur l'axe X, en g.
   float ax_g = 4 [(buf.validate.field).float = {
     gte: -16
@@ -206,7 +207,7 @@ message MotionSample {
 message ConsciousnessReport {
   string patient_id = 1 [(buf.validate.field).string.uuid = true];
   string device_id = 2 [(buf.validate.field).string.pattern = "^NBD-DEV-[0-9]{4}$"];
-  google.protobuf.Timestamp effective_time = 3 [(buf.validate.field).required = true];
+  google.protobuf.Timestamp effective_at = 3 [(buf.validate.field).required = true];
   ConsciousnessLevel level = 4 [(buf.validate.field).enum = {
     defined_only: true
     not_in: [0]
@@ -330,7 +331,7 @@ message DeviceCommand {
   string command_id = 1 [(buf.validate.field).string.uuid = true];
   google.protobuf.Timestamp issued_at = 2;
   // Risque clinique ayant motivé la commande.
-  ClinicalRisk trigger_risk = 3;
+  RiskLevel trigger_risk = 3;
   // Motif lisible, ex. « NEWS2 = 6 : surveillance rapprochée ».
   string reason = 4 [(buf.validate.field).string.max_len = 256];
 
@@ -379,7 +380,7 @@ message News2Score {
     lte: 20
   }];
   // Bande de risque clinique.
-  ClinicalRisk risk = 2;
+  RiskLevel risk = 2;
   // Échelle SpO2 utilisée pour ce patient.
   Spo2Scale spo2_scale = 3;
   // Décomposition par paramètre.
@@ -427,7 +428,8 @@ message GetVitalsWindowRequest {
 message VitalAggregate {
   VitalType type = 1;
   string loinc_code = 2;
-  string ucum_unit = 3;
+  // Unité UCUM.
+  string unit = 3;
   double min = 4;
   double max = 5;
   double mean = 6;
@@ -469,7 +471,7 @@ message Alert {
   string patient_id = 2;
   string device_id = 3;
   AlertType type = 4;
-  ClinicalRisk risk = 5;
+  RiskLevel risk = 5;
   AlertStatus status = 6;
   // Message lisible en français, ex. « NEWS2 = 9 (risque élevé) ».
   string message = 7;
@@ -500,7 +502,7 @@ message AlertFilter {
     }
   }];
   // Risque minimal ; UNSPECIFIED = pas de filtre.
-  ClinicalRisk min_risk = 3 [(buf.validate.field).enum.defined_only = true];
+  RiskLevel min_risk = 3 [(buf.validate.field).enum.defined_only = true];
 }
 
 // Requête d'acquittement d'une alerte.

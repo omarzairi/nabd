@@ -71,10 +71,10 @@ const xsd = (name) => {
 
 // --- 1. Énumérations partagées -----------------------------------------------------------------------------
 same('AlertType', { proto: telemetry.AlertType, graphql: gql('AlertType'), jsonschema: json('AlertType'), 'ai-copilot': ai('AlertType') });
-same('RiskLevel', { proto: telemetry.ClinicalRisk, graphql: gql('RiskLevel'), jsonschema: json('RiskLevel'), 'ai-copilot': ai('RiskLevel') });
+same('RiskLevel', { proto: telemetry.RiskLevel, graphql: gql('RiskLevel'), jsonschema: json('RiskLevel'), 'ai-copilot': ai('RiskLevel') });
 same('VitalType', { proto: telemetry.VitalType, graphql: gql('VitalType'), jsonschema: json('VitalType'), 'ai-copilot': ai('VitalType'), simulator: simulator('VitalType') });
 same('News2Parameter', { proto: telemetry.News2Parameter, graphql: gql('News2Parameter'), jsonschema: json('News2Parameter'), 'ai-copilot': ai('News2Parameter') });
-same('Spo2Scale', { proto: telemetry.Spo2Scale.map((v) => `SCALE_${v}`), graphql: gql('Spo2Scale'), jsonschema: json('Spo2Scale') });
+same('Spo2Scale', { proto: telemetry.Spo2Scale, graphql: gql('Spo2Scale'), jsonschema: json('Spo2Scale'), 'ai-copilot': ai('Spo2Scale') });
 same('AlertStatus', { proto: telemetry.AlertStatus, graphql: gql('AlertStatus') });
 same('CoverageStatus', { proto: coverage.CoverageStatus, graphql: gql('CoverageStatus'), jsonschema: json('CoverageStatus'), 'ai-copilot': ai('CoverageStatus') });
 same('BillingStatus', { proto: coverage.BillingStatus, graphql: gql('BillingStatus'), jsonschema: json('BillingStatus') });
@@ -82,13 +82,17 @@ same('CarePathway', { proto: coverage.CarePathway, graphql: gql('CarePathway') }
 same('StepStatus', { jsonschema: json('StepStatus'), graphql: gql('StepStatus') });
 same('InterventionStatus', { jsonschema: json('InterventionStatus'), graphql: gql('InterventionStatus') });
 same('RoutingDecision', { jsonschema: json('RoutingDecision'), graphql: gql('RoutingDecision'), 'ai-copilot': ai('RoutingDecision') });
-same('Spo2Scale (ai-copilot)', { jsonschema: json('Spo2Scale'), 'ai-copilot': ai('Spo2Scale') });
 same('ConsultationMode', { openapi: oas('ConsultationMode'), jsonschema: json('ConsultationMode') });
 same('AppointmentType', { openapi: oas('AppointmentType'), jsonschema: json('AppointmentType') });
 same('DispatchPriority', { openapi: oas('DispatchPriority'), jsonschema: json('DispatchPriority') });
 same('ClinicalService', { openapi: oas('ClinicalService'), graphql: gql('ClinicalService'), 'ai-copilot': ai('ClinicalService') });
 same('Sex', { openapi: oas('Sex'), graphql: gql('Sex') });
-same('MedicineCategory', { xsd: xsd('CategorieMedicament'), openapi: oas('MedicineCategory'), graphql: gql('MedicineCategory') });
+same('MedicineCategory', { proto: coverage.MedicineCategory, openapi: oas('MedicineCategory'), graphql: gql('MedicineCategory') });
+same('ClosureReason', { proto: coverage.ClosureReason, graphql: gql('ClosureReason') });
+same('BriefingSource', { 'ai-copilot': ai('GeneratedBy'), graphql: gql('BriefingSource') });
+same('AppointmentStatus', { openapi: oas('AppointmentStatus'), graphql: gql('AppointmentStatus') });
+same('AppointmentType (GraphQL)', { openapi: oas('AppointmentType'), graphql: gql('AppointmentType') });
+same('ConsultationMode (GraphQL)', { openapi: oas('ConsultationMode'), graphql: gql('ConsultationMode') });
 
 // Correspondance en nombre des énumérations SOAP (français) et gRPC couverture (anglais).
 const sizes = [
@@ -99,9 +103,22 @@ const sizes = [
   ['CategorieMedicament', 'MedicineCategory'],
   ['StatutDecisionAPCI', 'ApciStatus'],
   ['StatutFeuilleDeSoins', 'BillingStatus'],
-  ['MotifFermeture', 'ClosureReason'],
   ['SeveriteAllergie', 'AllergySeverity'],
 ];
+// MotifFermeture (4 valeurs) + la faute CARTE_EXPIREE = ClosureReason (5 valeurs).
+checks += 1;
+if (xsd('MotifFermeture')?.length + 1 !== coverage.ClosureReason?.length || !coverage.ClosureReason.includes('CARD_EXPIRED')) {
+  errors.push('ClosureReason (proto) doit reprendre les valeurs de MotifFermeture (XSD) plus CARD_EXPIRED');
+}
+// Champs de mesure : même orthographe dans Protobuf (snake_case -> ProtoJSON camelCase), JSON Schema et GraphQL.
+for (const [protoField, jsonField] of [['unit', 'unit'], ['effective_at', 'effectiveAt'], ['loinc_code', 'loincCode']]) {
+  checks += 1;
+  const sample = read('proto/nabd/telemetry/v1/telemetry.proto').match(/message VitalSample \{[\s\S]*?\n\}/)[0];
+  if (!new RegExp(`\\b${protoField} = \\d+`).test(sample)) errors.push(`VitalSample (proto) : champ ${protoField} absent`);
+  if (!(jsonField in common.VitalReading.properties)) errors.push(`VitalReading (JSON Schema) : propriété ${jsonField} absente`);
+  const gqlField = jsonField === 'unit' || jsonField === 'loincCode' || jsonField === 'effectiveAt' ? jsonField : undefined;
+  if (!gqlSchema.getType('VitalObservation').getFields()[gqlField]) errors.push(`VitalObservation (GraphQL) : champ ${gqlField} absent`);
+}
 for (const [french, english] of sizes) {
   checks += 1;
   if (xsd(french)?.length !== coverage[english]?.length) {

@@ -27,9 +27,9 @@ santé personnels), **IHE PCD-01** (messages HL7 v2 `ORU^R01`) et le guide **HL7
 |---|---|
 | `patient_id` | `subject` (référence `Patient`) |
 | `device_id` | `device` (référence `Device`) |
-| `effective_time` | `effectiveDateTime` |
+| `effective_at` | `effectiveDateTime` |
 | `type` + `loinc_code` | `code.coding` (système `http://loinc.org`) |
-| `value` + `ucum_unit` | `valueQuantity` (`system = http://unitsofmeasure.org`, `code` = unité UCUM) |
+| `value` + `unit` | `valueQuantity` (`system = http://unitsofmeasure.org`, `code` = unité UCUM) |
 | `on_supplemental_oxygen` | `Observation` complémentaire (oxygénothérapie) référencée par `derivedFrom` du score NEWS2 |
 | `sequence` | `identifier` (capteur + numéro de séquence — déduplication) |
 | — | `status = final`, `category = vital-signs` |
@@ -47,7 +47,7 @@ santé personnels), **IHE PCD-01** (messages HL7 v2 `ORU^R01`) et le guide **HL7
 Règles du profil *vital-signs* appliquées par le hub :
 - **SpO2** : le capteur émet `59408-5` ; l'observation FHIR porte **les deux codages** `2708-6` (code principal du
   profil) et `59408-5` (oxymétrie de pouls).
-- **Pression artérielle** : les mesures `SYSTOLIC_BP` et `DIASTOLIC_BP` de même `effective_time` sont regroupées en
+- **Pression artérielle** : les mesures `SYSTOLIC_BP` et `DIASTOLIC_BP` de même `effective_at` sont regroupées en
   une seule observation de code `85354-9` (*Blood pressure panel*) avec deux `component` (`8480-6`, `8462-4`).
 - Une valeur absente est exprimée par `dataAbsentReason`, jamais par une valeur nulle.
 

@@ -7,7 +7,8 @@ de médiation CNAM (REST/FHIR) et les événements Kafka de la plateforme.
 Conventions
 - Transport des abonnements : GraphQL over SSE.
 - Pagination : spécification « Relay Cursor Connections » (`patients`).
-- Montants CNAM en millimes (TND × 1000), entiers.
+- Montants CNAM en millimes (TND × 1000) : `Int` pour les valeurs par document ou par assuré (bornées), scalaire
+  `Millimes` (64 bits, sérialisé en chaîne) pour les agrégats.
 - Erreurs : `errors[].extensions.code` prend une valeur de l'énumération `ErrorCode`.
 - Autorisation au niveau champ : directive `@auth` ; un champ sensible non autorisé vaut `null` (masqué).
 - Les valeurs `AlertType`, `RiskLevel`, `VitalType`, `CoverageStatus`, `BillingStatus` et `InterventionStep` sont
@@ -35,6 +36,12 @@ scalar DateTime
 
 "Date civile ISO 8601, ex. `2026-11-17`."
 scalar Date
+
+"""
+Montant en millimes (TND × 1000), entier signé sur 64 bits **sérialisé en chaîne décimale** (ex. `"3250000"`).
+Utilisé pour les montants agrégés, qui peuvent dépasser la borne du type `Int` (32 bits).
+"""
+scalar Millimes
 
 "Rôles applicatifs (rôles du realm Keycloak `nabd`)."
 enum Role {
@@ -159,9 +166,9 @@ enum AlertStatus {
 enum CoverageStatus {
   "Droits ouverts."
   COVERED
-  "Droits fermés : l'urgence est poursuivie, facturation « à régulariser »."
+  "Droits fermés ou carte de soins expirée : l'urgence est poursuivie, facturation « à régulariser »."
   CLOSED
-  "Assuré inconnu de la CNAM ou CNAM injoignable."
+  "Assuré inconnu, ou CNAM injoignable après épuisement des tentatives : l'urgence est poursuivie."
   UNKNOWN
 }
 
@@ -180,12 +187,45 @@ enum CarePathway {
   REIMBURSEMENT
 }
 
-"Classe CNAM d'un médicament : V vital (100 %), E essentiel (85 %), I intermédiaire (40 %)."
+"Classe CNAM d'un médicament : V vital (100 %), E essentiel (85 %), I intermédiaire (40 %), NOT_REIMBURSABLE hors régime de base."
 enum MedicineCategory {
   V
   E
   I
-  NON_REMBOURSABLE
+  NOT_REIMBURSABLE
+}
+
+"Motif de fermeture des droits CNAM (statut CLOSED)."
+enum ClosureReason {
+  "Cotisations insuffisantes."
+  INSUFFICIENT_CONTRIBUTIONS
+  "Affiliation suspendue."
+  AFFILIATION_SUSPENDED
+  "Radiation."
+  STRUCK_OFF
+  "Autre motif."
+  OTHER
+  "Carte de soins expirée."
+  CARD_EXPIRED
+}
+
+"État d'un rendez-vous."
+enum AppointmentStatus {
+  BOOKED
+  CANCELLED
+  COMPLETED
+}
+
+"ROUTINE : réservé par le patient ou un soignant ; EMERGENCY : réservé par l'orchestrateur."
+enum AppointmentType {
+  ROUTINE
+  EMERGENCY
+}
+
+"Modalité de consultation."
+enum ConsultationMode {
+  IN_PERSON
+  TELECONSULTATION
 }
 
 """
@@ -257,12 +297,12 @@ enum RoutingDecision {
   EMERGENCY_APPOINTMENT
 }
 
-"Origine de la fiche d'intervention."
+"Origine de la fiche d'intervention (mêmes valeurs que `generatedBy` de l'API du copilote IA)."
 enum BriefingSource {
   "Synthèse générée par le modèle de langage (toujours validée par un médecin)."
-  AI
+  LLM
   "Repli déterministe par règles (IA indisponible, délai dépassé ou désactivée)."
-  RULES_FALLBACK
+  RULES
 }
 
 "Granularité d'agrégation de l'historique de soins."
@@ -385,7 +425,10 @@ type Alert {
   intervention: Intervention
 }
 
-"Plafond annuel CNAM des soins ambulatoires (millimes)."
+"""
+Plafond annuel CNAM des soins ambulatoires. Montants en millimes de type `Int` (32 bits signés, soit au plus
+2 147 483,647 TND) : ce sont des valeurs par assuré, bornées par le barème (1 350 TND + majorations).
+"""
 type CoverageCeiling {
   ceilingMillimes: Int!
   consumedMillimes: Int!
@@ -408,7 +451,7 @@ type Coverage {
   status: CoverageStatus!
   pathway: CarePathway
   "Motif de fermeture des droits (statut CLOSED)."
-  closureReason: String
+  closureReason: ClosureReason
   fiscalYear: Int
   "Absent pour la filière publique."
   ceiling: CoverageCeiling
@@ -436,12 +479,9 @@ type Appointment {
   id: ID!
   start: DateTime!
   end: DateTime!
-  "BOOKED, CANCELLED ou COMPLETED."
-  status: String!
-  "ROUTINE ou EMERGENCY."
-  type: String!
-  "IN_PERSON ou TELECONSULTATION."
-  mode: String!
+  status: AppointmentStatus!
+  type: AppointmentType!
+  mode: ConsultationMode!
   reason: String
   "Nom du praticien."
   practitioner: String
@@ -471,7 +511,7 @@ type InterventionSheet {
   "Synthèse en français."
   summary: String!
   source: BriefingSource!
-  "Modèle de langage utilisé (source AI)."
+  "Modèle de langage utilisé (source LLM)."
   model: String
   "Constats, chacun rattaché à sa donnée source."
   findings: [SheetFinding!]!
@@ -534,10 +574,10 @@ type CareHistoryBucket {
   appointments: Int!
   "Feuilles de soins liquidées sur la période."
   careSheets: Int!
-  "Montant total facturé (millimes)."
-  totalMillimes: Int!
-  "Part prise en charge par la CNAM (millimes)."
-  cnamShareMillimes: Int!
+  "Montant total facturé sur la période (agrégat : scalaire `Millimes`, 64 bits)."
+  totalMillimes: Millimes!
+  "Part prise en charge par la CNAM sur la période (agrégat : scalaire `Millimes`, 64 bits)."
+  cnamShareMillimes: Millimes!
   "Moyenne du score NEWS2 sur la période ; `null` sans mesure."
   averageNews2: Float
   "Score NEWS2 maximal sur la période ; `null` sans mesure."

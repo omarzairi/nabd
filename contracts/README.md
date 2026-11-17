@@ -58,7 +58,10 @@ Types CloudEvents (`ce_type`) :
 - **Vocabulaire partagé.** `AlertType`, `RiskLevel` (bandes NEWS2), `VitalType`, `CoverageStatus`
   (`COVERED`, `CLOSED`, `UNKNOWN`), `BillingStatus` (`ACCEPTED`, `REJECTED`, `TO_REGULARIZE` = « à régulariser »)
   ont les mêmes valeurs en JSON et en GraphQL ; en Protobuf elles portent le préfixe exigé par Buf
-  (`ALERT_TYPE_FALL` ↔ `FALL`). Le domaine SOAP garde ses valeurs françaises (`A_REGULARISER`, `PUBLIQUE`…),
+  (`ALERT_TYPE_FALL` ↔ `FALL`, `SPO2_SCALE_SCALE_1` ↔ `SCALE_1`), sans aucune exception : retirer le préfixe
+  donne toujours la valeur JSON / GraphQL. `BriefingSource` (`LLM`, `RULES`), `MedicineCategory`
+  (`V`, `E`, `I`, `NOT_REIMBURSABLE`), `ClosureReason`, `AppointmentStatus`, `AppointmentType` et
+  `ConsultationMode` suivent la même règle. Le domaine SOAP garde ses valeurs françaises (`A_REGULARISER`, `PUBLIQUE`…),
   traduites une à une dans `coverage.proto` et dans [`fhir/mapping-cnam.md`](fhir/mapping-cnam.md).
 - **Étapes du processus d'urgence.** Liste canonique unique :
   `jsonschema/common.schema.json#/definitions/InterventionStep` —
@@ -90,4 +93,4 @@ Détail des commandes et de ce qu'elles vérifient : [`scripts/README.md`](scrip
 1. Modifier le contrat **avant** le code, avec ses exemples.
 2. Relancer `npm run validate` (la cohérence transversale signale toute énumération ou tout identifiant divergent).
 3. Changement incompatible : nouvelle version (`…v2`, paquet `nabd.<domaine>.v2`, `/api/v2`) ; `buf breaking`
-   protège les contrats Protobuf en CI.
+   protégera les contrats Protobuf une fois la CI en place (prévu à la tâche 11, jalon M7 — pas encore actif).

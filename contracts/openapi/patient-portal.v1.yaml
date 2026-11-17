@@ -1547,8 +1547,8 @@ components:
       type: string
       description: |
         Classe CNAM du médicament : `V` vital (100 %), `E` essentiel (85 %), `I` intermédiaire (40 %),
-        `NON_REMBOURSABLE` hors régime de base.
-      enum: [V, E, I, NON_REMBOURSABLE]
+        `NOT_REIMBURSABLE` hors régime de base (SOAP : `NON_REMBOURSABLE`).
+      enum: [V, E, I, NOT_REIMBURSABLE]
 
     PrescriptionStatus:
       type: string
