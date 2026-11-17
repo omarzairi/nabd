@@ -230,14 +230,15 @@
 
   <wsdl:service name="CnamService">
     <wsdl:documentation xml:lang="fr">
-      Point d'accès interne (réseau Docker) : http://cnam-soap:8081/ws. Le WSDL est servi à
-      http://cnam-soap:8081/ws/cnam.wsdl. Le service n'est pas exposé directement au navigateur.
+      Points d'accès internes (réseau Docker) : SOAP 1.1 sur http://cnam-soap:8081/ws/cnam, SOAP 1.2 sur
+      http://cnam-soap:8081/ws/cnam/soap12. Le WSDL est servi à http://cnam-soap:8081/ws/cnam.wsdl.
+      Le service n'est pas exposé directement au navigateur.
     </wsdl:documentation>
     <wsdl:port name="CnamSoap11Port" binding="tns:CnamSoap11Binding">
-      <soap:address location="http://cnam-soap:8081/ws"/>
+      <soap:address location="http://cnam-soap:8081/ws/cnam"/>
     </wsdl:port>
     <wsdl:port name="CnamSoap12Port" binding="tns:CnamSoap12Binding">
-      <soap12:address location="http://cnam-soap:8081/ws"/>
+      <soap12:address location="http://cnam-soap:8081/ws/cnam/soap12"/>
     </wsdl:port>
   </wsdl:service>
 
