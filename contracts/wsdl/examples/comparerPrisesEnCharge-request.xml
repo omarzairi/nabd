@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exemple : pour Mohamed Gharbi, comparer une consultation spécialisée ordinaire (A) et la même liée à son APCI (B). -->
+<comparerPrisesEnCharge xmlns="http://nabd.tn/cnam/v1">
+  <identifiantUnique>1987654303</identifiantUnique>
+  <prestationA>
+    <libelle>Consultation de cardiologie (maladie ordinaire)</libelle>
+    <typePrestation>CONSULTATION</typePrestation>
+    <lettreCle>Cs</lettreCle>
+    <coefficient>1</coefficient>
+    <montantFacture>45000</montantFacture>
+  </prestationA>
+  <prestationB>
+    <libelle>Consultation d'endocrinologie (suivi du diabète, APCI)</libelle>
+    <typePrestation>CONSULTATION</typePrestation>
+    <lettreCle>Cs</lettreCle>
+    <coefficient>1</coefficient>
+    <montantFacture>45000</montantFacture>
+    <lieAPCI>true</lieAPCI>
+  </prestationB>
+</comparerPrisesEnCharge>

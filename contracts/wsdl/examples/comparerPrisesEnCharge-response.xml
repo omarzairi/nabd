@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exemple : A = 70 % soumis au plafond (reste à charge 13,500 TND) ; B = 100 % hors plafond (APCI). -->
+<comparerPrisesEnChargeResponse xmlns="http://nabd.tn/cnam/v1">
+  <comparaison>
+    <identifiantUnique>1987654303</identifiantUnique>
+    <filiere>PRIVEE</filiere>
+    <garantieA>
+      <libelle>Consultation de cardiologie (maladie ordinaire)</libelle>
+      <typePrestation>CONSULTATION</typePrestation>
+      <montantFacture>45000</montantFacture>
+      <tauxApplicable>70</tauxApplicable>
+      <baseRemboursement>45000</baseRemboursement>
+      <partCNAM>31500</partCNAM>
+      <resteACharge>13500</resteACharge>
+      <horsPlafond>false</horsPlafond>
+      <plafonneParReliquat>false</plafonneParReliquat>
+    </garantieA>
+    <garantieB>
+      <libelle>Consultation d'endocrinologie (suivi du diabète, APCI)</libelle>
+      <typePrestation>CONSULTATION</typePrestation>
+      <montantFacture>45000</montantFacture>
+      <tauxApplicable>100</tauxApplicable>
+      <baseRemboursement>45000</baseRemboursement>
+      <partCNAM>45000</partCNAM>
+      <resteACharge>0</resteACharge>
+      <horsPlafond>true</horsPlafond>
+      <plafonneParReliquat>false</plafonneParReliquat>
+    </garantieB>
+    <ecartPartCNAM>-13500</ecartPartCNAM>
+    <ecartResteACharge>13500</ecartResteACharge>
+    <plusAvantageuse>B</plusAvantageuse>
+  </comparaison>
+</comparerPrisesEnChargeResponse>

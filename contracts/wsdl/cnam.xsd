@@ -1,0 +1,1079 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Nabd — Service SOAP « cnam-soap » (S1) : schéma des messages.
+  Système legacy simulé : Caisse Nationale d'Assurance Maladie (CNAM, Tunisie) + Dossier Patient Informatisé (DPI).
+
+  Conventions
+  - Style document/literal « wrapped » (WS-I Basic Profile) : chaque opération possède un élément enveloppe du même
+    nom et un élément « <operation>Response ».
+  - Les noms d'éléments et d'opérations sont en français (vocabulaire CNAM, exigence du cahier des charges).
+  - Les montants sont des entiers en MILLIMES (TND × 1000) : 30,000 TND = 30000.
+  - Les mentions « hypothèse » signalent un détail CNAM non publié (voir docs/research/03-healthcare-domain.md, partie C).
+  - Données strictement fictives : aucun assuré réel.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           xmlns:tns="http://nabd.tn/cnam/v1"
+           targetNamespace="http://nabd.tn/cnam/v1"
+           elementFormDefault="qualified"
+           attributeFormDefault="unqualified"
+           version="1.0">
+
+  <xs:annotation>
+    <xs:documentation xml:lang="fr">
+      Schéma des messages du service CNAM simulé de la plateforme Nabd (version 1).
+      Sources métier : Décret n° 2007-1367 (filières, taux), conventions sectorielles 2020 (lettres-clés, valeurs 2021),
+      liste officielle des 24 APCI, plafonds annuels 2024.
+    </xs:documentation>
+  </xs:annotation>
+
+  <!-- ====================================================================== -->
+  <!-- 1. Types simples                                                       -->
+  <!-- ====================================================================== -->
+
+  <xs:simpleType name="IdentifiantUnique">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Identifiant unique (matricule) attribué par la sécurité sociale au bénéficiaire.
+        Hypothèse : 10 caractères alphanumériques majuscules (le formulaire APCI de la CNAM imprime 10 cases ;
+        aucun format officiel n'est publié).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9A-Z]{10}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CodeConventionnel">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Code conventionnel attribué par la CNAM à un prestataire de soins conventionné (médecin, établissement…).
+        Hypothèse : format libre de 4 à 20 caractères (ex. « CNV-MED-0001 ») ; le format réel n'est pas publié.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9A-Z][0-9A-Z/\-]{3,19}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Millimes">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Montant monétaire en millimes (1 TND = 1000 millimes), entier positif ou nul. Exemple : 45,000 TND = 45000.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:long">
+      <xs:minInclusive value="0"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="MillimesSignes">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Écart monétaire en millimes, pouvant être négatif (comparaisons).</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:long"/>
+  </xs:simpleType>
+
+  <xs:simpleType name="TauxPourcent">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Taux de prise en charge en pourcentage entier (0 à 100).</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:int">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Qualite">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Qualité du bénéficiaire par rapport à l'assuré social (cases du formulaire APCI de la CNAM).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="ASSURE_SOCIAL"/>
+      <xs:enumeration value="CONJOINT"/>
+      <xs:enumeration value="ENFANT"/>
+      <xs:enumeration value="ASCENDANT"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Rang">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Rang du bénéficiaire : 0 pour l'assuré social et le conjoint ; rang de l'enfant (1er enfant = 1, 2e = 2…) ;
+        ascendant : père = 1, mère = 2. Le formulaire CNAM l'écrit sur deux chiffres (01, 02…).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:int">
+      <xs:minInclusive value="0"/>
+      <xs:maxInclusive value="20"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Filiere">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Filière de soins choisie pour l'année (Décret 2007-1367, art. 4) :
+        PUBLIQUE (carte bleue), PRIVEE (carte jaune, médecin de famille obligatoire, tiers payant),
+        REMBOURSEMENT (carte verte, l'assuré avance les frais puis est remboursé).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="PUBLIQUE"/>
+      <xs:enumeration value="PRIVEE"/>
+      <xs:enumeration value="REMBOURSEMENT"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CaisseAffiliation">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Caisse d'affiliation : CNSS (secteur privé) ou CNRPS (secteur public).</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="CNSS"/>
+      <xs:enumeration value="CNRPS"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CouleurCarte">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Couleur de la carte de soins : BLEUE (publique), JAUNE (privée), VERTE (remboursement).</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="BLEUE"/>
+      <xs:enumeration value="JAUNE"/>
+      <xs:enumeration value="VERTE"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="TypePrestation">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Catégorie de prestation, qui détermine le taux de prise en charge (Décret 2007-1367, art. 13) :
+        CONSULTATION 70 %, ACTE_MEDICAL 80 %, PARAMEDICAL 70 %, RADIOLOGIE 75 %, BIOLOGIE 75 %, DENTAIRE 50 %,
+        MEDICAMENT_V 100 %, MEDICAMENT_E 85 %, MEDICAMENT_I 40 % (du tarif de référence),
+        TRANSPORT_SANITAIRE 100 % hors plafond (transport médicalisé justifié, source CLEISS).
+        Toute prestation liée à une APCI active est prise en charge à 100 % hors plafond.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="CONSULTATION"/>
+      <xs:enumeration value="ACTE_MEDICAL"/>
+      <xs:enumeration value="PARAMEDICAL"/>
+      <xs:enumeration value="RADIOLOGIE"/>
+      <xs:enumeration value="BIOLOGIE"/>
+      <xs:enumeration value="DENTAIRE"/>
+      <xs:enumeration value="MEDICAMENT_V"/>
+      <xs:enumeration value="MEDICAMENT_E"/>
+      <xs:enumeration value="MEDICAMENT_I"/>
+      <xs:enumeration value="TRANSPORT_SANITAIRE"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="LettreCle">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Lettre-clé de la nomenclature des actes ; le tarif conventionnel vaut coefficient × valeur de la lettre.
+        Valeurs 2021 (TND) : C 30,000 ; Cs 45,000 ; KE 3,000 ; KC 6,000 ; Z 1,500 ; E 6,000 ; Cd 30,000 ; Cds 45,000 ;
+        D 3,000 ; S 10,000 ; I 20,000 ; B 0,280 ; P 0,280 ; APB 1,500 ; KINE_SEANCE 11,500 (forfait par séance).
+        FORFAIT : acte tarifé au forfait, sans lettre-clé (ex. transport sanitaire).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="C"/>
+      <xs:enumeration value="Cs"/>
+      <xs:enumeration value="KE"/>
+      <xs:enumeration value="KC"/>
+      <xs:enumeration value="Z"/>
+      <xs:enumeration value="E"/>
+      <xs:enumeration value="Cd"/>
+      <xs:enumeration value="Cds"/>
+      <xs:enumeration value="D"/>
+      <xs:enumeration value="S"/>
+      <xs:enumeration value="I"/>
+      <xs:enumeration value="B"/>
+      <xs:enumeration value="P"/>
+      <xs:enumeration value="APB"/>
+      <xs:enumeration value="KINE_SEANCE"/>
+      <xs:enumeration value="FORFAIT"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Coefficient">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Coefficient de l'acte, appliqué à la valeur de la lettre-clé (ex. KE 10 → coefficient 10).</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:decimal">
+      <xs:minExclusive value="0"/>
+      <xs:maxInclusive value="9999"/>
+      <xs:fractionDigits value="2"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CategorieMedicament">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Classe du médicament dans la liste V/E/I de la CNAM : V = Vital (100 %), E = Essentiel (85 %),
+        I = Intermédiaire (40 %) ; NON_REMBOURSABLE = hors régime de base.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="V"/>
+      <xs:enumeration value="E"/>
+      <xs:enumeration value="I"/>
+      <xs:enumeration value="NON_REMBOURSABLE"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CodeAPCI">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Code de l'Affection Prise en Charge Intégralement : numéro (1 à 24) dans la liste officielle de la CNAM
+        (ex. 1 = diabète, 7 = insuffisance cardiaque et troubles du rythme, 11 = insuffisance respiratoire chronique).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:int">
+      <xs:minInclusive value="1"/>
+      <xs:maxInclusive value="24"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CodeCIM10">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Code diagnostique CIM-10 (OMS), ex. « I50.0 », « J44.9 », « E11.9 ».</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[A-Z][0-9]{2}(\.[0-9A-Z]{1,2})?"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CodePCT">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Code officiel du médicament (CODE_PCT, Pharmacie Centrale de Tunisie).
+        Hypothèse : 4 à 12 caractères alphanumériques ; le jeu de données Nabd n'utilise que des codes FICTIFS
+        préfixés « PCTF ».
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="[0-9A-Z]{4,12}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="NumeroBS">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Numéro du bulletin de soins (feuille de soins) attribué par la CNAM à l'émission.
+        Hypothèse de format : « BS-AAAA-NNNNNN ».
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="BS-[0-9]{4}-[0-9]{6}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="NumeroDecisionAPCI">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Numéro de décision APCI. Hypothèse de format : « APCI-AAAA-NNNN ».</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:pattern value="APCI-[0-9]{4}-[0-9]{4}"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="StatutDecisionAPCI">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">État d'une demande d'admission en APCI instruite par le médecin conseil.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="ACCORDEE"/>
+      <xs:enumeration value="REFUSEE"/>
+      <xs:enumeration value="EN_COURS"/>
+      <xs:enumeration value="EXPIREE"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ModePaiement">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        TIERS_PAYANT : la CNAM règle directement le prestataire, l'assuré ne paie que le ticket modérateur
+        (note d'honoraires à déposer sous 90 jours). REMBOURSEMENT : l'assuré avance les frais et dépose son bulletin
+        sous 60 jours.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="TIERS_PAYANT"/>
+      <xs:enumeration value="REMBOURSEMENT"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="StatutFeuilleDeSoins">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Statut d'une feuille de soins : ACCEPTEE (liquidée), REJETEE (motif de rejet renseigné),
+        A_REGULARISER (soins d'urgence dispensés alors que les droits étaient fermés : la prise en charge est
+        suspendue jusqu'à régularisation de la situation de l'assuré — une urgence n'est jamais refusée).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="ACCEPTEE"/>
+      <xs:enumeration value="REJETEE"/>
+      <xs:enumeration value="A_REGULARISER"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="MotifFermeture">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Motif de fermeture des droits de l'assuré.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="COTISATIONS_INSUFFISANTES"/>
+      <xs:enumeration value="AFFILIATION_SUSPENDUE"/>
+      <xs:enumeration value="RADIATION"/>
+      <xs:enumeration value="AUTRE"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Sexe">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="M"/>
+      <xs:enumeration value="F"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="SeveriteAllergie">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="LEGERE"/>
+      <xs:enumeration value="MODEREE"/>
+      <xs:enumeration value="SEVERE"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="TypeLigne">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Nature d'une ligne de décompte : acte ou médicament.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="ACTE"/>
+      <xs:enumeration value="MEDICAMENT"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="ResultatComparaison">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Prise en charge laissant le plus faible reste à charge à l'assuré.</xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="A"/>
+      <xs:enumeration value="B"/>
+      <xs:enumeration value="EQUIVALENTES"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="CodeErreur">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Code d'erreur métier porté par la faute SOAP (detail/cnamFault/codeErreur).
+        ASSURE_INCONNU : identifiant unique absent du référentiel.
+        DROITS_FERMES : droits non ouverts à la date des soins (hors urgence).
+        CARTE_EXPIREE : date de validité de la carte de soins dépassée.
+        PLAFOND_ATTEINT : plafond annuel entièrement consommé pour une prestation soumise au plafond.
+        DELAI_DEPOT_DEPASSE : dépôt au-delà de 60 jours (remboursement) ou de 90 jours (tiers payant).
+        MEDECIN_FAMILLE_REQUIS : filière privée, spécialiste consulté sans orientation du médecin de famille
+        (hors gynécologie-obstétrique, ophtalmologie, pédiatrie, dentaire et APCI).
+        ACCORD_PREALABLE_REQUIS : médicament ou acte soumis à accord préalable sans référence d'accord.
+        PRESTATAIRE_NON_CONVENTIONNE : code conventionnel inconnu ou non conventionné.
+        MEDICAMENT_NON_REMBOURSABLE : médicament hors liste V/E/I du régime de base.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="ASSURE_INCONNU"/>
+      <xs:enumeration value="DROITS_FERMES"/>
+      <xs:enumeration value="CARTE_EXPIREE"/>
+      <xs:enumeration value="PLAFOND_ATTEINT"/>
+      <xs:enumeration value="DELAI_DEPOT_DEPASSE"/>
+      <xs:enumeration value="MEDECIN_FAMILLE_REQUIS"/>
+      <xs:enumeration value="ACCORD_PREALABLE_REQUIS"/>
+      <xs:enumeration value="PRESTATAIRE_NON_CONVENTIONNE"/>
+      <xs:enumeration value="MEDICAMENT_NON_REMBOURSABLE"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- ====================================================================== -->
+  <!-- 2. Types complexes partagés                                            -->
+  <!-- ====================================================================== -->
+
+  <xs:complexType name="CarteSoins">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Support d'accès aux soins remis à l'assuré (convention médecins 2020, art. 33-34).</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="numero" type="xs:string"/>
+      <xs:element name="couleur" type="tns:CouleurCarte"/>
+      <xs:element name="dateValidite" type="xs:date">
+        <xs:annotation><xs:documentation xml:lang="fr">Dernier jour de validité de la carte.</xs:documentation></xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="PlafondAnnuel">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Plafond annuel des soins ambulatoires (filières PRIVEE et REMBOURSEMENT). Barème 2024 : 450 TND (assuré seul),
+        675, 900, 1 125, puis 1 350 TND (4 ayants droit ou plus). Invariant : reliquat = plafondAnnuel − montantConsomme.
+        Absent pour la filière PUBLIQUE (pas de plafond annuel de prise en charge).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="plafondAnnuel" type="tns:Millimes"/>
+      <xs:element name="montantConsomme" type="tns:Millimes"/>
+      <xs:element name="reliquat" type="tns:Millimes"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="DecisionAPCI">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Décision du médecin conseil sur une demande d'admission en APCI : code APCI, diagnostic CIM-10, date de début
+        et durée en mois. Une APCI ACCORDEE ouvre droit à 100 % hors plafond pour les soins liés à l'affection.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="numeroDecision" type="tns:NumeroDecisionAPCI"/>
+      <xs:element name="codeAPCI" type="tns:CodeAPCI"/>
+      <xs:element name="libelle" type="xs:string"/>
+      <xs:element name="diagnosticCIM10" type="tns:CodeCIM10"/>
+      <xs:element name="dateDebut" type="xs:date"/>
+      <xs:element name="dureeMois" type="xs:positiveInteger"/>
+      <xs:element name="statut" type="tns:StatutDecisionAPCI"/>
+      <xs:element name="codeMedecinTraitant" type="tns:CodeConventionnel"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ListeDecisionsAPCI">
+    <xs:sequence>
+      <xs:element name="decisionAPCI" type="tns:DecisionAPCI" minOccurs="0" maxOccurs="unbounded"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Beneficiaire">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Bénéficiaire des soins, désigné par sa qualité et son rang vis-à-vis de l'assuré.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="qualite" type="tns:Qualite"/>
+      <xs:element name="rang" type="tns:Rang"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Certification">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Mention de certification apposée par le système CNAM/DPI sur un document consulté (historique, dossier).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="certifiePar" type="xs:string">
+        <xs:annotation><xs:documentation xml:lang="fr">Organisme certificateur, ex. « CNAM (simulation Nabd) ».</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="dateCertification" type="xs:dateTime"/>
+      <xs:element name="referenceCertification" type="xs:string">
+        <xs:annotation><xs:documentation xml:lang="fr">Référence unique de l'extraction certifiée.</xs:documentation></xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <!-- ====================================================================== -->
+  <!-- 3. verifierDroitsCNAM                                                  -->
+  <!-- ====================================================================== -->
+
+  <xs:complexType name="DroitsAssurance">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Situation des droits d'un bénéficiaire à la date des soins. Des droits fermés sont une RÉPONSE normale
+        (droitsOuverts = false + motifFermeture), pas une faute : l'appelant décide de la suite (une urgence n'est
+        jamais refusée).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="identifiantUnique" type="tns:IdentifiantUnique"/>
+      <xs:element name="beneficiaire" type="tns:Beneficiaire"/>
+      <xs:element name="droitsOuverts" type="xs:boolean"/>
+      <xs:element name="motifFermeture" type="tns:MotifFermeture" minOccurs="0">
+        <xs:annotation><xs:documentation xml:lang="fr">Présent uniquement si droitsOuverts = false.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="caisseAffiliation" type="tns:CaisseAffiliation"/>
+      <xs:element name="filiere" type="tns:Filiere"/>
+      <xs:element name="codeMedecinFamille" type="tns:CodeConventionnel" minOccurs="0">
+        <xs:annotation><xs:documentation xml:lang="fr">Obligatoire pour la filière PRIVEE.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="carteSoins" type="tns:CarteSoins"/>
+      <xs:element name="exerciceAnnuel" type="xs:gYear">
+        <xs:annotation><xs:documentation xml:lang="fr">Année administrative à laquelle se rapportent plafond et consommation.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="plafond" type="tns:PlafondAnnuel" minOccurs="0"/>
+      <xs:element name="apciActives" type="tns:ListeDecisionsAPCI">
+        <xs:annotation><xs:documentation xml:lang="fr">Décisions APCI au statut ACCORDEE et en cours de validité à la date des soins.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="typePrestation" type="tns:TypePrestation"/>
+      <xs:element name="tauxApplicable" type="tns:TauxPourcent">
+        <xs:annotation>
+          <xs:documentation xml:lang="fr">
+            Taux de droit commun pour le type de prestation demandé (hors APCI). Les soins liés à une APCI active
+            sont pris en charge à 100 % hors plafond.
+          </xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="horsPlafond" type="xs:boolean">
+        <xs:annotation><xs:documentation xml:lang="fr">Vrai si ce type de prestation n'est pas imputé sur le plafond annuel.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="dateVerification" type="xs:dateTime"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:element name="verifierDroitsCNAM">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Requête : vérifie l'ouverture des droits d'un bénéficiaire auprès de la CNAM (contrôles de l'art. 34 de la
+        convention : identité, validité de la carte, filière, médecin de famille).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="identifiantUnique" type="tns:IdentifiantUnique"/>
+        <xs:element name="qualite" type="tns:Qualite"/>
+        <xs:element name="rang" type="tns:Rang"/>
+        <xs:element name="dateSoins" type="xs:date"/>
+        <xs:element name="codeConventionnel" type="tns:CodeConventionnel">
+          <xs:annotation><xs:documentation xml:lang="fr">Code conventionnel du prestataire qui interroge la CNAM.</xs:documentation></xs:annotation>
+        </xs:element>
+        <xs:element name="typePrestation" type="tns:TypePrestation"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="verifierDroitsCNAMResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="droitsAssurance" type="tns:DroitsAssurance"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- ====================================================================== -->
+  <!-- 4. emettreFeuilleDeSoins                                               -->
+  <!-- ====================================================================== -->
+
+  <xs:complexType name="ActeMedical">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Acte facturé. Tarif conventionnel = coefficient × valeur de la lettre-clé (référentiel CNAM).
+        Base de remboursement = min(montantHonoraires, tarif conventionnel).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="codeActe" type="xs:string">
+        <xs:annotation><xs:documentation xml:lang="fr">Code de l'acte dans la nomenclature (ex. « CS-URG », « ECG »). Hypothèse : codes internes Nabd.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="libelle" type="xs:string" minOccurs="0"/>
+      <xs:element name="typePrestation" type="tns:TypePrestation"/>
+      <xs:element name="lettreCle" type="tns:LettreCle"/>
+      <xs:element name="coefficient" type="tns:Coefficient"/>
+      <xs:element name="montantHonoraires" type="tns:Millimes">
+        <xs:annotation><xs:documentation xml:lang="fr">Honoraires effectivement facturés pour l'acte.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="lieAPCI" type="xs:boolean" default="false" minOccurs="0">
+        <xs:annotation><xs:documentation xml:lang="fr">Vrai si l'acte relève de l'APCI référencée par la feuille de soins.</xs:documentation></xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="LigneMedicament">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Médicament délivré. Part CNAM = taux(catégorie V/E/I) × tarif de référence × quantité (le tarif de référence
+        est celui du générique le moins cher — Décret 2007-1367, art. 13).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="codePCT" type="tns:CodePCT"/>
+      <xs:element name="quantite" type="xs:positiveInteger"/>
+      <xs:element name="vignetteJointe" type="xs:boolean">
+        <xs:annotation><xs:documentation xml:lang="fr">La vignette du médicament est jointe à la demande (hypothèse sur son contenu : prix et code-barres).</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="referenceAccordPrealable" type="xs:string" minOccurs="0">
+        <xs:annotation><xs:documentation xml:lang="fr">Référence de l'accord préalable, exigée si le médicament y est soumis (colonne AP de la liste CNAM).</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="lieAPCI" type="xs:boolean" default="false" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="FeuilleDeSoins">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Feuille de soins (bulletin de soins) soumise à la CNAM. Champs reconstitués à partir des règles de facturation
+        des conventions (art. 80 et 95) — la maquette officielle du bulletin n'est pas publiée (hypothèse).
+        Au moins un acte ou un médicament est attendu.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="referenceEmetteur" type="xs:string">
+        <xs:annotation>
+          <xs:documentation xml:lang="fr">
+            Référence attribuée par le système émetteur (ex. identifiant d'intervention Nabd). Clé d'idempotence :
+            une même référence soumise deux fois renvoie la feuille déjà émise, sans double imputation du plafond.
+          </xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="identifiantUnique" type="tns:IdentifiantUnique"/>
+      <xs:element name="beneficiaire" type="tns:Beneficiaire"/>
+      <xs:element name="codeConventionnelPrestataire" type="tns:CodeConventionnel"/>
+      <xs:element name="modePaiement" type="tns:ModePaiement"/>
+      <xs:element name="dateSoins" type="xs:date"/>
+      <xs:element name="dateDepot" type="xs:date"/>
+      <xs:element name="urgence" type="xs:boolean">
+        <xs:annotation>
+          <xs:documentation xml:lang="fr">
+            Soins d'urgence. Si vrai, la feuille est émise même si les droits sont fermés (statut A_REGULARISER) et la
+            règle du médecin de famille ne s'applique pas.
+          </xs:documentation>
+        </xs:annotation>
+      </xs:element>
+      <xs:element name="orienteParMedecinFamille" type="xs:boolean" default="false" minOccurs="0">
+        <xs:annotation><xs:documentation xml:lang="fr">Filière PRIVEE : le patient a été orienté par son médecin de famille.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="numeroDecisionAPCI" type="tns:NumeroDecisionAPCI" minOccurs="0">
+        <xs:annotation><xs:documentation xml:lang="fr">Décision APCI à laquelle se rattachent les lignes marquées lieAPCI.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="actes" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="acte" type="tns:ActeMedical" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="medicaments" minOccurs="0">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="medicament" type="tns:LigneMedicament" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Decompte">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Décompte d'une ligne : base de remboursement, taux, part CNAM et reste à charge.
+        Invariant : partCNAM + resteACharge = montantFacture.
+        Plafonnement : pour les lignes soumises au plafond annuel, la part CNAM est imputée ligne par ligne, dans
+        l'ordre de la feuille, jusqu'à épuisement du reliquat ; l'excédent s'ajoute au reste à charge.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="typeLigne" type="tns:TypeLigne"/>
+      <xs:element name="code" type="xs:string">
+        <xs:annotation><xs:documentation xml:lang="fr">Code de l'acte ou CODE_PCT du médicament.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="typePrestation" type="tns:TypePrestation"/>
+      <xs:element name="montantFacture" type="tns:Millimes"/>
+      <xs:element name="baseRemboursement" type="tns:Millimes"/>
+      <xs:element name="tauxApplique" type="tns:TauxPourcent"/>
+      <xs:element name="partCNAM" type="tns:Millimes"/>
+      <xs:element name="resteACharge" type="tns:Millimes"/>
+      <xs:element name="horsPlafond" type="xs:boolean"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="FeuilleDeSoinsCertifiee">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Feuille de soins certifiée par la CNAM. Le document est signé par une signature XML enveloppée
+        (XMLDSig, élément ds:Signature en dernier enfant, référence URI="#{Id}").
+        Invariant : montantTotal = partCNAM + ticketModerateur.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="numeroBS" type="tns:NumeroBS"/>
+      <xs:element name="referenceEmetteur" type="xs:string"/>
+      <xs:element name="identifiantUnique" type="tns:IdentifiantUnique"/>
+      <xs:element name="dateEmission" type="xs:dateTime"/>
+      <xs:element name="montantTotal" type="tns:Millimes"/>
+      <xs:element name="partCNAM" type="tns:Millimes">
+        <xs:annotation><xs:documentation xml:lang="fr">Somme des parts CNAM, plafonnée au reliquat pour les lignes soumises au plafond. Vaut 0 si statut = A_REGULARISER.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="ticketModerateur" type="tns:Millimes">
+        <xs:annotation><xs:documentation xml:lang="fr">Part restant à la charge de l'assuré.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="reliquatApres" type="tns:Millimes" minOccurs="0">
+        <xs:annotation><xs:documentation xml:lang="fr">Reliquat du plafond annuel après imputation (filières PRIVEE et REMBOURSEMENT).</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="horsPlafond" type="xs:boolean">
+        <xs:annotation><xs:documentation xml:lang="fr">Vrai si aucune ligne n'a été imputée sur le plafond annuel.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="statut" type="tns:StatutFeuilleDeSoins"/>
+      <xs:element name="motifRejet" type="tns:CodeErreur" minOccurs="0"/>
+      <xs:element name="decomptes">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="decompte" type="tns:Decompte" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:any namespace="http://www.w3.org/2000/09/xmldsig#" processContents="lax" minOccurs="0">
+        <xs:annotation>
+          <xs:documentation xml:lang="fr">
+            Signature XMLDSig enveloppée (ds:Signature), apposée par cnam-soap avec un certificat de démonstration
+            généré au build. Toujours présente dans les réponses du service ; facultative dans le schéma pour permettre
+            la validation d'exemples non signés.
+          </xs:documentation>
+        </xs:annotation>
+      </xs:any>
+    </xs:sequence>
+    <xs:attribute name="Id" type="xs:ID" use="required">
+      <xs:annotation><xs:documentation xml:lang="fr">Identifiant XML référencé par la signature (ex. « BS-2026-000101 »).</xs:documentation></xs:annotation>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:element name="emettreFeuilleDeSoins">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Requête : soumet une feuille de soins pour liquidation et certification.</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="feuilleDeSoins" type="tns:FeuilleDeSoins"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="emettreFeuilleDeSoinsResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="feuilleDeSoinsCertifiee" type="tns:FeuilleDeSoinsCertifiee"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- ====================================================================== -->
+  <!-- 5. consulterHistorique                                                 -->
+  <!-- ====================================================================== -->
+
+  <xs:complexType name="ActeHistorique">
+    <xs:sequence>
+      <xs:element name="dateActe" type="xs:date"/>
+      <xs:element name="codeActe" type="xs:string"/>
+      <xs:element name="libelle" type="xs:string"/>
+      <xs:element name="typePrestation" type="tns:TypePrestation"/>
+      <xs:element name="lettreCle" type="tns:LettreCle"/>
+      <xs:element name="coefficient" type="tns:Coefficient"/>
+      <xs:element name="codeConventionnelPrestataire" type="tns:CodeConventionnel"/>
+      <xs:element name="diagnosticCIM10" type="tns:CodeCIM10" minOccurs="0"/>
+      <xs:element name="numeroBS" type="tns:NumeroBS"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Diagnostic">
+    <xs:sequence>
+      <xs:element name="codeCIM10" type="tns:CodeCIM10"/>
+      <xs:element name="libelle" type="xs:string"/>
+      <xs:element name="dateDiagnostic" type="xs:date"/>
+      <xs:element name="apci" type="xs:boolean">
+        <xs:annotation><xs:documentation xml:lang="fr">Vrai si le diagnostic fonde une APCI accordée.</xs:documentation></xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="BulletinResume">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Résumé d'un bulletin de soins liquidé, tel qu'inscrit à l'historique.</xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="numeroBS" type="tns:NumeroBS"/>
+      <xs:element name="dateSoins" type="xs:date"/>
+      <xs:element name="dateDepot" type="xs:date"/>
+      <xs:element name="codeConventionnelPrestataire" type="tns:CodeConventionnel"/>
+      <xs:element name="montantTotal" type="tns:Millimes"/>
+      <xs:element name="partCNAM" type="tns:Millimes"/>
+      <xs:element name="ticketModerateur" type="tns:Millimes"/>
+      <xs:element name="horsPlafond" type="xs:boolean"/>
+      <xs:element name="statut" type="tns:StatutFeuilleDeSoins"/>
+      <xs:element name="motifRejet" type="tns:CodeErreur" minOccurs="0"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="HistoriqueMedical">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Historique médical certifié d'un assuré sur une période : actes, diagnostics CIM-10, bulletins de soins,
+        décisions APCI et consommation du plafond de l'exercice en cours.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="identifiantUnique" type="tns:IdentifiantUnique"/>
+      <xs:element name="dateDebut" type="xs:date"/>
+      <xs:element name="dateFin" type="xs:date"/>
+      <xs:element name="actes">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="acte" type="tns:ActeHistorique" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="diagnostics">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="diagnostic" type="tns:Diagnostic" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="bulletins">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="bulletin" type="tns:BulletinResume" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="decisionsAPCI" type="tns:ListeDecisionsAPCI"/>
+      <xs:element name="exerciceAnnuel" type="xs:gYear"/>
+      <xs:element name="consommationPlafond" type="tns:PlafondAnnuel" minOccurs="0"/>
+      <xs:element name="certification" type="tns:Certification"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:element name="consulterHistorique">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Requête : historique médical certifié d'un assuré entre deux dates (bornes incluses).</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="identifiantUnique" type="tns:IdentifiantUnique"/>
+        <xs:element name="dateDebut" type="xs:date"/>
+        <xs:element name="dateFin" type="xs:date"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="consulterHistoriqueResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="historiqueMedical" type="tns:HistoriqueMedical"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- ====================================================================== -->
+  <!-- 6. comparerPrisesEnCharge                                              -->
+  <!-- ====================================================================== -->
+
+  <xs:complexType name="Prestation">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Prestation à simuler : soit un acte (lettreCle + coefficient), soit un médicament (codePCT + quantite).
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="libelle" type="xs:string" minOccurs="0"/>
+      <xs:element name="typePrestation" type="tns:TypePrestation"/>
+      <xs:choice>
+        <xs:sequence>
+          <xs:element name="lettreCle" type="tns:LettreCle"/>
+          <xs:element name="coefficient" type="tns:Coefficient"/>
+        </xs:sequence>
+        <xs:sequence>
+          <xs:element name="codePCT" type="tns:CodePCT"/>
+          <xs:element name="quantite" type="xs:positiveInteger"/>
+        </xs:sequence>
+      </xs:choice>
+      <xs:element name="montantFacture" type="tns:Millimes"/>
+      <xs:element name="lieAPCI" type="xs:boolean" default="false" minOccurs="0">
+        <xs:annotation><xs:documentation xml:lang="fr">Simuler la prestation comme liée à une APCI active de l'assuré.</xs:documentation></xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Garantie">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Garantie calculée pour une prestation. Invariant : partCNAM + resteACharge = montantFacture.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="libelle" type="xs:string" minOccurs="0"/>
+      <xs:element name="typePrestation" type="tns:TypePrestation"/>
+      <xs:element name="montantFacture" type="tns:Millimes"/>
+      <xs:element name="tauxApplicable" type="tns:TauxPourcent"/>
+      <xs:element name="baseRemboursement" type="tns:Millimes"/>
+      <xs:element name="partCNAM" type="tns:Millimes"/>
+      <xs:element name="resteACharge" type="tns:Millimes"/>
+      <xs:element name="horsPlafond" type="xs:boolean"/>
+      <xs:element name="plafonneParReliquat" type="xs:boolean">
+        <xs:annotation><xs:documentation xml:lang="fr">Vrai si la part CNAM a été réduite au reliquat du plafond annuel.</xs:documentation></xs:annotation>
+      </xs:element>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="ComparaisonPrisesEnCharge">
+    <xs:sequence>
+      <xs:element name="identifiantUnique" type="tns:IdentifiantUnique"/>
+      <xs:element name="filiere" type="tns:Filiere"/>
+      <xs:element name="garantieA" type="tns:Garantie"/>
+      <xs:element name="garantieB" type="tns:Garantie"/>
+      <xs:element name="ecartPartCNAM" type="tns:MillimesSignes">
+        <xs:annotation><xs:documentation xml:lang="fr">garantieA.partCNAM − garantieB.partCNAM.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="ecartResteACharge" type="tns:MillimesSignes">
+        <xs:annotation><xs:documentation xml:lang="fr">garantieA.resteACharge − garantieB.resteACharge.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="plusAvantageuse" type="tns:ResultatComparaison"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:element name="comparerPrisesEnCharge">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Requête : compare les garanties de deux prises en charge pour un même assuré (taux, base, part CNAM,
+        reste à charge, hors-plafond). Simulation sans effet sur le plafond.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="identifiantUnique" type="tns:IdentifiantUnique"/>
+        <xs:element name="prestationA" type="tns:Prestation"/>
+        <xs:element name="prestationB" type="tns:Prestation"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="comparerPrisesEnChargeResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="comparaison" type="tns:ComparaisonPrisesEnCharge"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- ====================================================================== -->
+  <!-- 7. consulterDossierPatient                                             -->
+  <!-- ====================================================================== -->
+
+  <xs:complexType name="Identite">
+    <xs:sequence>
+      <xs:element name="nom" type="xs:string"/>
+      <xs:element name="prenom" type="xs:string"/>
+      <xs:element name="dateNaissance" type="xs:date"/>
+      <xs:element name="sexe" type="tns:Sexe"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Antecedent">
+    <xs:sequence>
+      <xs:element name="codeCIM10" type="tns:CodeCIM10"/>
+      <xs:element name="libelle" type="xs:string"/>
+      <xs:element name="dateDebut" type="xs:date" minOccurs="0"/>
+      <xs:element name="actif" type="xs:boolean"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Allergie">
+    <xs:sequence>
+      <xs:element name="substance" type="xs:string"/>
+      <xs:element name="reaction" type="xs:string" minOccurs="0"/>
+      <xs:element name="severite" type="tns:SeveriteAllergie"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="Traitement">
+    <xs:sequence>
+      <xs:element name="codePCT" type="tns:CodePCT"/>
+      <xs:element name="nomCommercial" type="xs:string"/>
+      <xs:element name="dci" type="xs:string">
+        <xs:annotation><xs:documentation xml:lang="fr">Dénomination commune internationale.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="codeATC" type="xs:string" minOccurs="0"/>
+      <xs:element name="categorie" type="tns:CategorieMedicament"/>
+      <xs:element name="posologie" type="xs:string"/>
+      <xs:element name="dateDebut" type="xs:date"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:complexType name="DossierPatient">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Résumé du Dossier Patient Informatisé (DPI) certifié : antécédents, allergies, traitements en cours et APCI.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="identifiantUnique" type="tns:IdentifiantUnique"/>
+      <xs:element name="identite" type="tns:Identite"/>
+      <xs:element name="groupeSanguin" type="xs:string" minOccurs="0"/>
+      <xs:element name="antecedents">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="antecedent" type="tns:Antecedent" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="allergies">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="allergie" type="tns:Allergie" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="traitementsEnCours">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="traitement" type="tns:Traitement" minOccurs="0" maxOccurs="unbounded"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="apci" type="tns:ListeDecisionsAPCI"/>
+      <xs:element name="dateMiseAJour" type="xs:dateTime"/>
+      <xs:element name="certification" type="tns:Certification"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:element name="consulterDossierPatient">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">Requête : résumé du dossier patient informatisé certifié d'un assuré.</xs:documentation>
+    </xs:annotation>
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="identifiantUnique" type="tns:IdentifiantUnique"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <xs:element name="consulterDossierPatientResponse">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="dossierPatient" type="tns:DossierPatient"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+
+  <!-- ====================================================================== -->
+  <!-- 8. Faute métier                                                        -->
+  <!-- ====================================================================== -->
+
+  <xs:complexType name="CnamFault">
+    <xs:annotation>
+      <xs:documentation xml:lang="fr">
+        Détail de la faute SOAP métier (soap:Fault/detail/cnamFault). Le faultcode SOAP est « Client » (SOAP 1.1) ou
+        « Sender » (SOAP 1.2) : l'appelant peut corriger sa demande.
+      </xs:documentation>
+    </xs:annotation>
+    <xs:sequence>
+      <xs:element name="codeErreur" type="tns:CodeErreur"/>
+      <xs:element name="message" type="xs:string">
+        <xs:annotation><xs:documentation xml:lang="fr">Message lisible, en français.</xs:documentation></xs:annotation>
+      </xs:element>
+      <xs:element name="identifiantUnique" type="tns:IdentifiantUnique" minOccurs="0"/>
+      <xs:element name="horodatage" type="xs:dateTime"/>
+    </xs:sequence>
+  </xs:complexType>
+
+  <xs:element name="cnamFault" type="tns:CnamFault"/>
+
+</xs:schema>

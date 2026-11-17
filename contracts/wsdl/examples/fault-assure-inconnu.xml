@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exemple : contenu de soap:Fault/detail pour un identifiant unique inconnu de la CNAM. -->
+<cnamFault xmlns="http://nabd.tn/cnam/v1">
+  <codeErreur>ASSURE_INCONNU</codeErreur>
+  <message>Aucun assuré social ne correspond à l'identifiant unique 0000000000.</message>
+  <identifiantUnique>0000000000</identifiantUnique>
+  <horodatage>2026-11-17T09:15:04Z</horodatage>
+</cnamFault>

@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Exemple : extrait de l'historique certifié de Mohamed Gharbi (filière PRIVEE, APCI n°1 diabète).
+  Les deux bulletins relèvent de l'APCI : 100 % hors plafond.
+-->
+<consulterHistoriqueResponse xmlns="http://nabd.tn/cnam/v1">
+  <historiqueMedical>
+    <identifiantUnique>1987654303</identifiantUnique>
+    <dateDebut>2026-01-01</dateDebut>
+    <dateFin>2026-11-17</dateFin>
+    <actes>
+      <acte>
+        <dateActe>2026-03-12</dateActe>
+        <codeActe>C</codeActe>
+        <libelle>Consultation du médecin de famille</libelle>
+        <typePrestation>CONSULTATION</typePrestation>
+        <lettreCle>C</lettreCle>
+        <coefficient>1</coefficient>
+        <codeConventionnelPrestataire>CNV-MED-0003</codeConventionnelPrestataire>
+        <diagnosticCIM10>E11.9</diagnosticCIM10>
+        <numeroBS>BS-2026-000005</numeroBS>
+      </acte>
+      <acte>
+        <dateActe>2026-09-03</dateActe>
+        <codeActe>BIO-HBA1C</codeActe>
+        <libelle>Bilan biologique (hémoglobine glyquée, B 60)</libelle>
+        <typePrestation>BIOLOGIE</typePrestation>
+        <lettreCle>B</lettreCle>
+        <coefficient>60</coefficient>
+        <codeConventionnelPrestataire>CNV-LAB-0001</codeConventionnelPrestataire>
+        <diagnosticCIM10>E11.9</diagnosticCIM10>
+        <numeroBS>BS-2026-000006</numeroBS>
+      </acte>
+    </actes>
+    <diagnostics>
+      <diagnostic>
+        <codeCIM10>E11.9</codeCIM10>
+        <libelle>Diabète sucré de type 2, sans complication</libelle>
+        <dateDiagnostic>2015-04-20</dateDiagnostic>
+        <apci>true</apci>
+      </diagnostic>
+      <diagnostic>
+        <codeCIM10>I25.1</codeCIM10>
+        <libelle>Cardiopathie artérioscléreuse (coronaropathie)</libelle>
+        <dateDiagnostic>2022-10-05</dateDiagnostic>
+        <apci>false</apci>
+      </diagnostic>
+    </diagnostics>
+    <bulletins>
+      <bulletin>
+        <numeroBS>BS-2026-000005</numeroBS>
+        <dateSoins>2026-03-12</dateSoins>
+        <dateDepot>2026-03-20</dateDepot>
+        <codeConventionnelPrestataire>CNV-MED-0003</codeConventionnelPrestataire>
+        <montantTotal>30000</montantTotal>
+        <partCNAM>30000</partCNAM>
+        <ticketModerateur>0</ticketModerateur>
+        <horsPlafond>true</horsPlafond>
+        <statut>ACCEPTEE</statut>
+      </bulletin>
+      <bulletin>
+        <numeroBS>BS-2026-000006</numeroBS>
+        <dateSoins>2026-09-03</dateSoins>
+        <dateDepot>2026-09-10</dateDepot>
+        <codeConventionnelPrestataire>CNV-LAB-0001</codeConventionnelPrestataire>
+        <montantTotal>16800</montantTotal>
+        <partCNAM>16800</partCNAM>
+        <ticketModerateur>0</ticketModerateur>
+        <horsPlafond>true</horsPlafond>
+        <statut>ACCEPTEE</statut>
+      </bulletin>
+    </bulletins>
+    <decisionsAPCI>
+      <decisionAPCI>
+        <numeroDecision>APCI-2025-0003</numeroDecision>
+        <codeAPCI>1</codeAPCI>
+        <libelle>Diabète insulinodépendant ou non insulinodépendant ne pouvant être équilibré par le seul régime</libelle>
+        <diagnosticCIM10>E11.9</diagnosticCIM10>
+        <dateDebut>2025-06-01</dateDebut>
+        <dureeMois>36</dureeMois>
+        <statut>ACCORDEE</statut>
+        <codeMedecinTraitant>CNV-MED-0003</codeMedecinTraitant>
+      </decisionAPCI>
+    </decisionsAPCI>
+    <exerciceAnnuel>2026</exerciceAnnuel>
+    <consommationPlafond>
+      <plafondAnnuel>900000</plafondAnnuel>
+      <montantConsomme>412500</montantConsomme>
+      <reliquat>487500</reliquat>
+    </consommationPlafond>
+    <certification>
+      <certifiePar>CNAM (simulation Nabd)</certifiePar>
+      <dateCertification>2026-11-17T09:15:03Z</dateCertification>
+      <referenceCertification>HIST-1987654303-20261117-0001</referenceCertification>
+    </certification>
+  </historiqueMedical>
+</consulterHistoriqueResponse>

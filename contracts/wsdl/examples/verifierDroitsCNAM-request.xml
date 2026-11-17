@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exemple : vérification des droits de Fatma Trabelsi (patiente fictive n°2, filière PRIVEE) pour une consultation. -->
+<verifierDroitsCNAM xmlns="http://nabd.tn/cnam/v1">
+  <identifiantUnique>1987654302</identifiantUnique>
+  <qualite>ASSURE_SOCIAL</qualite>
+  <rang>0</rang>
+  <dateSoins>2026-11-17</dateSoins>
+  <codeConventionnel>CNV-ETB-0001</codeConventionnel>
+  <typePrestation>CONSULTATION</typePrestation>
+</verifierDroitsCNAM>

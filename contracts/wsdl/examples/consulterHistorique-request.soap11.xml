@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Exemple d'enveloppe SOAP 1.1 complète avec l'en-tête WS-Security exigé (UsernameToken PasswordDigest + Timestamp).
+  Les valeurs Nonce / Password sont illustratives. Assuré : Mohamed Gharbi (patient fictif n°3).
+-->
+<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/"
+                  xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
+                  xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
+                  xmlns:cnam="http://nabd.tn/cnam/v1">
+  <soapenv:Header>
+    <wsse:Security soapenv:mustUnderstand="1">
+      <wsu:Timestamp wsu:Id="TS-1">
+        <wsu:Created>2026-11-17T09:15:00Z</wsu:Created>
+        <wsu:Expires>2026-11-17T09:20:00Z</wsu:Expires>
+      </wsu:Timestamp>
+      <wsse:UsernameToken wsu:Id="UT-1">
+        <wsse:Username>svc-hub</wsse:Username>
+        <wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">RVhFTVBMRS1ESUdFU1Q=</wsse:Password>
+        <wsse:Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">RVhFTVBMRS1OT05DRQ==</wsse:Nonce>
+        <wsu:Created>2026-11-17T09:15:00Z</wsu:Created>
+      </wsse:UsernameToken>
+    </wsse:Security>
+  </soapenv:Header>
+  <soapenv:Body>
+    <cnam:consulterHistorique>
+      <cnam:identifiantUnique>1987654303</cnam:identifiantUnique>
+      <cnam:dateDebut>2026-01-01</cnam:dateDebut>
+      <cnam:dateFin>2026-11-17</cnam:dateFin>
+    </cnam:consulterHistorique>
+  </soapenv:Body>
+</soapenv:Envelope>

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Exemple : feuille certifiée. Parts théoriques : 70 % × 45,000 = 31,500 et 80 % × 30,000 = 24,000, soit 55,500 TND.
+  Le reliquat du plafond n'étant que de 45,000 TND, la part CNAM est plafonnée à 45,000 (imputation ligne par ligne,
+  dans l'ordre de la feuille) ; ticket modérateur = 75,000 − 45,000 = 30,000 TND ; reliquat après = 0.
+  La signature ci-dessous est illustrative (valeurs factices) : la vraie signature est produite par cnam-soap.
+-->
+<emettreFeuilleDeSoinsResponse xmlns="http://nabd.tn/cnam/v1">
+  <feuilleDeSoinsCertifiee Id="BS-2026-000101">
+    <numeroBS>BS-2026-000101</numeroBS>
+    <referenceEmetteur>0190a000-0000-7000-8005-000000000004</referenceEmetteur>
+    <identifiantUnique>1987654304</identifiantUnique>
+    <dateEmission>2026-11-17T10:42:31Z</dateEmission>
+    <montantTotal>75000</montantTotal>
+    <partCNAM>45000</partCNAM>
+    <ticketModerateur>30000</ticketModerateur>
+    <reliquatApres>0</reliquatApres>
+    <horsPlafond>false</horsPlafond>
+    <statut>ACCEPTEE</statut>
+    <decomptes>
+      <decompte>
+        <typeLigne>ACTE</typeLigne>
+        <code>CS-URG</code>
+        <typePrestation>CONSULTATION</typePrestation>
+        <montantFacture>45000</montantFacture>
+        <baseRemboursement>45000</baseRemboursement>
+        <tauxApplique>70</tauxApplique>
+        <partCNAM>31500</partCNAM>
+        <resteACharge>13500</resteACharge>
+        <horsPlafond>false</horsPlafond>
+      </decompte>
+      <decompte>
+        <typeLigne>ACTE</typeLigne>
+        <code>ECG</code>
+        <typePrestation>ACTE_MEDICAL</typePrestation>
+        <montantFacture>30000</montantFacture>
+        <baseRemboursement>30000</baseRemboursement>
+        <tauxApplique>80</tauxApplique>
+        <partCNAM>13500</partCNAM>
+        <resteACharge>16500</resteACharge>
+        <horsPlafond>false</horsPlafond>
+      </decompte>
+    </decomptes>
+    <ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#">
+      <ds:SignedInfo>
+        <ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+        <ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/>
+        <ds:Reference URI="#BS-2026-000101">
+          <ds:Transforms>
+            <ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/>
+            <ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/>
+          </ds:Transforms>
+          <ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/>
+          <ds:DigestValue>RVhFTVBMRS1ESUdFU1QtSUxMVVNUUkFUSUY=</ds:DigestValue>
+        </ds:Reference>
+      </ds:SignedInfo>
+      <ds:SignatureValue>RVhFTVBMRS1TSUdOQVRVUkUtSUxMVVNUUkFUSVZF</ds:SignatureValue>
+      <ds:KeyInfo>
+        <ds:KeyName>cnam-nabd-demo</ds:KeyName>
+      </ds:KeyInfo>
+    </ds:Signature>
+  </feuilleDeSoinsCertifiee>
+</emettreFeuilleDeSoinsResponse>

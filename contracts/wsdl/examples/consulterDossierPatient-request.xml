@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Exemple : dossier patient d'Ahmed Ben Salah (patient fictif n°1, scénario infarctus). -->
+<consulterDossierPatient xmlns="http://nabd.tn/cnam/v1">
+  <identifiantUnique>1987654301</identifiantUnique>
+</consulterDossierPatient>
