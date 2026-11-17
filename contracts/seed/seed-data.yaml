@@ -811,34 +811,46 @@ clinical:
 # ---------------------------------------------------------------------------------------------------------------------
 scenarios:
   - id: infarctus
+    # Scénario du simulateur (POST /scenarios/{patientId}, contracts/openapi/device-simulator.v1.yaml).
+    simulatorScenario: CARDIAC_EVENT
     patientId: 0190a000-0000-7000-8000-000000000001
     label: Suspicion d'événement cardiaque (infarctus)
     # Constantes cibles atteintes en fin de dégradation.
     target: {heartRate: 132, respiratoryRate: 24, spo2: 93, systolicBp: 95, diastolicBp: 60, temperature: 37.2, consciousness: ALERT, onSupplementalOxygen: false}
     expected: {news2Total: 9, news2Risk: HIGH, redParameter: PULSE, alertType: SUSPECTED_CARDIAC_EVENT, alertRisk: HIGH, routingDecision: AMBULANCE, coverageStatus: COVERED, billingStatus: ACCEPTED}
   - id: detresse-respiratoire
+    # Scénario du simulateur (POST /scenarios/{patientId}, contracts/openapi/device-simulator.v1.yaml).
+    simulatorScenario: RESPIRATORY_DISTRESS
     patientId: 0190a000-0000-7000-8000-000000000002
     label: Détresse respiratoire sur BPCO (échelle SpO2 n°2)
     target: {heartRate: 112, respiratoryRate: 27, spo2: 82, systolicBp: 118, diastolicBp: 74, temperature: 37.0, consciousness: ALERT, onSupplementalOxygen: false}
     expected: {news2Total: 8, news2Risk: HIGH, redParameter: RESPIRATORY_RATE, alertType: RESPIRATORY_DISTRESS, alertRisk: HIGH, routingDecision: AMBULANCE, coverageStatus: COVERED, billingStatus: ACCEPTED}
   - id: stable
+    # Scénario du simulateur (POST /scenarios/{patientId}, contracts/openapi/device-simulator.v1.yaml).
+    simulatorScenario: NORMAL
     patientId: 0190a000-0000-7000-8000-000000000003
     label: Suivi stable (aucune alerte)
     target: {heartRate: 72, respiratoryRate: 15, spo2: 98, systolicBp: 126, diastolicBp: 80, temperature: 36.6, consciousness: ALERT, onSupplementalOxygen: false, bloodGlucose: 132}
     expected: {news2Total: 0, news2Risk: LOW}
   - id: tachycardie
+    # Scénario du simulateur (POST /scenarios/{patientId}, contracts/openapi/device-simulator.v1.yaml).
+    simulatorScenario: TACHYCARDIA
     patientId: 0190a000-0000-7000-8000-000000000004
     label: Tachycardie persistante sur fibrillation auriculaire
     target: {heartRate: 125, respiratoryRate: 22, spo2: 95, systolicBp: 124, diastolicBp: 78, temperature: 36.8, consciousness: ALERT, onSupplementalOxygen: false}
     expected: {news2Total: 5, news2Risk: MEDIUM, alertType: TACHYCARDIA, alertRisk: MEDIUM, routingDecision: EMERGENCY_APPOINTMENT, coverageStatus: COVERED, billingStatus: ACCEPTED}
   - id: chute
+    # Scénario du simulateur (POST /scenarios/{patientId}, contracts/openapi/device-simulator.v1.yaml).
+    simulatorScenario: FALL
     patientId: 0190a000-0000-7000-8000-000000000005
     label: Chute avec immobilité
     target: {heartRate: 88, respiratoryRate: 18, spo2: 96, systolicBp: 134, diastolicBp: 82, temperature: 36.5, consciousness: ALERT, onSupplementalOxygen: false}
     motion: {freeFallMs: 350, impactG: 4.2, immobilitySeconds: 30, cancelled: false}
     expected: {news2Total: 0, news2Risk: LOW, alertType: FALL, alertRisk: HIGH, routingDecision: AMBULANCE, coverageStatus: COVERED, billingStatus: ACCEPTED}
   - id: droits-fermes
+    # Scénario du simulateur (POST /scenarios/{patientId}, contracts/openapi/device-simulator.v1.yaml).
+    simulatorScenario: CARDIAC_EVENT
     patientId: 0190a000-0000-7000-8000-000000000006
-    label: Complication post-opératoire, droits CNAM fermés
-    target: {heartRate: 118, respiratoryRate: 22, spo2: 95, systolicBp: 98, diastolicBp: 58, temperature: 39.3, consciousness: ALERT, onSupplementalOxygen: false}
-    expected: {news2Total: 9, news2Risk: HIGH, alertType: NEWS2_THRESHOLD, alertRisk: HIGH, routingDecision: AMBULANCE, coverageStatus: CLOSED, billingStatus: TO_REGULARIZE}
+    label: Malaise cardiaque post-opératoire, droits CNAM fermés
+    target: {heartRate: 134, respiratoryRate: 23, spo2: 93, systolicBp: 96, diastolicBp: 58, temperature: 37.4, consciousness: ALERT, onSupplementalOxygen: false}
+    expected: {news2Total: 9, news2Risk: HIGH, redParameter: PULSE, alertType: SUSPECTED_CARDIAC_EVENT, alertRisk: HIGH, routingDecision: AMBULANCE, coverageStatus: CLOSED, billingStatus: TO_REGULARIZE}
