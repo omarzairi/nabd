@@ -23,8 +23,8 @@ info:
       le service répond quand même `200` avec `generatedBy = RULES`. Une panne d'IA ne fait jamais échouer une
       urgence.
 
-    `generatedBy` vaut `LLM` ou `RULES` ; l'orchestrateur le traduit en `BriefingSource` (`AI` / `RULES_FALLBACK`)
-    dans la mutation GraphQL `publishInterventionSheet`. Les énumérations `AlertType`, `RiskLevel`, `VitalType`,
+    `generatedBy` vaut `LLM` ou `RULES` — mêmes valeurs que l'énumération GraphQL `BriefingSource`, que
+    l'orchestrateur recopie telle quelle dans la mutation `publishInterventionSheet`. Les énumérations `AlertType`, `RiskLevel`, `VitalType`,
     `News2Parameter`, `CoverageStatus` et `RoutingDecision` sont celles des événements
     (`contracts/jsonschema/common.schema.json`).
 
@@ -549,8 +549,8 @@ components:
     GeneratedBy:
       type: string
       description: |
-        Origine du contenu : `LLM` (modèle de langage) ou `RULES` (repli déterministe). Correspondance avec
-        l'énumération GraphQL `BriefingSource` : `LLM` → `AI`, `RULES` → `RULES_FALLBACK`.
+        Origine du contenu : `LLM` (modèle de langage) ou `RULES` (repli déterministe). Mêmes valeurs que
+        l'énumération GraphQL `BriefingSource`.
       enum: [LLM, RULES]
 
     VitalAggregate:
