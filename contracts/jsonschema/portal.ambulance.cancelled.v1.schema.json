@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nabd.tn/schemas/events/portal.ambulance.cancelled.v1.schema.json",
+  "title": "Envoi d’ambulance annulé",
+  "description": "Un envoi d’ambulance a été annulé et l’ambulance libérée (compensation de la saga : fausse alerte ou échec d’une étape ultérieure). Type CloudEvents : tn.nabd.portal.ambulance.cancelled.v1.",
+  "$comment": "ce_type=tn.nabd.portal.ambulance.cancelled.v1",
+  "type": "object",
+  "required": [
+    "dispatchId",
+    "patientId",
+    "interventionId",
+    "ambulanceId",
+    "reason",
+    "cancelledAt"
+  ],
+  "properties": {
+    "dispatchId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "patientId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "interventionId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "ambulanceId": {
+      "type": "string",
+      "pattern": "^AMB-[0-9]{2}$",
+      "description": "Ambulance libérée."
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Motif de l’annulation."
+    },
+    "cancelledAt": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    }
+  }
+}

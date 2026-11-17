@@ -1,0 +1,1042 @@
+asyncapi: 3.0.0
+id: 'urn:tn:nabd:events:v1'
+info:
+  title: Nabd — Événements de la plateforme
+  version: 1.0.0
+  description: |
+    Catalogue des événements asynchrones de **Nabd** (نبض), échangés sur **Kafka** (mode KRaft).
+
+    ## Format
+    - **CloudEvents 1.0, mode binaire** (liaison Kafka) : les attributs CloudEvents voyagent dans les en-têtes
+      `ce_*`, la valeur du message Kafka est la charge utile seule.
+    - `ce_source` = `/nabd/<service>` ; `ce_type` = `tn.nabd.<domaine>.<événement>.v1` ; `ce_subject` = `patientId`.
+    - **Clé de partition = `patientId`** : tous les événements d'un patient sont ordonnés entre eux.
+    - En-têtes de traçabilité : `traceparent` (W3C Trace Context) et `correlationid` (identifiant de l'alerte à
+      l'origine de la chaîne d'événements).
+    - Charges utiles en **JSON** (schémas dans `contracts/jsonschema/`), sauf le flux haute fréquence des
+      constantes en **Protobuf** (`contracts/proto/nabd/events/v1/vitals_event.proto`).
+
+    ## Garanties
+    - Livraison *au moins une fois* ; les consommateurs sont **idempotents** (déduplication par `ce_id`).
+    - Les événements du portail sont publiés par **outbox transactionnelle**.
+    - Après N tentatives infructueuses, un message est déplacé vers `<topic>.dlq.<consommateur>`
+      (*Dead Letter Channel*).
+    - Les consommateurs ignorent les propriétés qu'ils ne connaissent pas (lecteur tolérant) : ajouter une
+      propriété facultative n'est pas une rupture ; toute rupture crée un nouveau type `…v2`.
+
+    Chaque topic possède une opération `send` (producteur) et une opération `receive` par consommateur ;
+    l'extension `x-nabd-service` nomme le service concerné. Les données d'exemple sont fictives.
+  contact:
+    name: Équipe Nabd — ENICAR
+    url: https://nabd.tn
+    email: contact@nabd.tn
+  license:
+    name: Usage académique
+  tags:
+    - name: telemetry
+      description: Événements du service de télémétrie IoT.
+    - name: ai
+      description: Événements du copilote IA (non décisionnels).
+    - name: portal
+      description: Événements du portail patient (outbox).
+    - name: care
+      description: Événements et commandes du processus de prise en charge d'urgence.
+
+defaultContentType: application/json
+
+servers:
+  docker:
+    host: kafka:9092
+    protocol: kafka
+    description: Courtier Kafka (KRaft) sur le réseau Docker de la plateforme (défini au jalon M2).
+
+channels:
+  telemetryVitals:
+    address: nabd.telemetry.vitals.v1
+    title: Constantes vitales (haute fréquence)
+    description: Lots de constantes vitales par patient, sérialisés en Protobuf.
+    messages:
+      vitalsBatch:
+        $ref: '#/components/messages/VitalsBatch'
+    bindings:
+      kafka:
+        partitions: 3
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: [delete]
+          retention.ms: 86400000
+        bindingVersion: '0.5.0'
+
+  telemetryAlerts:
+    address: nabd.telemetry.alerts.v1
+    title: Alertes cliniques
+    description: Alertes levées et acquittées par le service de télémétrie.
+    messages:
+      alertRaised:
+        $ref: '#/components/messages/AlertRaised'
+      alertAcknowledged:
+        $ref: '#/components/messages/AlertAcknowledged'
+    bindings:
+      kafka:
+        partitions: 3
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: [delete]
+          retention.ms: 604800000
+        bindingVersion: '0.5.0'
+
+  aiAnomalies:
+    address: nabd.ai.anomalies.v1
+    title: Pré-alertes d'anomalie (IA)
+    description: Signaux faibles de la détection d'anomalies en flux — affichés, jamais décisionnels.
+    messages:
+      anomalyDetected:
+        $ref: '#/components/messages/AnomalyDetected'
+    bindings:
+      kafka:
+        partitions: 3
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: [delete]
+          retention.ms: 604800000
+        bindingVersion: '0.5.0'
+
+  portalAppointments:
+    address: nabd.portal.appointments.v1
+    title: Rendez-vous
+    description: Rendez-vous réservés et annulés sur le portail patient.
+    messages:
+      appointmentBooked:
+        $ref: '#/components/messages/AppointmentBooked'
+      appointmentCancelled:
+        $ref: '#/components/messages/AppointmentCancelled'
+    bindings:
+      kafka:
+        partitions: 3
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: [delete]
+          retention.ms: 604800000
+        bindingVersion: '0.5.0'
+
+  portalDispatches:
+    address: nabd.portal.dispatches.v1
+    title: Envois d'ambulance
+    description: Ambulances dépêchées et annulées.
+    messages:
+      ambulanceDispatched:
+        $ref: '#/components/messages/AmbulanceDispatched'
+      ambulanceCancelled:
+        $ref: '#/components/messages/AmbulanceCancelled'
+    bindings:
+      kafka:
+        partitions: 3
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: [delete]
+          retention.ms: 604800000
+        bindingVersion: '0.5.0'
+
+  careInterventions:
+    address: nabd.care.interventions.v1
+    title: Interventions d'urgence
+    description: Progression et clôture du processus de prise en charge d'urgence.
+    messages:
+      interventionStepChanged:
+        $ref: '#/components/messages/InterventionStepChanged'
+      interventionCompleted:
+        $ref: '#/components/messages/InterventionCompleted'
+    bindings:
+      kafka:
+        partitions: 3
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: [delete]
+          retention.ms: 604800000
+        bindingVersion: '0.5.0'
+
+  careCommands:
+    address: nabd.care.commands.v1
+    title: Commandes médicales
+    description: Commandes des médecins vers l'orchestrateur (acquittement, fausse alerte), converties en signaux Temporal.
+    messages:
+      interventionAcknowledge:
+        $ref: '#/components/messages/InterventionAcknowledge'
+      interventionFalseAlarm:
+        $ref: '#/components/messages/InterventionFalseAlarm'
+    bindings:
+      kafka:
+        partitions: 3
+        replicas: 1
+        topicConfiguration:
+          cleanup.policy: [delete]
+          retention.ms: 604800000
+        bindingVersion: '0.5.0'
+
+  deadLetter:
+    address: '{topic}.dlq.{consumer}'
+    title: Dead Letter Channel
+    description: |
+      File des messages en échec : un consommateur y déplace un message qu'il n'a pas pu traiter après N
+      tentatives (N = 3 par défaut). Le message d'origine est recopié tel quel (valeur, clé, en-têtes `ce_*`),
+      complété par les en-têtes `dlq_*`. Exemple : `nabd.telemetry.alerts.v1.dlq.care-orchestrator`.
+    parameters:
+      topic:
+        description: Topic d'origine.
+        enum:
+          - nabd.telemetry.vitals.v1
+          - nabd.telemetry.alerts.v1
+          - nabd.ai.anomalies.v1
+          - nabd.portal.appointments.v1
+          - nabd.portal.dispatches.v1
+          - nabd.care.interventions.v1
+          - nabd.care.commands.v1
+      consumer:
+        description: Service consommateur (égal à son identifiant de groupe Kafka).
+        enum:
+          - ai-copilot
+          - care-orchestrator
+          - clinical-dashboard
+    messages:
+      deadLetter:
+        $ref: '#/components/messages/DeadLetter'
+
+operations:
+  # --- nabd.telemetry.vitals.v1 --------------------------------------------------------------------------
+  telemetryPublishesVitals:
+    action: send
+    channel:
+      $ref: '#/channels/telemetryVitals'
+    summary: telemetry publie les lots de constantes.
+    x-nabd-service: telemetry
+    tags:
+      - name: telemetry
+    messages:
+      - $ref: '#/channels/telemetryVitals/messages/vitalsBatch'
+  aiCopilotConsumesVitals:
+    action: receive
+    channel:
+      $ref: '#/channels/telemetryVitals'
+    summary: ai-copilot consomme les constantes pour la détection d'anomalies en flux.
+    x-nabd-service: ai-copilot
+    tags:
+      - name: ai
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: [ai-copilot]
+        bindingVersion: '0.5.0'
+    messages:
+      - $ref: '#/channels/telemetryVitals/messages/vitalsBatch'
+
+  # --- nabd.telemetry.alerts.v1 --------------------------------------------------------------------------
+  telemetryPublishesAlerts:
+    action: send
+    channel:
+      $ref: '#/channels/telemetryAlerts'
+    summary: telemetry publie les alertes levées et acquittées.
+    x-nabd-service: telemetry
+    tags:
+      - name: telemetry
+    messages:
+      - $ref: '#/channels/telemetryAlerts/messages/alertRaised'
+      - $ref: '#/channels/telemetryAlerts/messages/alertAcknowledged'
+  careOrchestratorConsumesAlerts:
+    action: receive
+    channel:
+      $ref: '#/channels/telemetryAlerts'
+    summary: care-orchestrator démarre un workflow EmergencyCareWorkflow par alerte levée (identifiant = alertId).
+    x-nabd-service: care-orchestrator
+    tags:
+      - name: care
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: [care-orchestrator]
+        bindingVersion: '0.5.0'
+    messages:
+      - $ref: '#/channels/telemetryAlerts/messages/alertRaised'
+  clinicalDashboardConsumesAlerts:
+    action: receive
+    channel:
+      $ref: '#/channels/telemetryAlerts'
+    summary: clinical-dashboard met à jour son modèle de lecture et pousse l'abonnement alertRaised.
+    x-nabd-service: clinical-dashboard
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: [clinical-dashboard]
+        bindingVersion: '0.5.0'
+    messages:
+      - $ref: '#/channels/telemetryAlerts/messages/alertRaised'
+      - $ref: '#/channels/telemetryAlerts/messages/alertAcknowledged'
+
+  # --- nabd.ai.anomalies.v1 ------------------------------------------------------------------------------
+  aiCopilotPublishesAnomalies:
+    action: send
+    channel:
+      $ref: '#/channels/aiAnomalies'
+    summary: ai-copilot publie les pré-alertes d'anomalie.
+    x-nabd-service: ai-copilot
+    tags:
+      - name: ai
+    messages:
+      - $ref: '#/channels/aiAnomalies/messages/anomalyDetected'
+  clinicalDashboardConsumesAnomalies:
+    action: receive
+    channel:
+      $ref: '#/channels/aiAnomalies'
+    summary: clinical-dashboard affiche les pré-alertes (signal faible).
+    x-nabd-service: clinical-dashboard
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: [clinical-dashboard]
+        bindingVersion: '0.5.0'
+    messages:
+      - $ref: '#/channels/aiAnomalies/messages/anomalyDetected'
+
+  # --- nabd.portal.appointments.v1 -----------------------------------------------------------------------
+  patientPortalPublishesAppointments:
+    action: send
+    channel:
+      $ref: '#/channels/portalAppointments'
+    summary: patient-portal publie les rendez-vous réservés et annulés (outbox transactionnelle).
+    x-nabd-service: patient-portal
+    tags:
+      - name: portal
+    messages:
+      - $ref: '#/channels/portalAppointments/messages/appointmentBooked'
+      - $ref: '#/channels/portalAppointments/messages/appointmentCancelled'
+  clinicalDashboardConsumesAppointments:
+    action: receive
+    channel:
+      $ref: '#/channels/portalAppointments'
+    summary: clinical-dashboard met à jour les rendez-vous de son modèle de lecture.
+    x-nabd-service: clinical-dashboard
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: [clinical-dashboard]
+        bindingVersion: '0.5.0'
+    messages:
+      - $ref: '#/channels/portalAppointments/messages/appointmentBooked'
+      - $ref: '#/channels/portalAppointments/messages/appointmentCancelled'
+
+  # --- nabd.portal.dispatches.v1 -------------------------------------------------------------------------
+  patientPortalPublishesDispatches:
+    action: send
+    channel:
+      $ref: '#/channels/portalDispatches'
+    summary: patient-portal publie les ambulances dépêchées et annulées (outbox transactionnelle).
+    x-nabd-service: patient-portal
+    tags:
+      - name: portal
+    messages:
+      - $ref: '#/channels/portalDispatches/messages/ambulanceDispatched'
+      - $ref: '#/channels/portalDispatches/messages/ambulanceCancelled'
+  clinicalDashboardConsumesDispatches:
+    action: receive
+    channel:
+      $ref: '#/channels/portalDispatches'
+    summary: clinical-dashboard suit les envois d'ambulance.
+    x-nabd-service: clinical-dashboard
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: [clinical-dashboard]
+        bindingVersion: '0.5.0'
+    messages:
+      - $ref: '#/channels/portalDispatches/messages/ambulanceDispatched'
+      - $ref: '#/channels/portalDispatches/messages/ambulanceCancelled'
+
+  # --- nabd.care.interventions.v1 ------------------------------------------------------------------------
+  careOrchestratorPublishesInterventions:
+    action: send
+    channel:
+      $ref: '#/channels/careInterventions'
+    summary: care-orchestrator publie chaque changement d'étape et la clôture du processus.
+    x-nabd-service: care-orchestrator
+    tags:
+      - name: care
+    messages:
+      - $ref: '#/channels/careInterventions/messages/interventionStepChanged'
+      - $ref: '#/channels/careInterventions/messages/interventionCompleted'
+  clinicalDashboardConsumesInterventions:
+    action: receive
+    channel:
+      $ref: '#/channels/careInterventions'
+    summary: clinical-dashboard met à jour l'intervention et pousse l'abonnement interventionUpdated (BPMN en direct).
+    x-nabd-service: clinical-dashboard
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: [clinical-dashboard]
+        bindingVersion: '0.5.0'
+    messages:
+      - $ref: '#/channels/careInterventions/messages/interventionStepChanged'
+      - $ref: '#/channels/careInterventions/messages/interventionCompleted'
+
+  # --- nabd.care.commands.v1 -----------------------------------------------------------------------------
+  clinicalDashboardPublishesCommands:
+    action: send
+    channel:
+      $ref: '#/channels/careCommands'
+    summary: clinical-dashboard émet les commandes d'acquittement et de fausse alerte des médecins.
+    x-nabd-service: clinical-dashboard
+    tags:
+      - name: care
+    messages:
+      - $ref: '#/channels/careCommands/messages/interventionAcknowledge'
+      - $ref: '#/channels/careCommands/messages/interventionFalseAlarm'
+  careOrchestratorConsumesCommands:
+    action: receive
+    channel:
+      $ref: '#/channels/careCommands'
+    summary: care-orchestrator convertit chaque commande en signal Temporal du workflow concerné.
+    x-nabd-service: care-orchestrator
+    tags:
+      - name: care
+    bindings:
+      kafka:
+        groupId:
+          type: string
+          enum: [care-orchestrator]
+        bindingVersion: '0.5.0'
+    messages:
+      - $ref: '#/channels/careCommands/messages/interventionAcknowledge'
+      - $ref: '#/channels/careCommands/messages/interventionFalseAlarm'
+
+  # --- Dead Letter Channel -------------------------------------------------------------------------------
+  consumerPublishesDeadLetter:
+    action: send
+    channel:
+      $ref: '#/channels/deadLetter'
+    summary: Tout consommateur déplace vers sa DLQ un message non traitable après N tentatives.
+    x-nabd-service: tous les consommateurs
+    messages:
+      - $ref: '#/channels/deadLetter/messages/deadLetter'
+
+components:
+  messageTraits:
+    CloudEventsBinary:
+      headers:
+        type: object
+        description: Attributs CloudEvents 1.0 en mode binaire (liaison Kafka) et en-têtes de traçabilité.
+        required: [ce_specversion, ce_id, ce_source, ce_type, ce_time, content-type, traceparent, correlationid]
+        properties:
+          ce_specversion:
+            type: string
+            const: '1.0'
+            description: Version de la spécification CloudEvents.
+          ce_id:
+            type: string
+            format: uuid
+            description: Identifiant unique de l'événement — clé de déduplication des consommateurs idempotents.
+          ce_source:
+            type: string
+            pattern: '^/nabd/[a-z-]+$'
+            description: Service émetteur, sous la forme `/nabd/<service>`.
+          ce_type:
+            type: string
+            pattern: '^tn\.nabd\.[a-z0-9-]+(\.[a-z0-9-]+)+\.v[0-9]+$'
+            description: Type de l'événement, sous la forme `tn.nabd.<domaine>.<événement>.v1`.
+          ce_time:
+            type: string
+            format: date-time
+            description: Instant de production de l'événement (UTC).
+          ce_subject:
+            type: string
+            format: uuid
+            description: Patient concerné (`patientId`) — identique à la clé Kafka.
+          content-type:
+            type: string
+            description: Type de contenu de la charge utile (attribut CloudEvents `datacontenttype`).
+          traceparent:
+            type: string
+            pattern: '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'
+            description: Contexte de trace W3C, pour suivre une alerte de bout en bout dans Grafana Tempo.
+          correlationid:
+            type: string
+            format: uuid
+            description: Identifiant de corrélation métier — l'`alertId` à l'origine de la chaîne quand il existe.
+      correlationId:
+        description: Identifiant de corrélation métier.
+        location: '$message.header#/correlationid'
+      bindings:
+        kafka:
+          key:
+            type: string
+            format: uuid
+            description: Clé de partition = `patientId`.
+          bindingVersion: '0.5.0'
+
+  messages:
+    VitalsBatch:
+      name: tn.nabd.telemetry.vitals.batch.v1
+      title: Lot de constantes vitales
+      summary: Lot de constantes d'un patient sur une courte fenêtre (Protobuf).
+      description: |
+        Charge utile **Protobuf** : message `nabd.events.v1.VitalsBatchEvent` défini dans
+        `contracts/proto/nabd/events/v1/vitals_event.proto` (source de vérité ; le schéma n'est pas recopié ici).
+        `ce_id` est égal à `batch_id`.
+      contentType: application/protobuf
+      x-nabd-protobuf:
+        file: contracts/proto/nabd/events/v1/vitals_event.proto
+        message: nabd.events.v1.VitalsBatchEvent
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.telemetry.vitals.batch.v1
+          ce_source:
+            type: string
+            const: /nabd/telemetry
+      examples:
+        - name: lotAhmed
+          summary: En-têtes d'un lot de constantes d'Ahmed Ben Salah (charge utile binaire non représentée)
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8008-000000000001
+            ce_source: /nabd/telemetry
+            ce_type: tn.nabd.telemetry.vitals.batch.v1
+            ce_time: '2026-11-17T10:20:30Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000001
+            content-type: application/protobuf
+            traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+            correlationid: 0190a000-0000-7000-8008-000000000001
+
+    AlertRaised:
+      name: tn.nabd.telemetry.alert.raised.v1
+      title: Alerte levée
+      summary: Dépassement de seuil persistant détecté par les règles déterministes de la télémétrie.
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.telemetry.alert.raised.v1
+          ce_source:
+            type: string
+            const: /nabd/telemetry
+      payload:
+        $ref: '../jsonschema/telemetry.alert.raised.v1.schema.json'
+      examples:
+        - name: infarctus
+          summary: Scénario « infarctus » — Ahmed Ben Salah, NEWS2 = 9
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-000000000001
+            ce_source: /nabd/telemetry
+            ce_type: tn.nabd.telemetry.alert.raised.v1
+            ce_time: '2026-11-17T10:20:30Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000001
+            content-type: application/json
+            traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+            correlationid: 0190a000-0000-7000-8005-000000000001
+          payload:
+            alertId: 0190a000-0000-7000-8005-000000000001
+            patientId: 0190a000-0000-7000-8000-000000000001
+            deviceId: NBD-DEV-0001
+            type: SUSPECTED_CARDIAC_EVENT
+            risk: HIGH
+            message: 'Suspicion d’événement cardiaque — NEWS2 = 9 (risque élevé)'
+            news2:
+              total: 9
+              risk: HIGH
+              spo2Scale: SCALE_1
+              components:
+                - {parameter: RESPIRATORY_RATE, value: 24, points: 2}
+                - {parameter: SPO2, value: 93, points: 2}
+                - {parameter: SUPPLEMENTAL_OXYGEN, value: 0, points: 0}
+                - {parameter: SYSTOLIC_BP, value: 95, points: 2}
+                - {parameter: PULSE, value: 132, points: 3}
+                - {parameter: CONSCIOUSNESS, value: 0, points: 0}
+                - {parameter: TEMPERATURE, value: 37.2, points: 0}
+              redParameter: PULSE
+              complete: true
+            evidence:
+              - {type: HEART_RATE, loincCode: 8867-4, value: 132, unit: /min, effectiveAt: '2026-11-17T10:20:28Z'}
+              - {type: SPO2, loincCode: 59408-5, value: 93, unit: '%', effectiveAt: '2026-11-17T10:20:28Z'}
+              - {type: RESPIRATORY_RATE, loincCode: 9279-1, value: 24, unit: /min, effectiveAt: '2026-11-17T10:20:28Z'}
+              - {type: SYSTOLIC_BP, loincCode: 8480-6, value: 95, unit: 'mm[Hg]', effectiveAt: '2026-11-17T10:20:25Z'}
+            raisedAt: '2026-11-17T10:20:30Z'
+
+    AlertAcknowledged:
+      name: tn.nabd.telemetry.alert.acknowledged.v1
+      title: Alerte acquittée
+      summary: Un soignant a acquitté l'alerte.
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.telemetry.alert.acknowledged.v1
+          ce_source:
+            type: string
+            const: /nabd/telemetry
+      payload:
+        $ref: '../jsonschema/telemetry.alert.acknowledged.v1.schema.json'
+      examples:
+        - name: acquittement
+          summary: Acquittement par le Dr Belhadj
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-000000000002
+            ce_source: /nabd/telemetry
+            ce_type: tn.nabd.telemetry.alert.acknowledged.v1
+            ce_time: '2026-11-17T10:22:05Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000001
+            content-type: application/json
+            traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-b7ad6b7169203331-01
+            correlationid: 0190a000-0000-7000-8005-000000000001
+          payload:
+            alertId: 0190a000-0000-7000-8005-000000000001
+            patientId: 0190a000-0000-7000-8000-000000000001
+            acknowledgedBy: dr.belhadj
+            note: 'Patient pris en charge par l’équipe d’urgence.'
+            acknowledgedAt: '2026-11-17T10:22:05Z'
+
+    AnomalyDetected:
+      name: tn.nabd.ai.anomaly.detected.v1
+      title: Pré-alerte d'anomalie (IA)
+      summary: Signal faible issu de la détection d'anomalies en flux — jamais décisionnel.
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.ai.anomaly.detected.v1
+          ce_source:
+            type: string
+            const: /nabd/ai-copilot
+      payload:
+        $ref: '../jsonschema/ai.anomaly.detected.v1.schema.json'
+      examples:
+        - name: deriveGlycemie
+          summary: Dérive de la glycémie chez Mohamed Gharbi
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-000000000003
+            ce_source: /nabd/ai-copilot
+            ce_type: tn.nabd.ai.anomaly.detected.v1
+            ce_time: '2026-11-17T09:55:02Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000003
+            content-type: application/json
+            traceparent: 00-0af7651916cd43dd8448eb211c80319c-b9c7c989f97918e1-01
+            correlationid: 0190a000-0000-7000-8007-000000000003
+          payload:
+            anomalyId: 0190a000-0000-7000-8007-000000000003
+            patientId: 0190a000-0000-7000-8000-000000000003
+            deviceId: NBD-DEV-0003
+            detector: half-space-trees/1
+            score: 0.87
+            severity: WATCH
+            vitalTypes: [BLOOD_GLUCOSE, HEART_RATE]
+            windowStart: '2026-11-17T09:40:00Z'
+            windowEnd: '2026-11-17T09:55:00Z'
+            explanation: Dérive inhabituelle de la glycémie associée à une fréquence cardiaque en hausse.
+            decisional: false
+            detectedAt: '2026-11-17T09:55:02Z'
+
+    AppointmentBooked:
+      name: tn.nabd.portal.appointment.booked.v1
+      title: Rendez-vous réservé
+      summary: Un rendez-vous (courant ou d'urgence) a été réservé.
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.portal.appointment.booked.v1
+          ce_source:
+            type: string
+            const: /nabd/patient-portal
+      payload:
+        $ref: '../jsonschema/portal.appointment.booked.v1.schema.json'
+      examples:
+        - name: teleconsultationUrgence
+          summary: Téléconsultation d'urgence réservée par l'orchestrateur pour Leila Mansouri
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-000000000004
+            ce_source: /nabd/patient-portal
+            ce_type: tn.nabd.portal.appointment.booked.v1
+            ce_time: '2026-11-17T10:21:07Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000004
+            content-type: application/json
+            traceparent: 00-7b2e4c1d9a8f4e6b8c3d2a1f0e9d8c7b-53995c3f42cd8ad8-01
+            correlationid: 0190a000-0000-7000-8005-000000000004
+          payload:
+            appointmentId: 0190a000-0000-7000-8003-000000000004
+            patientId: 0190a000-0000-7000-8000-000000000004
+            practitionerId: 0190a000-0000-7000-8001-000000000001
+            slotId: 0190a000-0000-7000-8002-000000000009
+            start: '2026-11-17T10:30:00Z'
+            end: '2026-11-17T10:45:00Z'
+            type: EMERGENCY
+            mode: TELECONSULTATION
+            reason: Tachycardie persistante — NEWS2 = 5 (risque moyen)
+            alertId: 0190a000-0000-7000-8005-000000000004
+            interventionId: 0190a000-0000-7000-8005-000000000004
+            bookedAt: '2026-11-17T10:21:07Z'
+
+    AppointmentCancelled:
+      name: tn.nabd.portal.appointment.cancelled.v1
+      title: Rendez-vous annulé
+      summary: Un rendez-vous a été annulé et son créneau libéré.
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.portal.appointment.cancelled.v1
+          ce_source:
+            type: string
+            const: /nabd/patient-portal
+      payload:
+        $ref: '../jsonschema/portal.appointment.cancelled.v1.schema.json'
+      examples:
+        - name: compensation
+          summary: Libération du créneau d'urgence après une fausse alerte (compensation de la saga)
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-000000000005
+            ce_source: /nabd/patient-portal
+            ce_type: tn.nabd.portal.appointment.cancelled.v1
+            ce_time: '2026-11-17T10:24:40Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000004
+            content-type: application/json
+            traceparent: 00-7b2e4c1d9a8f4e6b8c3d2a1f0e9d8c7b-9d3f1c2b4a5e6f70-01
+            correlationid: 0190a000-0000-7000-8005-000000000004
+          payload:
+            appointmentId: 0190a000-0000-7000-8003-000000000004
+            patientId: 0190a000-0000-7000-8000-000000000004
+            practitionerId: 0190a000-0000-7000-8001-000000000001
+            slotId: 0190a000-0000-7000-8002-000000000009
+            type: EMERGENCY
+            reason: Fausse alerte confirmée par le médecin
+            cancelledBy: svc-orchestrator
+            interventionId: 0190a000-0000-7000-8005-000000000004
+            cancelledAt: '2026-11-17T10:24:40Z'
+
+    AmbulanceDispatched:
+      name: tn.nabd.portal.ambulance.dispatched.v1
+      title: Ambulance dépêchée
+      summary: Une ambulance a été affectée à une intervention d'urgence.
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.portal.ambulance.dispatched.v1
+          ce_source:
+            type: string
+            const: /nabd/patient-portal
+      payload:
+        $ref: '../jsonschema/portal.ambulance.dispatched.v1.schema.json'
+      examples:
+        - name: ambulanceAhmed
+          summary: Ambulance AMB-01 dépêchée au domicile d'Ahmed Ben Salah
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-000000000006
+            ce_source: /nabd/patient-portal
+            ce_type: tn.nabd.portal.ambulance.dispatched.v1
+            ce_time: '2026-11-17T10:20:42Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000001
+            content-type: application/json
+            traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-a2fb4a1d1a96d312-01
+            correlationid: 0190a000-0000-7000-8005-000000000001
+          payload:
+            dispatchId: 0190a000-0000-7000-8006-000000000001
+            patientId: 0190a000-0000-7000-8000-000000000001
+            alertId: 0190a000-0000-7000-8005-000000000001
+            interventionId: 0190a000-0000-7000-8005-000000000001
+            ambulanceId: AMB-01
+            priority: P1
+            pickupAddress:
+              line: 12 rue de la Liberté
+              city: Tunis
+              postalCode: '1002'
+              governorate: Tunis
+            destination: Hôpital Nabd — Urgences cardiologiques
+            etaMinutes: 8
+            dispatchedAt: '2026-11-17T10:20:42Z'
+
+    AmbulanceCancelled:
+      name: tn.nabd.portal.ambulance.cancelled.v1
+      title: Envoi d'ambulance annulé
+      summary: Un envoi d'ambulance a été annulé (compensation de la saga).
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.portal.ambulance.cancelled.v1
+          ce_source:
+            type: string
+            const: /nabd/patient-portal
+      payload:
+        $ref: '../jsonschema/portal.ambulance.cancelled.v1.schema.json'
+      examples:
+        - name: fausseAlerte
+          summary: Annulation de l'ambulance après une fausse alerte
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-000000000007
+            ce_source: /nabd/patient-portal
+            ce_type: tn.nabd.portal.ambulance.cancelled.v1
+            ce_time: '2026-11-17T10:23:10Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000001
+            content-type: application/json
+            traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-c1d2e3f4a5b6c7d8-01
+            correlationid: 0190a000-0000-7000-8005-000000000001
+          payload:
+            dispatchId: 0190a000-0000-7000-8006-000000000001
+            patientId: 0190a000-0000-7000-8000-000000000001
+            interventionId: 0190a000-0000-7000-8005-000000000001
+            ambulanceId: AMB-01
+            reason: Fausse alerte confirmée par le Dr Belhadj
+            cancelledAt: '2026-11-17T10:23:10Z'
+
+    InterventionStepChanged:
+      name: tn.nabd.care.intervention.step.changed.v1
+      title: Étape d'intervention modifiée
+      summary: Le processus de prise en charge a changé d'étape (surlignage BPMN en direct).
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.care.intervention.step.changed.v1
+          ce_source:
+            type: string
+            const: /nabd/care-orchestrator
+      payload:
+        $ref: '../jsonschema/care.intervention.step.changed.v1.schema.json'
+      examples:
+        - name: ambulanceDepechee
+          summary: Étape AMBULANCE_DISPATCH terminée
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-000000000008
+            ce_source: /nabd/care-orchestrator
+            ce_type: tn.nabd.care.intervention.step.changed.v1
+            ce_time: '2026-11-17T10:20:43Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000001
+            content-type: application/json
+            traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-e4f5a6b7c8d9e0f1-01
+            correlationid: 0190a000-0000-7000-8005-000000000001
+          payload:
+            interventionId: 0190a000-0000-7000-8005-000000000001
+            alertId: 0190a000-0000-7000-8005-000000000001
+            patientId: 0190a000-0000-7000-8000-000000000001
+            step: AMBULANCE_DISPATCH
+            stepStatus: COMPLETED
+            previousStep: ROUTING_DECISION
+            status: IN_PROGRESS
+            detail: Ambulance AMB-01 dépêchée, arrivée estimée 8 min
+            attributes:
+              routingDecision: AMBULANCE
+              dispatchId: 0190a000-0000-7000-8006-000000000001
+              ambulanceId: AMB-01
+              etaMinutes: 8
+            sequence: 8
+            occurredAt: '2026-11-17T10:20:43Z'
+
+    InterventionCompleted:
+      name: tn.nabd.care.intervention.completed.v1
+      title: Intervention terminée
+      summary: Le processus de prise en charge est clos (succès, fausse alerte ou échec).
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.care.intervention.completed.v1
+          ce_source:
+            type: string
+            const: /nabd/care-orchestrator
+      payload:
+        $ref: '../jsonschema/care.intervention.completed.v1.schema.json'
+      examples:
+        - name: clotureNormale
+          summary: Clôture normale — feuille de soins certifiée émise
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-000000000009
+            ce_source: /nabd/care-orchestrator
+            ce_type: tn.nabd.care.intervention.completed.v1
+            ce_time: '2026-11-17T10:22:19Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000001
+            content-type: application/json
+            traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-f1e2d3c4b5a69788-01
+            correlationid: 0190a000-0000-7000-8005-000000000001
+          payload:
+            interventionId: 0190a000-0000-7000-8005-000000000001
+            alertId: 0190a000-0000-7000-8005-000000000001
+            patientId: 0190a000-0000-7000-8000-000000000001
+            outcome: COMPLETED
+            routingDecision: AMBULANCE
+            coverageStatus: COVERED
+            billingStatus: ACCEPTED
+            careSheetNumber: BS-2026-000102
+            ambulanceDispatchId: 0190a000-0000-7000-8006-000000000001
+            acknowledgedBy: dr.belhadj
+            escalated: false
+            compensations: []
+            startedAt: '2026-11-17T10:20:31Z'
+            completedAt: '2026-11-17T10:22:19Z'
+            durationMs: 108000
+
+    InterventionAcknowledge:
+      name: tn.nabd.care.intervention.acknowledge.v1
+      title: 'Commande : acquitter une intervention'
+      summary: Acquittement médical — lève l'attente AWAITING_ACK du workflow.
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.care.intervention.acknowledge.v1
+          ce_source:
+            type: string
+            const: /nabd/clinical-dashboard
+      payload:
+        $ref: '../jsonschema/care.intervention.acknowledge.v1.schema.json'
+      examples:
+        - name: acquittementMedical
+          summary: Le Dr Belhadj acquitte l'intervention
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-00000000000a
+            ce_source: /nabd/clinical-dashboard
+            ce_type: tn.nabd.care.intervention.acknowledge.v1
+            ce_time: '2026-11-17T10:22:05Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000001
+            content-type: application/json
+            traceparent: 00-4bf92f3577b34da6a3ce929d0e0e4736-1a2b3c4d5e6f7081-01
+            correlationid: 0190a000-0000-7000-8005-000000000001
+          payload:
+            interventionId: 0190a000-0000-7000-8005-000000000001
+            patientId: 0190a000-0000-7000-8000-000000000001
+            acknowledgedBy: dr.belhadj
+            note: Fiche lue, patient orienté vers les urgences cardiologiques.
+            acknowledgedAt: '2026-11-17T10:22:05Z'
+
+    InterventionFalseAlarm:
+      name: tn.nabd.care.intervention.false-alarm.v1
+      title: 'Commande : déclarer une fausse alerte'
+      summary: Fausse alerte confirmée par un médecin — déclenche les compensations de la saga.
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.care.intervention.false-alarm.v1
+          ce_source:
+            type: string
+            const: /nabd/clinical-dashboard
+      payload:
+        $ref: '../jsonschema/care.intervention.false-alarm.v1.schema.json'
+      examples:
+        - name: fausseChute
+          summary: Fausse chute de Youssef Hammami (capteur tombé)
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-00000000000b
+            ce_source: /nabd/clinical-dashboard
+            ce_type: tn.nabd.care.intervention.false-alarm.v1
+            ce_time: '2026-11-17T11:02:40Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000005
+            content-type: application/json
+            traceparent: 00-3c9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f-2b3c4d5e6f708192-01
+            correlationid: 0190a000-0000-7000-8005-000000000005
+          payload:
+            interventionId: 0190a000-0000-7000-8005-000000000005
+            patientId: 0190a000-0000-7000-8000-000000000005
+            declaredBy: dr.dridi
+            reason: Capteur tombé de la table de chevet ; patient joint par téléphone, tout va bien.
+            declaredAt: '2026-11-17T11:02:40Z'
+
+    DeadLetter:
+      name: tn.nabd.dead-letter
+      title: Message en échec
+      summary: Copie d'un message non traitable, enrichie du motif d'échec.
+      description: |
+        La valeur et la clé sont celles du message d'origine ; les en-têtes `ce_*`, `traceparent` et
+        `correlationid` d'origine sont conservés et complétés par les en-têtes `dlq_*` ci-dessous.
+      headers:
+        type: object
+        required: [dlq_original_topic, dlq_consumer, dlq_reason, dlq_attempts, dlq_failed_at]
+        properties:
+          dlq_original_topic:
+            type: string
+            description: Topic d'origine du message.
+          dlq_consumer:
+            type: string
+            description: Service consommateur qui a renoncé.
+          dlq_reason:
+            type: string
+            description: Motif de l'échec (classe d'erreur et message).
+          dlq_attempts:
+            type: string
+            pattern: '^[0-9]+$'
+            description: Nombre de tentatives effectuées (en-tête textuel).
+          dlq_failed_at:
+            type: string
+            format: date-time
+            description: Instant du dernier échec.
+      examples:
+        - name: schemaInvalide
+          summary: Alerte rejetée par l'orchestrateur (charge utile non conforme au schéma)
+          headers:
+            dlq_original_topic: nabd.telemetry.alerts.v1
+            dlq_consumer: care-orchestrator
+            dlq_reason: 'SchemaValidationError: propriété obligatoire « patientId » absente'
+            dlq_attempts: '3'
+            dlq_failed_at: '2026-11-17T10:20:36Z'

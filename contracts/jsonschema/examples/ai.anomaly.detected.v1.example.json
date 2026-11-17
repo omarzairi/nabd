@@ -1,0 +1,17 @@
+{
+  "anomalyId": "0190a000-0000-7000-8007-000000000003",
+  "patientId": "0190a000-0000-7000-8000-000000000003",
+  "deviceId": "NBD-DEV-0003",
+  "detector": "half-space-trees/1",
+  "score": 0.87,
+  "severity": "WATCH",
+  "vitalTypes": [
+    "BLOOD_GLUCOSE",
+    "HEART_RATE"
+  ],
+  "windowStart": "2026-11-17T09:40:00Z",
+  "windowEnd": "2026-11-17T09:55:00Z",
+  "explanation": "Dérive inhabituelle de la glycémie associée à une fréquence cardiaque en hausse.",
+  "decisional": false,
+  "detectedAt": "2026-11-17T09:55:02Z"
+}

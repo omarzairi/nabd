@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nabd.tn/schemas/events/portal.ambulance.dispatched.v1.schema.json",
+  "title": "Ambulance dépêchée",
+  "description": "Une ambulance a été affectée à une intervention d’urgence (publication par outbox transactionnelle). Type CloudEvents : tn.nabd.portal.ambulance.dispatched.v1.",
+  "$comment": "ce_type=tn.nabd.portal.ambulance.dispatched.v1",
+  "type": "object",
+  "required": [
+    "dispatchId",
+    "patientId",
+    "alertId",
+    "interventionId",
+    "ambulanceId",
+    "priority",
+    "pickupAddress",
+    "etaMinutes",
+    "dispatchedAt"
+  ],
+  "properties": {
+    "dispatchId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "patientId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "alertId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "interventionId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "ambulanceId": {
+      "type": "string",
+      "pattern": "^AMB-[0-9]{2}$",
+      "description": "Ambulance affectée, ex. AMB-01."
+    },
+    "priority": {
+      "$ref": "common.schema.json#/definitions/DispatchPriority"
+    },
+    "pickupAddress": {
+      "$ref": "common.schema.json#/definitions/Address"
+    },
+    "destination": {
+      "type": "string",
+      "description": "Établissement de destination."
+    },
+    "etaMinutes": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Délai d’arrivée estimé, en minutes."
+    },
+    "dispatchedAt": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    }
+  }
+}

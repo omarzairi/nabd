@@ -1,0 +1,14 @@
+{
+  "appointmentId": "0190a000-0000-7000-8003-000000000004",
+  "patientId": "0190a000-0000-7000-8000-000000000004",
+  "practitionerId": "0190a000-0000-7000-8001-000000000001",
+  "slotId": "0190a000-0000-7000-8002-000000000009",
+  "start": "2026-11-17T10:30:00Z",
+  "end": "2026-11-17T10:45:00Z",
+  "type": "EMERGENCY",
+  "mode": "TELECONSULTATION",
+  "reason": "Tachycardie persistante — NEWS2 = 5 (risque moyen)",
+  "alertId": "0190a000-0000-7000-8005-000000000004",
+  "interventionId": "0190a000-0000-7000-8005-000000000004",
+  "bookedAt": "2026-11-17T10:21:07Z"
+}

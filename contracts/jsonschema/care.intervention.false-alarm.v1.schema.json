@@ -1,0 +1,35 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nabd.tn/schemas/events/care.intervention.false-alarm.v1.schema.json",
+  "title": "Commande : déclarer une fausse alerte",
+  "description": "Commande émise par le tableau de bord (mutation markFalseAlarm) ; l’orchestrateur exécute les compensations (annulation de l’ambulance, libération du créneau) puis clôt l’intervention. Type CloudEvents : tn.nabd.care.intervention.false-alarm.v1.",
+  "$comment": "ce_type=tn.nabd.care.intervention.false-alarm.v1",
+  "type": "object",
+  "required": [
+    "interventionId",
+    "patientId",
+    "declaredBy",
+    "reason",
+    "declaredAt"
+  ],
+  "properties": {
+    "interventionId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "patientId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "declaredBy": {
+      "$ref": "common.schema.json#/definitions/Username"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "description": "Justification du médecin."
+    },
+    "declaredAt": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    }
+  }
+}

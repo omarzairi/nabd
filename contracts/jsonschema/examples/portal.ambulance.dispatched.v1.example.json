@@ -1,0 +1,17 @@
+{
+  "dispatchId": "0190a000-0000-7000-8006-000000000001",
+  "patientId": "0190a000-0000-7000-8000-000000000001",
+  "alertId": "0190a000-0000-7000-8005-000000000001",
+  "interventionId": "0190a000-0000-7000-8005-000000000001",
+  "ambulanceId": "AMB-01",
+  "priority": "P1",
+  "pickupAddress": {
+    "line": "12 rue de la Liberté",
+    "city": "Tunis",
+    "postalCode": "1002",
+    "governorate": "Tunis"
+  },
+  "destination": "Hôpital Nabd — Urgences cardiologiques",
+  "etaMinutes": 8,
+  "dispatchedAt": "2026-11-17T10:20:42Z"
+}

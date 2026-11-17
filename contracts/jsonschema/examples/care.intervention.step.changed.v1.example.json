@@ -1,0 +1,18 @@
+{
+  "interventionId": "0190a000-0000-7000-8005-000000000001",
+  "alertId": "0190a000-0000-7000-8005-000000000001",
+  "patientId": "0190a000-0000-7000-8000-000000000001",
+  "step": "AMBULANCE_DISPATCH",
+  "stepStatus": "COMPLETED",
+  "previousStep": "ROUTING_DECISION",
+  "status": "IN_PROGRESS",
+  "detail": "Ambulance AMB-01 dépêchée, arrivée estimée 8 min",
+  "attributes": {
+    "routingDecision": "AMBULANCE",
+    "dispatchId": "0190a000-0000-7000-8006-000000000001",
+    "ambulanceId": "AMB-01",
+    "etaMinutes": 8
+  },
+  "sequence": 8,
+  "occurredAt": "2026-11-17T10:20:43Z"
+}

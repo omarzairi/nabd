@@ -1,0 +1,52 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nabd.tn/schemas/events/portal.appointment.cancelled.v1.schema.json",
+  "title": "Rendez-vous annulé",
+  "description": "Un rendez-vous a été annulé et son créneau libéré (annulation par le patient, un soignant, ou compensation de la saga). Type CloudEvents : tn.nabd.portal.appointment.cancelled.v1.",
+  "$comment": "ce_type=tn.nabd.portal.appointment.cancelled.v1",
+  "type": "object",
+  "required": [
+    "appointmentId",
+    "patientId",
+    "practitionerId",
+    "slotId",
+    "type",
+    "cancelledAt"
+  ],
+  "properties": {
+    "appointmentId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "patientId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "practitionerId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "slotId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "type": {
+      "$ref": "common.schema.json#/definitions/AppointmentType"
+    },
+    "reason": {
+      "type": "string",
+      "maxLength": 500,
+      "description": "Motif d’annulation."
+    },
+    "cancelledBy": {
+      "$ref": "common.schema.json#/definitions/Username"
+    },
+    "interventionId": {
+      "allOf": [
+        {
+          "$ref": "common.schema.json#/definitions/Uuid"
+        }
+      ],
+      "description": "Intervention concernée (type EMERGENCY)."
+    },
+    "cancelledAt": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    }
+  }
+}

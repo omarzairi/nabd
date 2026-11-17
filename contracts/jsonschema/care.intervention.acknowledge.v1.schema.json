@@ -1,0 +1,33 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nabd.tn/schemas/events/care.intervention.acknowledge.v1.schema.json",
+  "title": "Commande : acquitter une intervention",
+  "description": "Commande émise par le tableau de bord (mutation acknowledgeIntervention) ; l’orchestrateur la transforme en signal Temporal qui lève l’attente d’acquittement. Type CloudEvents : tn.nabd.care.intervention.acknowledge.v1.",
+  "$comment": "ce_type=tn.nabd.care.intervention.acknowledge.v1",
+  "type": "object",
+  "required": [
+    "interventionId",
+    "patientId",
+    "acknowledgedBy",
+    "acknowledgedAt"
+  ],
+  "properties": {
+    "interventionId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "patientId": {
+      "$ref": "common.schema.json#/definitions/Uuid"
+    },
+    "acknowledgedBy": {
+      "$ref": "common.schema.json#/definitions/Username"
+    },
+    "note": {
+      "type": "string",
+      "maxLength": 1000,
+      "description": "Note du médecin."
+    },
+    "acknowledgedAt": {
+      "$ref": "common.schema.json#/definitions/Timestamp"
+    }
+  }
+}

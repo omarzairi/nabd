@@ -1,0 +1,17 @@
+{
+  "interventionId": "0190a000-0000-7000-8005-000000000001",
+  "alertId": "0190a000-0000-7000-8005-000000000001",
+  "patientId": "0190a000-0000-7000-8000-000000000001",
+  "outcome": "COMPLETED",
+  "routingDecision": "AMBULANCE",
+  "coverageStatus": "COVERED",
+  "billingStatus": "ACCEPTED",
+  "careSheetNumber": "BS-2026-000102",
+  "ambulanceDispatchId": "0190a000-0000-7000-8006-000000000001",
+  "acknowledgedBy": "dr.belhadj",
+  "escalated": false,
+  "compensations": [],
+  "startedAt": "2026-11-17T10:20:31Z",
+  "completedAt": "2026-11-17T10:22:19Z",
+  "durationMs": 108000
+}

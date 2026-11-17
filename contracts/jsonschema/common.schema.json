@@ -1,0 +1,310 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://nabd.tn/schemas/events/common.schema.json",
+  "title": "Nabd — Définitions communes des événements",
+  "description": "Types partagés par les événements de domaine de Nabd (Kafka, CloudEvents 1.0 en mode binaire). Les énumérations AlertType, RiskLevel, VitalType, CoverageStatus, BillingStatus et InterventionStep sont identiques à celles du schéma GraphQL et, au préfixe près, à celles des contrats Protobuf. Les consommateurs ignorent les propriétés inconnues (lecteur tolérant).",
+  "definitions": {
+    "Uuid": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Identifiant UUID (UUIDv7, RFC 9562)."
+    },
+    "Timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Date et heure ISO 8601 en UTC."
+    },
+    "DeviceId": {
+      "type": "string",
+      "pattern": "^NBD-DEV-[0-9]{4}$",
+      "description": "Identifiant de capteur, ex. NBD-DEV-0001."
+    },
+    "Username": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Compte Keycloak de la personne ou du service à l’origine de l’action, ex. dr.belhadj."
+    },
+    "AlertType": {
+      "type": "string",
+      "description": "Type d’alerte clinique : tachycardie, bradycardie, hypoxémie, détresse respiratoire, chute, suspicion d’événement cardiaque, seuil NEWS2.",
+      "enum": [
+        "TACHYCARDIA",
+        "BRADYCARDIA",
+        "HYPOXEMIA",
+        "RESPIRATORY_DISTRESS",
+        "FALL",
+        "SUSPECTED_CARDIAC_EVENT",
+        "NEWS2_THRESHOLD"
+      ]
+    },
+    "RiskLevel": {
+      "type": "string",
+      "description": "Risque clinique NEWS2 (RCP 2017) : LOW = score 0–4 ; LOW_MEDIUM = un paramètre isolé à 3 ; MEDIUM = score 5–6 ; HIGH = score ≥ 7.",
+      "enum": [
+        "LOW",
+        "LOW_MEDIUM",
+        "MEDIUM",
+        "HIGH"
+      ]
+    },
+    "VitalType": {
+      "type": "string",
+      "description": "Nature d’une constante vitale.",
+      "enum": [
+        "HEART_RATE",
+        "RESPIRATORY_RATE",
+        "SPO2",
+        "SYSTOLIC_BP",
+        "DIASTOLIC_BP",
+        "TEMPERATURE",
+        "BLOOD_GLUCOSE"
+      ]
+    },
+    "Spo2Scale": {
+      "type": "string",
+      "description": "Échelle SpO2 du NEWS2 : SCALE_1 (cas général) ou SCALE_2 (insuffisance respiratoire hypercapnique).",
+      "enum": [
+        "SCALE_1",
+        "SCALE_2"
+      ]
+    },
+    "News2Parameter": {
+      "type": "string",
+      "description": "Paramètre entrant dans le score NEWS2.",
+      "enum": [
+        "RESPIRATORY_RATE",
+        "SPO2",
+        "SUPPLEMENTAL_OXYGEN",
+        "SYSTOLIC_BP",
+        "PULSE",
+        "CONSCIOUSNESS",
+        "TEMPERATURE"
+      ]
+    },
+    "CoverageStatus": {
+      "type": "string",
+      "description": "Résultat de la vérification de couverture CNAM : COVERED (droits ouverts), CLOSED (droits fermés), UNKNOWN (assuré inconnu ou CNAM injoignable).",
+      "enum": [
+        "COVERED",
+        "CLOSED",
+        "UNKNOWN"
+      ]
+    },
+    "BillingStatus": {
+      "type": "string",
+      "description": "Statut de facturation de la feuille de soins : ACCEPTED, REJECTED, TO_REGULARIZE (« à régulariser » : urgence prise en charge sans droits ouverts).",
+      "enum": [
+        "ACCEPTED",
+        "REJECTED",
+        "TO_REGULARIZE"
+      ]
+    },
+    "RoutingDecision": {
+      "type": "string",
+      "description": "Orientation décidée par l’orchestrateur : ambulance ou téléconsultation d’urgence.",
+      "enum": [
+        "AMBULANCE",
+        "EMERGENCY_APPOINTMENT"
+      ]
+    },
+    "InterventionStep": {
+      "type": "string",
+      "description": "LISTE CANONIQUE des étapes du processus « prise en charge d’une urgence à domicile ». Ces valeurs sont aussi les identifiants des éléments du diagramme BPMN (emergency-care.bpmn) et les valeurs de l’énumération GraphQL InterventionStep.",
+      "enum": [
+        "TRIGGERED",
+        "PATIENT_CONTEXT",
+        "COVERAGE_CHECK",
+        "ROUTING_DECISION",
+        "AMBULANCE_DISPATCH",
+        "EMERGENCY_APPOINTMENT",
+        "AI_BRIEFING",
+        "SHEET_PUBLISHED",
+        "AWAITING_ACK",
+        "ESCALATED",
+        "CARE_SHEET_ISSUED",
+        "COMPENSATING",
+        "COMPLETED",
+        "FALSE_ALARM"
+      ]
+    },
+    "StepStatus": {
+      "type": "string",
+      "description": "État d’avancement d’une étape.",
+      "enum": [
+        "PENDING",
+        "STARTED",
+        "COMPLETED",
+        "FAILED",
+        "SKIPPED",
+        "COMPENSATED"
+      ]
+    },
+    "InterventionStatus": {
+      "type": "string",
+      "description": "État global d’une intervention.",
+      "enum": [
+        "IN_PROGRESS",
+        "AWAITING_ACK",
+        "ESCALATED",
+        "COMPLETED",
+        "FALSE_ALARM",
+        "FAILED"
+      ]
+    },
+    "ConsultationMode": {
+      "type": "string",
+      "description": "Modalité de consultation.",
+      "enum": [
+        "IN_PERSON",
+        "TELECONSULTATION"
+      ]
+    },
+    "AppointmentType": {
+      "type": "string",
+      "description": "ROUTINE : réservé par le patient ou un soignant ; EMERGENCY : réservé par l’orchestrateur.",
+      "enum": [
+        "ROUTINE",
+        "EMERGENCY"
+      ]
+    },
+    "DispatchPriority": {
+      "type": "string",
+      "description": "P1 : urgence vitale ; P2 : urgence relative.",
+      "enum": [
+        "P1",
+        "P2"
+      ]
+    },
+    "Address": {
+      "type": "object",
+      "description": "Adresse postale.",
+      "required": [
+        "line",
+        "city"
+      ],
+      "properties": {
+        "line": {
+          "type": "string",
+          "description": "Numéro et voie."
+        },
+        "city": {
+          "type": "string",
+          "description": "Ville."
+        },
+        "postalCode": {
+          "type": "string",
+          "pattern": "^[0-9]{4}$",
+          "description": "Code postal (4 chiffres)."
+        },
+        "governorate": {
+          "type": "string",
+          "description": "Gouvernorat."
+        }
+      }
+    },
+    "VitalReading": {
+      "type": "object",
+      "description": "Mesure d’une constante vitale (LOINC + UCUM).",
+      "required": [
+        "type",
+        "loincCode",
+        "value",
+        "unit",
+        "effectiveAt"
+      ],
+      "properties": {
+        "type": {
+          "$ref": "common.schema.json#/definitions/VitalType"
+        },
+        "loincCode": {
+          "type": "string",
+          "pattern": "^[0-9]{1,5}-[0-9]$",
+          "description": "Code LOINC, ex. 8867-4."
+        },
+        "value": {
+          "type": "number",
+          "description": "Valeur mesurée."
+        },
+        "unit": {
+          "type": "string",
+          "enum": [
+            "/min",
+            "%",
+            "mm[Hg]",
+            "Cel",
+            "mg/dL"
+          ],
+          "description": "Unité UCUM."
+        },
+        "effectiveAt": {
+          "$ref": "common.schema.json#/definitions/Timestamp"
+        }
+      }
+    },
+    "News2Score": {
+      "type": "object",
+      "description": "Score NEWS2 agrégé et sa décomposition.",
+      "required": [
+        "total",
+        "risk",
+        "spo2Scale",
+        "components",
+        "complete"
+      ],
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20,
+          "description": "Score total."
+        },
+        "risk": {
+          "$ref": "common.schema.json#/definitions/RiskLevel"
+        },
+        "spo2Scale": {
+          "$ref": "common.schema.json#/definitions/Spo2Scale"
+        },
+        "components": {
+          "type": "array",
+          "description": "Contribution de chaque paramètre.",
+          "items": {
+            "type": "object",
+            "required": [
+              "parameter",
+              "value",
+              "points"
+            ],
+            "properties": {
+              "parameter": {
+                "$ref": "common.schema.json#/definitions/News2Parameter"
+              },
+              "value": {
+                "type": "number",
+                "description": "Valeur observée (conscience et oxygène : 0 = normal/air, 1 = anormal/oxygène)."
+              },
+              "points": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 3,
+                "description": "Points attribués."
+              }
+            }
+          }
+        },
+        "redParameter": {
+          "allOf": [
+            {
+              "$ref": "common.schema.json#/definitions/News2Parameter"
+            }
+          ],
+          "description": "Paramètre isolé à 3 points (« score rouge »), le cas échéant."
+        },
+        "complete": {
+          "type": "boolean",
+          "description": "Faux si des paramètres manquaient (score partiel, non décisionnel)."
+        }
+      }
+    }
+  }
+}
