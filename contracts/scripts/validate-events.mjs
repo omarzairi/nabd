@@ -109,6 +109,11 @@ for (const [messageName, message] of Object.entries(asyncapi.components?.message
     if (!validateHeaders(example.headers ?? {})) {
       errors.push(`AsyncAPI ${messageName} / ${example.name} : en-têtes invalides — ${describe(validateHeaders)}`);
     }
+    // Règle de corrélation : chaîne d'une alerte -> alertId ; événement racine hors alerte -> ce_id.
+    const expectedCorrelation = example.payload.alertId ?? example.payload.interventionId ?? example.headers?.ce_id;
+    if (example.headers?.correlationid !== expectedCorrelation) {
+      errors.push(`AsyncAPI ${messageName} / ${example.name} : correlationid ≠ ${expectedCorrelation} (règle de corrélation)`);
+    }
     if (example.headers?.ce_type !== ceType) {
       errors.push(`AsyncAPI ${messageName} / ${example.name} : ce_type ≠ ${ceType}`);
     }
