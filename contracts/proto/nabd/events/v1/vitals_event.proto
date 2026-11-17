@@ -1,0 +1,36 @@
+// Nabd — Événement haute fréquence des constantes vitales (topic Kafka « nabd.telemetry.vitals.v1 »).
+//
+// Seul événement de la plateforme sérialisé en Protobuf (les autres sont en JSON, cf. contracts/jsonschema/).
+// Enveloppe CloudEvents 1.0 en mode binaire :
+//   ce_type = « tn.nabd.telemetry.vitals.batch.v1 », ce_source = « /nabd/telemetry »,
+//   content-type = « application/protobuf », clé Kafka = patient_id.
+// Producteur : telemetry. Consommateur : ai-copilot (détection d'anomalies en flux, non décisionnelle).
+
+syntax = "proto3";
+
+package nabd.events.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+import "nabd/telemetry/v1/telemetry.proto";
+
+// Lot de constantes d'un patient sur une courte fenêtre (quelques secondes).
+message VitalsBatchEvent {
+  // Identifiant du lot (UUID) ; égal à l'attribut CloudEvents ce_id (déduplication côté consommateur).
+  string batch_id = 1 [(buf.validate.field).string.uuid = true];
+  // Patient concerné (UUID) ; égal à la clé de partition Kafka.
+  string patient_id = 2 [(buf.validate.field).string.uuid = true];
+  // Capteur émetteur, ex. « NBD-DEV-0001 ».
+  string device_id = 3 [(buf.validate.field).string.pattern = "^NBD-DEV-[0-9]{4}$"];
+  // Début de la fenêtre couverte par le lot.
+  google.protobuf.Timestamp window_start = 4 [(buf.validate.field).required = true];
+  // Fin de la fenêtre couverte par le lot.
+  google.protobuf.Timestamp window_end = 5 [(buf.validate.field).required = true];
+  // Mesures du lot, dans l'ordre chronologique (1 à 500).
+  repeated nabd.telemetry.v1.VitalSample samples = 6 [(buf.validate.field).repeated = {
+    min_items: 1
+    max_items: 500
+  }];
+  // Score NEWS2 courant à la fin de la fenêtre, si calculable.
+  nabd.telemetry.v1.News2Score news2 = 7;
+}

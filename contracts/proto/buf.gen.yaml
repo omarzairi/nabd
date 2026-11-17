@@ -1,0 +1,39 @@
+# RÉFÉRENCE UNIQUEMENT — chaque service génère son code avec l'outillage de son langage :
+#   telemetry / care-orchestrator (Go)  : protoc-gen-go, protoc-gen-go-grpc
+#   integration-hub (Kotlin/JVM)        : protobuf-gradle-plugin (grpc-java, grpc-kotlin)
+#   device-simulator (Rust)             : tonic-build (build.rs)
+#   ai-copilot (Python)                 : grpcio-tools / betterproto
+#   web (TypeScript, gRPC-Web)          : @bufbuild/protoc-gen-es
+# Ce fichier montre la génération équivalente avec Buf (plugins distants du Buf Schema Registry), par exemple
+# `npx buf generate` depuis contracts/proto. La sortie (gen/) n'est jamais versionnée.
+version: v2
+managed:
+  enabled: true
+  disable:
+    # Ne pas réécrire les options du module protovalidate (dépendance externe).
+    - module: buf.build/bufbuild/protovalidate
+  override:
+    - file_option: go_package_prefix
+      value: github.com/nabd/platform/gen/go
+    - file_option: java_package_prefix
+      value: tn
+    - file_option: java_multiple_files
+      value: true
+plugins:
+  - remote: buf.build/protocolbuffers/go
+    out: gen/go
+    opt: paths=source_relative
+  - remote: buf.build/grpc/go
+    out: gen/go
+    opt: paths=source_relative
+  - remote: buf.build/protocolbuffers/java
+    out: gen/java
+  - remote: buf.build/grpc/java
+    out: gen/java
+  - remote: buf.build/bufbuild/es
+    out: gen/ts
+    opt: target=ts
+  - remote: buf.build/protocolbuffers/python
+    out: gen/python
+  - remote: buf.build/grpc/python
+    out: gen/python

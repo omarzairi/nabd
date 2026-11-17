@@ -1,0 +1,587 @@
+// Nabd — Service de télémétrie IoT (S4, Go) : contrat gRPC.
+//
+// Trois services :
+//   - DeviceGateway     : flux bidirectionnel capteur <-> plateforme (ingestion + commandes).
+//   - MonitoringService : consultation des constantes (flux serveur pour le navigateur via gRPC-Web, fenêtre agrégée).
+//   - AlertService      : abonnement aux alertes, acquittement, liste.
+// Le serveur expose aussi les services standard grpc.health.v1.Health et la réflexion gRPC.
+//
+// Conventions
+//   - Constantes codées en LOINC avec unités UCUM (profil FHIR « vital-signs », cf. contracts/fhir/mapping-telemetry.md).
+//   - Score NEWS2 (Royal College of Physicians, 2017) calculé exactement selon la table officielle ; il n'est
+//     calculé que lorsque les paramètres requis sont disponibles (champ `complete`).
+//   - Erreurs : google.rpc.Status avec détails ErrorInfo (domaine « telemetry.nabd.tn ») et BadRequest
+//     (violations protovalidate -> INVALID_ARGUMENT).
+//   - Les valeurs d'énumération portent le préfixe imposé par Buf (ex. ALERT_TYPE_FALL) ; les contrats JSON et
+//     GraphQL utilisent la valeur nue (FALL).
+
+syntax = "proto3";
+
+package nabd.telemetry.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// ---------------------------------------------------------------------------
+// Énumérations
+// ---------------------------------------------------------------------------
+
+// Nature d'une constante vitale mesurée à domicile.
+enum VitalType {
+  VITAL_TYPE_UNSPECIFIED = 0;
+  // Fréquence cardiaque — LOINC 8867-4, unité « /min ».
+  VITAL_TYPE_HEART_RATE = 1;
+  // Fréquence respiratoire — LOINC 9279-1, unité « /min ».
+  VITAL_TYPE_RESPIRATORY_RATE = 2;
+  // Saturation en oxygène par oxymétrie de pouls — LOINC 59408-5 (ou 2708-6), unité « % ».
+  VITAL_TYPE_SPO2 = 3;
+  // Pression artérielle systolique — LOINC 8480-6, unité « mm[Hg] ».
+  VITAL_TYPE_SYSTOLIC_BP = 4;
+  // Pression artérielle diastolique — LOINC 8462-4, unité « mm[Hg] ».
+  VITAL_TYPE_DIASTOLIC_BP = 5;
+  // Température corporelle — LOINC 8310-5, unité « Cel ».
+  VITAL_TYPE_TEMPERATURE = 6;
+  // Glycémie capillaire (glucomètre) — LOINC 41653-7, unité « mg/dL ».
+  VITAL_TYPE_BLOOD_GLUCOSE = 7;
+}
+
+// Niveau de conscience (NEWS2 : Alerte ou CVPU). Saisi par le patient ou son aidant sur invitation du capteur.
+enum ConsciousnessLevel {
+  CONSCIOUSNESS_LEVEL_UNSPECIFIED = 0;
+  // Patient alerte (0 point).
+  CONSCIOUSNESS_LEVEL_ALERT = 1;
+  // Confusion d'apparition récente (3 points).
+  CONSCIOUSNESS_LEVEL_CONFUSION = 2;
+  // Réagit à la voix (3 points).
+  CONSCIOUSNESS_LEVEL_VOICE = 3;
+  // Réagit à la douleur (3 points).
+  CONSCIOUSNESS_LEVEL_PAIN = 4;
+  // Aucune réponse (3 points).
+  CONSCIOUSNESS_LEVEL_UNRESPONSIVE = 5;
+}
+
+// Échelle SpO2 du NEWS2 applicable au patient.
+enum Spo2Scale {
+  SPO2_SCALE_UNSPECIFIED = 0;
+  // Échelle n°1 : cas général (cible ≥ 96 %).
+  SPO2_SCALE_1 = 1;
+  // Échelle n°2 : insuffisance respiratoire hypercapnique confirmée (cible 88–92 %), ex. BPCO.
+  SPO2_SCALE_2 = 2;
+}
+
+// Risque clinique NEWS2 (RCP, tableaux 2 et 4).
+enum ClinicalRisk {
+  CLINICAL_RISK_UNSPECIFIED = 0;
+  // Score agrégé 0 à 4.
+  CLINICAL_RISK_LOW = 1;
+  // Un paramètre isolé à 3 points (« score rouge »).
+  CLINICAL_RISK_LOW_MEDIUM = 2;
+  // Score agrégé 5 ou 6 : seuil de réponse urgente.
+  CLINICAL_RISK_MEDIUM = 3;
+  // Score agrégé ≥ 7 : seuil de réponse d'urgence.
+  CLINICAL_RISK_HIGH = 4;
+}
+
+// Paramètre physiologique entrant dans le score NEWS2.
+enum News2Parameter {
+  NEWS2_PARAMETER_UNSPECIFIED = 0;
+  NEWS2_PARAMETER_RESPIRATORY_RATE = 1;
+  NEWS2_PARAMETER_SPO2 = 2;
+  // Air ambiant ou oxygène (2 points sous oxygène).
+  NEWS2_PARAMETER_SUPPLEMENTAL_OXYGEN = 3;
+  NEWS2_PARAMETER_SYSTOLIC_BP = 4;
+  NEWS2_PARAMETER_PULSE = 5;
+  NEWS2_PARAMETER_CONSCIOUSNESS = 6;
+  NEWS2_PARAMETER_TEMPERATURE = 7;
+}
+
+// Type d'alerte clinique. Les règles sont déterministes (jamais de LLM dans le chemin d'alerte).
+enum AlertType {
+  ALERT_TYPE_UNSPECIFIED = 0;
+  // Fréquence cardiaque au repos > 100 /min de façon persistante.
+  ALERT_TYPE_TACHYCARDIA = 1;
+  // Fréquence cardiaque < 60 /min de façon persistante (seuil ajustable par patient).
+  ALERT_TYPE_BRADYCARDIA = 2;
+  // SpO2 ≤ 91 % (échelle 1) ou ≤ 83 % (échelle 2).
+  ALERT_TYPE_HYPOXEMIA = 3;
+  // Fréquence respiratoire ≥ 25 /min ou ≤ 8 /min.
+  ALERT_TYPE_RESPIRATORY_DISTRESS = 4;
+  // Chute confirmée : chute libre -> impact ≥ 3,5 g -> immobilité 30 s, non annulée par le patient.
+  ALERT_TYPE_FALL = 5;
+  // Suspicion d'événement cardiaque (combinaison de signes ; confirmation médicale requise).
+  ALERT_TYPE_SUSPECTED_CARDIAC_EVENT = 6;
+  // Score NEWS2 agrégé ≥ 5 (risque moyen) ou ≥ 7 (risque élevé).
+  ALERT_TYPE_NEWS2_THRESHOLD = 7;
+}
+
+// Cycle de vie d'une alerte.
+enum AlertStatus {
+  ALERT_STATUS_UNSPECIFIED = 0;
+  // Alerte levée, en attente d'acquittement.
+  ALERT_STATUS_ACTIVE = 1;
+  // Alerte acquittée par un soignant.
+  ALERT_STATUS_ACKNOWLEDGED = 2;
+  // Alerte close (retour à la normale ou intervention terminée).
+  ALERT_STATUS_RESOLVED = 3;
+}
+
+// ---------------------------------------------------------------------------
+// Mesures
+// ---------------------------------------------------------------------------
+
+// Une mesure de constante vitale (-> FHIR Observation, profil vital-signs).
+message VitalSample {
+  option (buf.validate.message).cel = {
+    id: "vital_sample.loinc_matches_type"
+    message: "loinc_code doit correspondre au type de constante"
+    expression:
+      "(this.type == 1 && this.loinc_code == '8867-4')"
+      " || (this.type == 2 && this.loinc_code == '9279-1')"
+      " || (this.type == 3 && this.loinc_code in ['59408-5', '2708-6'])"
+      " || (this.type == 4 && this.loinc_code == '8480-6')"
+      " || (this.type == 5 && this.loinc_code == '8462-4')"
+      " || (this.type == 6 && this.loinc_code == '8310-5')"
+      " || (this.type == 7 && this.loinc_code == '41653-7')"
+  };
+
+  // Identifiant du patient sur la plateforme (UUID).
+  string patient_id = 1 [(buf.validate.field).string.uuid = true];
+  // Identifiant du capteur, ex. « NBD-DEV-0001 ».
+  string device_id = 2 [(buf.validate.field).string.pattern = "^NBD-DEV-[0-9]{4}$"];
+  // Instant de la mesure (UTC).
+  google.protobuf.Timestamp effective_time = 3 [(buf.validate.field).required = true];
+  // Nature de la constante.
+  VitalType type = 4 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Code LOINC correspondant au type (ex. « 8867-4 »).
+  string loinc_code = 5 [(buf.validate.field).string.pattern = "^[0-9]{1,5}-[0-9]$"];
+  // Valeur mesurée, dans l'unité UCUM indiquée.
+  double value = 6 [(buf.validate.field).double = {
+    gte: 0
+    lte: 1000
+  }];
+  // Unité UCUM : « /min », « % », « mm[Hg] », « Cel », « mg/dL ».
+  string ucum_unit = 7 [(buf.validate.field).string = {
+    in: [
+      "/min",
+      "%",
+      "mm[Hg]",
+      "Cel",
+      "mg/dL"
+    ]
+  }];
+  // Patient sous oxygène au moment de la mesure (paramètre NEWS2 « air ou oxygène ? »).
+  bool on_supplemental_oxygen = 8;
+  // Numéro de séquence croissant par capteur ; sert aux accusés de réception et à la déduplication.
+  uint64 sequence = 9;
+}
+
+// Un échantillon d'accéléromètre triaxial (détection de chute). Accélérations en g.
+message MotionSample {
+  string patient_id = 1 [(buf.validate.field).string.uuid = true];
+  string device_id = 2 [(buf.validate.field).string.pattern = "^NBD-DEV-[0-9]{4}$"];
+  google.protobuf.Timestamp effective_time = 3 [(buf.validate.field).required = true];
+  // Accélération sur l'axe X, en g.
+  float ax_g = 4 [(buf.validate.field).float = {
+    gte: -16
+    lte: 16
+  }];
+  // Accélération sur l'axe Y, en g.
+  float ay_g = 5 [(buf.validate.field).float = {
+    gte: -16
+    lte: 16
+  }];
+  // Accélération sur l'axe Z, en g.
+  float az_g = 6 [(buf.validate.field).float = {
+    gte: -16
+    lte: 16
+  }];
+  uint64 sequence = 7;
+}
+
+// Niveau de conscience déclaré (réponse à RequestConsciousnessCheck ou saisie spontanée).
+message ConsciousnessReport {
+  string patient_id = 1 [(buf.validate.field).string.uuid = true];
+  string device_id = 2 [(buf.validate.field).string.pattern = "^NBD-DEV-[0-9]{4}$"];
+  google.protobuf.Timestamp effective_time = 3 [(buf.validate.field).required = true];
+  ConsciousnessLevel level = 4 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+}
+
+// ---------------------------------------------------------------------------
+// DeviceGateway : messages capteur -> serveur
+// ---------------------------------------------------------------------------
+
+// Premier message obligatoire d'une session : identifie le capteur et le patient équipé.
+message DeviceHello {
+  string device_id = 1 [(buf.validate.field).string.pattern = "^NBD-DEV-[0-9]{4}$"];
+  string patient_id = 2 [(buf.validate.field).string.uuid = true];
+  // Version du micrologiciel, ex. « 1.4.2 ».
+  string firmware_version = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  // Constantes que le capteur sait mesurer.
+  repeated VitalType capabilities = 4 [(buf.validate.field).repeated = {
+    min_items: 1
+    unique: true
+    items: {
+      enum: {
+        defined_only: true
+        not_in: [0]
+      }
+    }
+  }];
+  // Période d'échantillonnage courante des constantes, en millisecondes.
+  uint32 sampling_interval_ms = 5 [(buf.validate.field).uint32 = {
+    gte: 100
+    lte: 60000
+  }];
+}
+
+// Battement de cœur applicatif du capteur (présence, batterie).
+message Heartbeat {
+  string device_id = 1 [(buf.validate.field).string.pattern = "^NBD-DEV-[0-9]{4}$"];
+  google.protobuf.Timestamp sent_at = 2 [(buf.validate.field).required = true];
+  // Niveau de batterie en pourcentage.
+  uint32 battery_percent = 3 [(buf.validate.field).uint32.lte = 100];
+}
+
+// Le patient signale « je vais bien » pendant la fenêtre d'annulation qui suit un impact détecté.
+message FallCancellation {
+  string device_id = 1 [(buf.validate.field).string.pattern = "^NBD-DEV-[0-9]{4}$"];
+  string patient_id = 2 [(buf.validate.field).string.uuid = true];
+  google.protobuf.Timestamp cancelled_at = 3 [(buf.validate.field).required = true];
+}
+
+// Compte rendu d'exécution d'une commande reçue du serveur.
+message CommandResult {
+  // Identifiant de la commande exécutée (DeviceCommand.command_id).
+  string command_id = 1 [(buf.validate.field).string.uuid = true];
+  // Vrai si la commande a été appliquée.
+  bool applied = 2;
+  // Explication en cas de refus.
+  string detail = 3 [(buf.validate.field).string.max_len = 256];
+}
+
+// Message envoyé par le capteur sur le flux DeviceGateway.Connect.
+message DeviceMessage {
+  oneof payload {
+    option (buf.validate.oneof).required = true;
+
+    // Ouverture de session (premier message).
+    DeviceHello hello = 1;
+    // Mesure de constante vitale.
+    VitalSample vital = 2;
+    // Échantillon d'accéléromètre.
+    MotionSample motion = 3;
+    // Battement de cœur applicatif.
+    Heartbeat heartbeat = 4;
+    // Niveau de conscience déclaré.
+    ConsciousnessReport consciousness = 5;
+    // Annulation d'une chute détectée.
+    FallCancellation fall_cancellation = 6;
+    // Compte rendu d'une commande.
+    CommandResult command_result = 7;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// DeviceGateway : messages serveur -> capteur
+// ---------------------------------------------------------------------------
+
+// Accusé de réception cumulatif : toutes les mesures jusqu'à `sequence` incluse sont persistées.
+message Ack {
+  uint64 sequence = 1;
+  google.protobuf.Timestamp received_at = 2;
+}
+
+// Commande : augmenter la fréquence d'échantillonnage lorsque l'état du patient se dégrade.
+message IncreaseSamplingRate {
+  // Nouvelle période d'échantillonnage, en millisecondes (plus petite = plus fréquent).
+  uint32 sampling_interval_ms = 1 [(buf.validate.field).uint32 = {
+    gte: 100
+    lte: 60000
+  }];
+  // Durée d'application ; au-delà, le capteur revient à sa période nominale.
+  google.protobuf.Duration duration = 2 [(buf.validate.field).duration = {
+    gt: {seconds: 0}
+    lte: {seconds: 86400}
+  }];
+}
+
+// Commande : revenir à la période d'échantillonnage nominale.
+message RestoreSamplingRate {}
+
+// Commande : demander au patient de renseigner son niveau de conscience (paramètre NEWS2).
+message RequestConsciousnessCheck {
+  // Délai de réponse attendu.
+  google.protobuf.Duration timeout = 1;
+}
+
+// Commande adressée au capteur.
+message DeviceCommand {
+  // Identifiant de la commande (UUID), repris dans CommandResult.
+  string command_id = 1 [(buf.validate.field).string.uuid = true];
+  google.protobuf.Timestamp issued_at = 2;
+  // Risque clinique ayant motivé la commande.
+  ClinicalRisk trigger_risk = 3;
+  // Motif lisible, ex. « NEWS2 = 6 : surveillance rapprochée ».
+  string reason = 4 [(buf.validate.field).string.max_len = 256];
+
+  oneof command {
+    option (buf.validate.oneof).required = true;
+
+    IncreaseSamplingRate increase_sampling_rate = 10;
+    RestoreSamplingRate restore_sampling_rate = 11;
+    RequestConsciousnessCheck request_consciousness_check = 12;
+  }
+}
+
+// Message envoyé par le serveur sur le flux DeviceGateway.Connect.
+message ServerMessage {
+  oneof payload {
+    option (buf.validate.oneof).required = true;
+
+    // Accusé de réception.
+    Ack ack = 1;
+    // Commande à exécuter.
+    DeviceCommand command = 2;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// NEWS2
+// ---------------------------------------------------------------------------
+
+// Contribution d'un paramètre au score NEWS2.
+message News2Component {
+  News2Parameter parameter = 1;
+  // Valeur observée (niveau de conscience et oxygène : 0 = normal/air, 1 = anormal/oxygène).
+  double value = 2;
+  // Points attribués : 0 à 3.
+  int32 points = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 3
+  }];
+}
+
+// Score NEWS2 agrégé et sa décomposition.
+message News2Score {
+  // Score total : 0 à 20.
+  int32 total = 1 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 20
+  }];
+  // Bande de risque clinique.
+  ClinicalRisk risk = 2;
+  // Échelle SpO2 utilisée pour ce patient.
+  Spo2Scale spo2_scale = 3;
+  // Décomposition par paramètre.
+  repeated News2Component components = 4;
+  // Paramètre isolé à 3 points, le cas échéant (« score rouge »).
+  optional News2Parameter red_parameter = 5;
+  // Vrai si tous les paramètres requis étaient disponibles ; sinon le score est partiel (non décisionnel).
+  bool complete = 6;
+  google.protobuf.Timestamp computed_at = 7;
+}
+
+// ---------------------------------------------------------------------------
+// MonitoringService
+// ---------------------------------------------------------------------------
+
+// Requête d'abonnement aux constantes d'un patient.
+message WatchVitalsRequest {
+  string patient_id = 1 [(buf.validate.field).string.uuid = true];
+  // Filtre facultatif ; vide = toutes les constantes.
+  repeated VitalType types = 2 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      enum: {
+        defined_only: true
+        not_in: [0]
+      }
+    }
+  }];
+}
+
+// Requête de fenêtre agrégée.
+message GetVitalsWindowRequest {
+  string patient_id = 1 [(buf.validate.field).string.uuid = true];
+  // Largeur de la fenêtre glissante se terminant maintenant (ex. 15 min). Maximum 24 h.
+  google.protobuf.Duration window = 2 [
+    (buf.validate.field).required = true,
+    (buf.validate.field).duration = {
+      gt: {seconds: 0}
+      lte: {seconds: 86400}
+    }
+  ];
+}
+
+// Agrégat d'une constante sur la fenêtre.
+message VitalAggregate {
+  VitalType type = 1;
+  string loinc_code = 2;
+  string ucum_unit = 3;
+  double min = 4;
+  double max = 5;
+  double mean = 6;
+  // Dernière valeur reçue.
+  double last = 7;
+  google.protobuf.Timestamp last_time = 8;
+  // Nombre de mesures dans la fenêtre.
+  uint32 count = 9;
+}
+
+// Fenêtre agrégée : min / max / moyenne / dernière valeur par constante et NEWS2 courant.
+message GetVitalsWindowResponse {
+  string patient_id = 1;
+  google.protobuf.Timestamp window_start = 2;
+  google.protobuf.Timestamp window_end = 3;
+  repeated VitalAggregate aggregates = 4;
+  // NEWS2 courant ; absent si aucune donnée.
+  News2Score news2 = 5;
+  // Dernier niveau de conscience connu.
+  ConsciousnessLevel consciousness = 6;
+}
+
+// ---------------------------------------------------------------------------
+// AlertService
+// ---------------------------------------------------------------------------
+
+// Éléments propres à une alerte de chute.
+message FallEvidence {
+  // Pic d'accélération résultante à l'impact, en g.
+  float impact_g = 1;
+  // Durée d'immobilité observée après l'impact, en secondes.
+  uint32 immobility_seconds = 2;
+}
+
+// Alerte clinique (-> FHIR Flag / DetectedIssue).
+message Alert {
+  // Identifiant de l'alerte (UUIDv7). Sert d'identifiant de workflow de l'intervention.
+  string alert_id = 1;
+  string patient_id = 2;
+  string device_id = 3;
+  AlertType type = 4;
+  ClinicalRisk risk = 5;
+  AlertStatus status = 6;
+  // Message lisible en français, ex. « NEWS2 = 9 (risque élevé) ».
+  string message = 7;
+  // NEWS2 au moment de l'alerte (si calculable).
+  News2Score news2 = 8;
+  // Mesures ayant déclenché l'alerte.
+  repeated VitalSample evidence = 9;
+  // Renseigné pour ALERT_TYPE_FALL.
+  FallEvidence fall = 10;
+  google.protobuf.Timestamp raised_at = 11;
+  google.protobuf.Timestamp acknowledged_at = 12;
+  // Compte du soignant ayant acquitté (ex. « dr.belhadj »).
+  string acknowledged_by = 13;
+}
+
+// Filtre d'abonnement aux alertes.
+message AlertFilter {
+  // Limiter à un patient ; absent = tous les patients autorisés.
+  optional string patient_id = 1 [(buf.validate.field).string.uuid = true];
+  // Limiter à certains types ; vide = tous.
+  repeated AlertType types = 2 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      enum: {
+        defined_only: true
+        not_in: [0]
+      }
+    }
+  }];
+  // Risque minimal ; UNSPECIFIED = pas de filtre.
+  ClinicalRisk min_risk = 3 [(buf.validate.field).enum.defined_only = true];
+}
+
+// Requête d'acquittement d'une alerte.
+message AcknowledgeAlertRequest {
+  string alert_id = 1 [(buf.validate.field).string.uuid = true];
+  // Compte du soignant qui acquitte.
+  string acknowledged_by = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  // Commentaire facultatif.
+  string note = 3 [(buf.validate.field).string.max_len = 1000];
+}
+
+// Alerte après acquittement. Opération idempotente : acquitter une alerte déjà acquittée la renvoie inchangée.
+message AcknowledgeAlertResponse {
+  Alert alert = 1;
+}
+
+// Requête de liste paginée des alertes (les plus récentes d'abord).
+message ListAlertsRequest {
+  optional string patient_id = 1 [(buf.validate.field).string.uuid = true];
+  // Statuts recherchés ; vide = tous.
+  repeated AlertStatus statuses = 2 [(buf.validate.field).repeated = {
+    unique: true
+    items: {
+      enum: {
+        defined_only: true
+        not_in: [0]
+      }
+    }
+  }];
+  // Taille de page (défaut 20 si 0, maximum 100).
+  int32 page_size = 3 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+  // Jeton opaque renvoyé par la page précédente.
+  string page_token = 4;
+}
+
+// Page d'alertes.
+message ListAlertsResponse {
+  repeated Alert alerts = 1;
+  // Vide s'il n'y a plus de page.
+  string next_page_token = 2;
+}
+
+// ---------------------------------------------------------------------------
+// Services
+// ---------------------------------------------------------------------------
+
+// Passerelle des capteurs. Nom imposé par la spécification de conception (§6.4).
+// buf:lint:ignore SERVICE_SUFFIX
+service DeviceGateway {
+  // Session bidirectionnelle d'un capteur. Le capteur envoie DeviceHello puis ses mesures ; le serveur renvoie
+  // des accusés de réception et des commandes (ex. IncreaseSamplingRate quand le patient se dégrade).
+  // Erreurs : UNAUTHENTICATED, PERMISSION_DENIED (capteur non apparié au patient), INVALID_ARGUMENT,
+  // FAILED_PRECONDITION (premier message différent de DeviceHello).
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc Connect(stream DeviceMessage) returns (stream ServerMessage);
+}
+
+// Consultation des constantes.
+service MonitoringService {
+  // Flux serveur des constantes d'un patient, en temps réel (consommé par le navigateur via gRPC-Web).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc WatchVitals(WatchVitalsRequest) returns (stream VitalSample);
+  // Fenêtre agrégée (min / max / moyenne, dernière valeur, NEWS2 courant).
+  rpc GetVitalsWindow(GetVitalsWindowRequest) returns (GetVitalsWindowResponse);
+}
+
+// Alertes cliniques.
+service AlertService {
+  // Flux serveur des alertes levées correspondant au filtre.
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc SubscribeAlerts(AlertFilter) returns (stream Alert);
+  // Acquitte une alerte (NOT_FOUND si inconnue). Publie l'événement « alert.acknowledged ».
+  rpc AcknowledgeAlert(AcknowledgeAlertRequest) returns (AcknowledgeAlertResponse);
+  // Liste paginée des alertes.
+  rpc ListAlerts(ListAlertsRequest) returns (ListAlertsResponse);
+}
