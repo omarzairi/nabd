@@ -1,0 +1,686 @@
+"""
+Nabd — Tableau de bord médical (service `clinical-dashboard`, S3) : schéma GraphQL.
+
+Vue consolidée (modèle de lecture CQRS) alimentée par le portail patient (REST), la télémétrie (gRPC), le service
+de médiation CNAM (REST/FHIR) et les événements Kafka de la plateforme.
+
+Conventions
+- Transport des abonnements : GraphQL over SSE.
+- Pagination : spécification « Relay Cursor Connections » (`patients`).
+- Montants CNAM en millimes (TND × 1000), entiers.
+- Erreurs : `errors[].extensions.code` prend une valeur de l'énumération `ErrorCode`.
+- Autorisation au niveau champ : directive `@auth` ; un champ sensible non autorisé vaut `null` (masqué).
+- Les valeurs `AlertType`, `RiskLevel`, `VitalType`, `CoverageStatus`, `BillingStatus` et `InterventionStep` sont
+  identiques à celles des événements (`contracts/jsonschema/common.schema.json`) et, au préfixe près, à celles des
+  contrats Protobuf.
+"""
+schema {
+  query: Query
+  mutation: Mutation
+  subscription: Subscription
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Directives et scalaires
+# ---------------------------------------------------------------------------------------------------------------
+
+"""
+Restreint l'accès à un champ ou à un type aux rôles indiqués (au moins un). Sans directive : tout utilisateur
+authentifié ayant le rôle MEDECIN, INFIRMIER ou ADMIN.
+"""
+directive @auth(roles: [Role!]!) on FIELD_DEFINITION | OBJECT
+
+"Date et heure ISO 8601 en UTC, ex. `2026-11-17T10:20:42Z`."
+scalar DateTime
+
+"Date civile ISO 8601, ex. `2026-11-17`."
+scalar Date
+
+"Rôles applicatifs (rôles du realm Keycloak `nabd`)."
+enum Role {
+  "Médecin (rôle Keycloak `medecin`)."
+  MEDECIN
+  "Infirmier ou infirmière (rôle Keycloak `infirmier`)."
+  INFIRMIER
+  "Administrateur de la plateforme (rôle Keycloak `admin`)."
+  ADMIN
+  "Compte de service (rôle Keycloak `service`), ex. `svc-orchestrator`."
+  SERVICE
+}
+
+"""
+Codes d'erreur renvoyés dans `errors[].extensions.code`.
+"""
+enum ErrorCode {
+  "Jeton absent, expiré ou invalide."
+  UNAUTHENTICATED
+  "Rôle insuffisant pour l'opération ou le champ."
+  FORBIDDEN
+  "Ressource introuvable."
+  NOT_FOUND
+  "Argument invalide."
+  BAD_USER_INPUT
+  "L'opération n'est pas permise dans l'état courant (ex. intervention déjà clôturée)."
+  CONFLICT
+  "Requête trop profonde ou trop coûteuse."
+  QUERY_TOO_COMPLEX
+  "Document non persisté refusé (en production, seuls les documents persistés sont acceptés)."
+  PERSISTED_QUERY_NOT_FOUND
+  "Un service amont (portail, télémétrie, médiation CNAM) est indisponible ; données partielles possibles."
+  UPSTREAM_UNAVAILABLE
+  "Erreur interne."
+  INTERNAL_SERVER_ERROR
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Énumérations métier
+# ---------------------------------------------------------------------------------------------------------------
+
+"Sexe administratif."
+enum Sex {
+  MALE
+  FEMALE
+}
+
+"Service hospitalier qui suit le patient."
+enum ClinicalService {
+  CARDIOLOGY
+  PNEUMOLOGY
+  ENDOCRINOLOGY
+  GERIATRICS
+  EMERGENCY
+}
+
+"Nature d'une constante vitale (codes LOINC : voir `VitalObservation.loincCode`)."
+enum VitalType {
+  "Fréquence cardiaque — LOINC 8867-4, /min."
+  HEART_RATE
+  "Fréquence respiratoire — LOINC 9279-1, /min."
+  RESPIRATORY_RATE
+  "Saturation en oxygène — LOINC 59408-5, %."
+  SPO2
+  "Pression artérielle systolique — LOINC 8480-6, mm[Hg]."
+  SYSTOLIC_BP
+  "Pression artérielle diastolique — LOINC 8462-4, mm[Hg]."
+  DIASTOLIC_BP
+  "Température corporelle — LOINC 8310-5, Cel."
+  TEMPERATURE
+  "Glycémie capillaire — LOINC 41653-7, mg/dL."
+  BLOOD_GLUCOSE
+}
+
+"""
+Risque clinique NEWS2 (Royal College of Physicians, 2017) : LOW = score 0–4 ; LOW_MEDIUM = un paramètre isolé à
+3 points ; MEDIUM = score 5–6 ; HIGH = score ≥ 7.
+"""
+enum RiskLevel {
+  LOW
+  LOW_MEDIUM
+  MEDIUM
+  HIGH
+}
+
+"Échelle SpO2 du NEWS2 : SCALE_1 (cas général) ou SCALE_2 (insuffisance respiratoire hypercapnique, ex. BPCO)."
+enum Spo2Scale {
+  SCALE_1
+  SCALE_2
+}
+
+"Paramètre entrant dans le score NEWS2."
+enum News2Parameter {
+  RESPIRATORY_RATE
+  SPO2
+  SUPPLEMENTAL_OXYGEN
+  SYSTOLIC_BP
+  PULSE
+  CONSCIOUSNESS
+  TEMPERATURE
+}
+
+"Type d'alerte clinique (règles déterministes du service de télémétrie)."
+enum AlertType {
+  TACHYCARDIA
+  BRADYCARDIA
+  HYPOXEMIA
+  RESPIRATORY_DISTRESS
+  FALL
+  SUSPECTED_CARDIAC_EVENT
+  NEWS2_THRESHOLD
+}
+
+"Cycle de vie d'une alerte."
+enum AlertStatus {
+  ACTIVE
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+"Résultat de la vérification de couverture CNAM."
+enum CoverageStatus {
+  "Droits ouverts."
+  COVERED
+  "Droits fermés : l'urgence est poursuivie, facturation « à régulariser »."
+  CLOSED
+  "Assuré inconnu de la CNAM ou CNAM injoignable."
+  UNKNOWN
+}
+
+"Statut de facturation de la feuille de soins émise à la clôture."
+enum BillingStatus {
+  ACCEPTED
+  REJECTED
+  "« À régulariser » : soins d'urgence dispensés sans droits ouverts."
+  TO_REGULARIZE
+}
+
+"Filière de soins CNAM : PUBLIC (carte bleue), PRIVATE (carte jaune, médecin de famille), REIMBURSEMENT (carte verte)."
+enum CarePathway {
+  PUBLIC
+  PRIVATE
+  REIMBURSEMENT
+}
+
+"Classe CNAM d'un médicament : V vital (100 %), E essentiel (85 %), I intermédiaire (40 %)."
+enum MedicineCategory {
+  V
+  E
+  I
+  NON_REMBOURSABLE
+}
+
+"""
+Étapes du processus « prise en charge d'une urgence à domicile ». Liste canonique définie une seule fois dans
+`contracts/jsonschema/common.schema.json#/definitions/InterventionStep` ; ces valeurs sont aussi les identifiants
+des éléments du diagramme BPMN (`emergency-care.bpmn`) et la valeur du champ `step` de l'événement
+`intervention.step.changed`.
+"""
+enum InterventionStep {
+  "Alerte reçue, workflow démarré."
+  TRIGGERED
+  "Lecture du dossier patient certifié (DPI) via la médiation CNAM."
+  PATIENT_CONTEXT
+  "Vérification des droits CNAM."
+  COVERAGE_CHECK
+  "Décision d'orientation par règles explicites."
+  ROUTING_DECISION
+  "Envoi d'une ambulance (risque élevé, chute avec immobilité)."
+  AMBULANCE_DISPATCH
+  "Réservation d'une téléconsultation d'urgence (risque moyen)."
+  EMERGENCY_APPOINTMENT
+  "Fiche d'intervention enrichie par IA (ou repli déterministe)."
+  AI_BRIEFING
+  "Fiche publiée sur le tableau de bord."
+  SHEET_PUBLISHED
+  "Attente de l'acquittement médical (minuterie d'escalade active)."
+  AWAITING_ACK
+  "Escalade : un second médecin est notifié."
+  ESCALATED
+  "Feuille de soins certifiée émise par la CNAM."
+  CARE_SHEET_ISSUED
+  "Compensations en cours (annulation ambulance / libération du créneau)."
+  COMPENSATING
+  "Processus terminé."
+  COMPLETED
+  "Fausse alerte confirmée par le médecin."
+  FALSE_ALARM
+}
+
+"État d'avancement d'une étape."
+enum StepStatus {
+  PENDING
+  STARTED
+  COMPLETED
+  FAILED
+  SKIPPED
+  COMPENSATED
+}
+
+"État global d'une intervention."
+enum InterventionStatus {
+  "Étapes automatiques en cours."
+  IN_PROGRESS
+  "En attente de l'acquittement d'un médecin."
+  AWAITING_ACK
+  "Escaladée à un second médecin faute d'acquittement dans le délai."
+  ESCALATED
+  "Terminée (feuille de soins émise)."
+  COMPLETED
+  "Close comme fausse alerte (compensations exécutées)."
+  FALSE_ALARM
+  "Échec technique définitif."
+  FAILED
+}
+
+"Orientation décidée par l'orchestrateur."
+enum RoutingDecision {
+  AMBULANCE
+  EMERGENCY_APPOINTMENT
+}
+
+"Origine de la fiche d'intervention."
+enum BriefingSource {
+  "Synthèse générée par le modèle de langage (toujours validée par un médecin)."
+  AI
+  "Repli déterministe par règles (IA indisponible, délai dépassé ou désactivée)."
+  RULES_FALLBACK
+}
+
+"Granularité d'agrégation de l'historique de soins."
+enum CareHistoryGranularity {
+  DAY
+  WEEK
+  MONTH
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Types
+# ---------------------------------------------------------------------------------------------------------------
+
+"Vue 360° d'un patient, résolue en une seule requête."
+type Patient {
+  id: ID!
+  "Identifiant unique CNAM (donnée sensible, masquée pour les infirmiers)."
+  cnamIdentifier: String @auth(roles: [MEDECIN, ADMIN])
+  givenName: String!
+  familyName: String!
+  "Prénom et nom."
+  fullName: String!
+  birthDate: Date!
+  "Âge en années révolues."
+  age: Int!
+  sex: Sex!
+  service: ClinicalService!
+  "Pathologies suivies (CIM-10), avec indication d'APCI."
+  conditions: [Condition!]!
+  "Dernière valeur connue de chaque constante."
+  latestVitals: [VitalObservation!]!
+  "Score NEWS2 courant ; `null` si aucune mesure récente."
+  news2: News2Assessment
+  "Niveau de risque courant (bande NEWS2) ; `null` si inconnu."
+  riskLevel: RiskLevel
+  "Échelle SpO2 NEWS2 applicable au patient."
+  spo2Scale: Spo2Scale!
+  "Alertes récentes, de la plus récente à la plus ancienne."
+  alerts(status: AlertStatus, first: Int = 10): [Alert!]!
+  "Traitement en cours (lignes des ordonnances actives)."
+  currentTreatment: [MedicationLine!]!
+  "Couverture CNAM (source : médiation CNAM) ; `null` si le service amont est indisponible."
+  coverage: Coverage @auth(roles: [MEDECIN, ADMIN])
+  "Interventions d'urgence du patient."
+  interventions(status: InterventionStatus): [Intervention!]!
+  "Prochains rendez-vous."
+  upcomingAppointments(first: Int = 5): [Appointment!]!
+  "Capteurs appariés au patient."
+  devices: [Device!]!
+}
+
+"Pathologie ou antécédent (FHIR Condition)."
+type Condition {
+  "Code CIM-10, ex. `I50.9`."
+  icd10Code: String!
+  label: String!
+  "Vrai si la pathologie fait l'objet d'une APCI accordée."
+  apci: Boolean!
+  "Code APCI (1 à 24) le cas échéant."
+  apciCode: Int
+}
+
+"Mesure d'une constante vitale (FHIR Observation, profil vital-signs)."
+type VitalObservation {
+  type: VitalType!
+  "Code LOINC, ex. `8867-4`."
+  loincCode: String!
+  value: Float!
+  "Unité UCUM : `/min`, `%`, `mm[Hg]`, `Cel`, `mg/dL`."
+  unit: String!
+  effectiveAt: DateTime!
+  "Capteur d'origine, ex. `NBD-DEV-0001`."
+  deviceId: String
+  "Points NEWS2 attribués à cette mesure (0 à 3), si le paramètre entre dans le score."
+  news2Points: Int
+}
+
+"Contribution d'un paramètre au score NEWS2."
+type News2Component {
+  parameter: News2Parameter!
+  value: Float!
+  "Points : 0 à 3."
+  points: Int!
+}
+
+"Score NEWS2 et sa décomposition (FHIR RiskAssessment)."
+type News2Assessment {
+  "Score total : 0 à 20."
+  total: Int!
+  risk: RiskLevel!
+  spo2Scale: Spo2Scale!
+  components: [News2Component!]!
+  "Paramètre isolé à 3 points (« score rouge »), le cas échéant."
+  redParameter: News2Parameter
+  "Faux si certains paramètres manquaient (score partiel, non décisionnel)."
+  complete: Boolean!
+  "Fréquence minimale de surveillance recommandée (RCP), ex. « continue », « toutes les heures »."
+  monitoringFrequency: String!
+  computedAt: DateTime!
+}
+
+"Alerte clinique (FHIR Flag / DetectedIssue)."
+type Alert {
+  id: ID!
+  patientId: ID!
+  patient: Patient!
+  type: AlertType!
+  risk: RiskLevel!
+  status: AlertStatus!
+  "Message lisible, ex. « NEWS2 = 9 (risque élevé) »."
+  message: String!
+  news2: News2Assessment
+  "Mesures ayant déclenché l'alerte."
+  evidence: [VitalObservation!]!
+  raisedAt: DateTime!
+  acknowledgedAt: DateTime
+  "Compte du soignant ayant acquitté."
+  acknowledgedBy: String
+  "Intervention déclenchée par cette alerte, le cas échéant."
+  intervention: Intervention
+}
+
+"Plafond annuel CNAM des soins ambulatoires (millimes)."
+type CoverageCeiling {
+  ceilingMillimes: Int!
+  consumedMillimes: Int!
+  remainingMillimes: Int!
+}
+
+"Décision APCI (affection prise en charge à 100 % hors plafond)."
+type ApciDecision {
+  decisionNumber: String!
+  "Code APCI : 1 à 24."
+  apciCode: Int!
+  label: String!
+  icd10Code: String!
+  startDate: Date!
+  durationMonths: Int!
+}
+
+"Couverture CNAM du patient (FHIR Coverage / CoverageEligibilityResponse)."
+type Coverage {
+  status: CoverageStatus!
+  pathway: CarePathway
+  "Motif de fermeture des droits (statut CLOSED)."
+  closureReason: String
+  fiscalYear: Int
+  "Absent pour la filière publique."
+  ceiling: CoverageCeiling
+  activeApci: [ApciDecision!]!
+  checkedAt: DateTime!
+}
+
+"Ligne de traitement en cours (FHIR MedicationRequest)."
+type MedicationLine {
+  "CODE_PCT (fictif dans le jeu de données)."
+  codePct: String!
+  brandName: String!
+  "Dénomination commune internationale."
+  dci: String!
+  atcCode: String
+  category: MedicineCategory!
+  dosage: String!
+  prescribedAt: DateTime!
+  "Nom du prescripteur."
+  prescriber: String
+}
+
+"Rendez-vous (source : portail patient)."
+type Appointment {
+  id: ID!
+  start: DateTime!
+  end: DateTime!
+  "BOOKED, CANCELLED ou COMPLETED."
+  status: String!
+  "ROUTINE ou EMERGENCY."
+  type: String!
+  "IN_PERSON ou TELECONSULTATION."
+  mode: String!
+  reason: String
+  "Nom du praticien."
+  practitioner: String
+}
+
+"Capteur IoT apparié (FHIR Device)."
+type Device {
+  "Identifiant, ex. `NBD-DEV-0001`."
+  id: ID!
+  model: String!
+  firmwareVersion: String
+  capabilities: [VitalType!]!
+  "Dernière réception de données."
+  lastSeenAt: DateTime
+  online: Boolean!
+}
+
+"Affirmation de la fiche d'intervention, rattachée à sa donnée source (traçabilité)."
+type SheetFinding {
+  statement: String!
+  "Référence de la donnée source, ex. `vitals.SPO2`, `record.allergies[0]`, `coverage.status`."
+  sourceRef: String!
+}
+
+"Fiche d'intervention d'urgence — aide à la décision, validée par le médecin (jamais décisionnelle seule)."
+type InterventionSheet {
+  "Synthèse en français."
+  summary: String!
+  source: BriefingSource!
+  "Modèle de langage utilisé (source AI)."
+  model: String
+  "Constats, chacun rattaché à sa donnée source."
+  findings: [SheetFinding!]!
+  recommendations: [String!]!
+  allergies: [String!]!
+  currentTreatments: [String!]!
+  generatedAt: DateTime!
+  publishedAt: DateTime!
+}
+
+"État d'une étape du processus pour une intervention donnée."
+type InterventionStepState {
+  step: InterventionStep!
+  status: StepStatus!
+  startedAt: DateTime
+  completedAt: DateTime
+  "Précision lisible, ex. « Ambulance AMB-01 dépêchée, arrivée estimée 8 min »."
+  detail: String
+}
+
+"Intervention d'urgence orchestrée (saga Temporal `EmergencyCareWorkflow`)."
+type Intervention {
+  "Identifiant de l'intervention (égal à l'identifiant de l'alerte déclenchante en v1)."
+  id: ID!
+  alertId: ID!
+  alert: Alert
+  patient: Patient!
+  status: InterventionStatus!
+  "Étape active — à surligner sur le diagramme BPMN."
+  currentStep: InterventionStep!
+  "Historique des étapes, dans l'ordre d'exécution."
+  steps: [InterventionStepState!]!
+  routingDecision: RoutingDecision
+  coverageStatus: CoverageStatus
+  billingStatus: BillingStatus
+  "Envoi d'ambulance associé (identifiant du portail)."
+  ambulanceDispatchId: ID
+  "Rendez-vous d'urgence associé (identifiant du portail)."
+  appointmentId: ID
+  "Numéro de la feuille de soins certifiée, ex. `BS-2026-000101`."
+  careSheetNumber: String
+  sheet: InterventionSheet
+  escalated: Boolean!
+  acknowledgedBy: String
+  acknowledgedAt: DateTime
+  acknowledgementNote: String
+  falseAlarmReason: String
+  startedAt: DateTime!
+  completedAt: DateTime
+}
+
+"Agrégat de l'historique de soins sur une période."
+type CareHistoryBucket {
+  "Premier jour de la période."
+  periodStart: Date!
+  "Dernier jour de la période (inclus)."
+  periodEnd: Date!
+  alerts: Int!
+  interventions: Int!
+  appointments: Int!
+  "Feuilles de soins liquidées sur la période."
+  careSheets: Int!
+  "Montant total facturé (millimes)."
+  totalMillimes: Int!
+  "Part prise en charge par la CNAM (millimes)."
+  cnamShareMillimes: Int!
+  "Moyenne du score NEWS2 sur la période ; `null` sans mesure."
+  averageNews2: Float
+  "Score NEWS2 maximal sur la période ; `null` sans mesure."
+  maxNews2: Int
+}
+
+"Mise à jour des constantes d'un patient (abonnement)."
+type VitalsUpdate {
+  patientId: ID!
+  observations: [VitalObservation!]!
+  news2: News2Assessment
+}
+
+# --- Pagination Relay ------------------------------------------------------------------------------------------
+
+"Informations de pagination (Relay Cursor Connections)."
+type PageInfo {
+  hasNextPage: Boolean!
+  hasPreviousPage: Boolean!
+  startCursor: String
+  endCursor: String
+}
+
+"Arête de la connexion `patients`."
+type PatientEdge {
+  cursor: String!
+  node: Patient!
+}
+
+"Connexion paginée de patients (Relay Cursor Connections)."
+type PatientConnection {
+  edges: [PatientEdge!]!
+  pageInfo: PageInfo!
+  "Nombre total de patients correspondant au filtre."
+  totalCount: Int!
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Entrées
+# ---------------------------------------------------------------------------------------------------------------
+
+"Filtre dynamique de la liste des patients ; les critères se cumulent (ET)."
+input PatientFilter {
+  service: ClinicalService
+  "Recherche dans les pathologies : code CIM-10 (préfixe) ou libellé."
+  pathology: String
+  riskLevel: RiskLevel
+  "Recherche plein texte sur le nom et le prénom."
+  search: String
+}
+
+"Affirmation rattachée à sa donnée source."
+input SheetFindingInput {
+  statement: String!
+  sourceRef: String!
+}
+
+"Contenu de la fiche d'intervention."
+input InterventionSheetInput {
+  summary: String!
+  source: BriefingSource!
+  model: String
+  findings: [SheetFindingInput!]!
+  recommendations: [String!]!
+  allergies: [String!]!
+  currentTreatments: [String!]!
+  generatedAt: DateTime!
+}
+
+"Publication d'une fiche d'intervention par l'orchestrateur."
+input PublishInterventionSheetInput {
+  interventionId: ID!
+  alertId: ID!
+  patientId: ID!
+  routingDecision: RoutingDecision!
+  coverageStatus: CoverageStatus!
+  ambulanceDispatchId: ID
+  appointmentId: ID
+  sheet: InterventionSheetInput!
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Résultats de mutation
+# ---------------------------------------------------------------------------------------------------------------
+
+type PublishInterventionSheetPayload {
+  intervention: Intervention!
+}
+
+type AcknowledgeInterventionPayload {
+  intervention: Intervention!
+}
+
+type MarkFalseAlarmPayload {
+  intervention: Intervention!
+}
+
+# ---------------------------------------------------------------------------------------------------------------
+# Opérations
+# ---------------------------------------------------------------------------------------------------------------
+
+type Query {
+  "Vue 360° d'un patient en une seule requête ; `null` si inconnu."
+  patient(id: ID!): Patient
+  """
+  Liste filtrée et paginée des patients (Relay Cursor Connections) : `first` éléments après le curseur `after`.
+  `first` est limité à 100.
+  """
+  patients(filter: PatientFilter, first: Int = 20, after: String): PatientConnection!
+  """
+  Historique de soins d'un patient agrégé à la demande par jour, semaine ou mois. Par défaut : les 12 derniers mois.
+  """
+  careHistory(patientId: ID!, groupBy: CareHistoryGranularity!, from: Date, to: Date): [CareHistoryBucket!]!
+  "Interventions d'urgence, des plus récentes aux plus anciennes, filtrables par état."
+  interventions(status: InterventionStatus): [Intervention!]!
+  "Une intervention et l'étape courante de son processus ; `null` si inconnue."
+  intervention(id: ID!): Intervention
+}
+
+type Mutation {
+  """
+  Publie la fiche d'intervention (étape SHEET_PUBLISHED). Réservé au compte de service de l'orchestrateur
+  (`svc-orchestrator`). Idempotent sur `interventionId` : une republication remplace la fiche.
+  """
+  publishInterventionSheet(input: PublishInterventionSheetInput!): PublishInterventionSheetPayload!
+    @auth(roles: [SERVICE])
+  """
+  Acquittement médical d'une intervention. Émet la commande `intervention.acknowledge` (Kafka) qui signale le
+  workflow. Erreur CONFLICT si l'intervention est déjà close.
+  """
+  acknowledgeIntervention(id: ID!, note: String): AcknowledgeInterventionPayload! @auth(roles: [MEDECIN])
+  """
+  Déclare une fausse alerte. Émet la commande `intervention.false-alarm` ; l'orchestrateur exécute les
+  compensations (annulation de l'ambulance, libération du créneau).
+  """
+  markFalseAlarm(id: ID!, reason: String!): MarkFalseAlarmPayload! @auth(roles: [MEDECIN])
+}
+
+type Subscription {
+  "Alertes levées en temps réel ; toutes, ou celles d'un patient."
+  alertRaised(patientId: ID): Alert!
+  "Changements d'une intervention (étape, statut, fiche) ; toutes, ou une seule."
+  interventionUpdated(id: ID): Intervention!
+  "Constantes d'un patient en temps réel."
+  vitalsUpdated(patientId: ID!): VitalsUpdate!
+}
