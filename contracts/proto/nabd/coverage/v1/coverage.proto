@@ -1,0 +1,674 @@
+// Nabd — API moderne de la couverture CNAM, exposée par le service de médiation integration-hub (S5).
+//
+// Cette API gRPC est la façade « propre » (couche anti-corruption) du système legacy SOAP cnam-soap.
+// Correspondance des opérations :
+//   CheckCoverage       -> SOAP verifierDroitsCNAM
+//   IssueCareSheet      -> SOAP emettreFeuilleDeSoins
+//   GetCertifiedHistory -> SOAP consulterHistorique
+//   ComparePrestations  -> SOAP comparerPrisesEnCharge
+//   GetPatientRecord    -> SOAP consulterDossierPatient
+//
+// Conventions
+//   - Les patients sont désignés par leur identifiant plateforme (UUID) ; le hub le traduit en identifiant unique
+//     CNAM (table de correspondance issue du jeu de données de référence).
+//   - Montants en millimes (TND × 1000), entiers : 30,000 TND = 30000.
+//   - Dates civiles au format ISO 8601 « AAAA-MM-JJ ».
+//   - Une urgence n'est jamais refusée : CheckCoverage ne renvoie pas d'erreur pour des droits fermés ou un assuré
+//     inconnu ; il renvoie le statut COVERAGE_STATUS_CLOSED ou COVERAGE_STATUS_UNKNOWN.
+//
+// Erreurs : google.rpc.Status + ErrorInfo { domain: « cnam.nabd.tn », reason: <codeErreur SOAP> }.
+//   codeErreur SOAP               -> code gRPC
+//   ASSURE_INCONNU                -> NOT_FOUND            (sauf CheckCoverage : statut UNKNOWN)
+//   DROITS_FERMES                 -> FAILED_PRECONDITION  (sauf urgence : feuille « à régulariser »)
+//   CARTE_EXPIREE                 -> FAILED_PRECONDITION
+//   PLAFOND_ATTEINT               -> FAILED_PRECONDITION
+//   DELAI_DEPOT_DEPASSE           -> FAILED_PRECONDITION
+//   MEDECIN_FAMILLE_REQUIS        -> FAILED_PRECONDITION
+//   ACCORD_PREALABLE_REQUIS       -> FAILED_PRECONDITION
+//   PRESTATAIRE_NON_CONVENTIONNE  -> PERMISSION_DENIED
+//   MEDICAMENT_NON_REMBOURSABLE   -> FAILED_PRECONDITION
+//   CNAM injoignable / disjoncteur ouvert -> UNAVAILABLE (réessai côté appelant)
+//   Violation protovalidate       -> INVALID_ARGUMENT + BadRequest
+
+syntax = "proto3";
+
+package nabd.coverage.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+// ---------------------------------------------------------------------------
+// Énumérations
+// ---------------------------------------------------------------------------
+
+// Résultat de la vérification de couverture.
+enum CoverageStatus {
+  COVERAGE_STATUS_UNSPECIFIED = 0;
+  // Droits ouverts à la date des soins.
+  COVERAGE_STATUS_COVERED = 1;
+  // Droits fermés (voir closure_reason). L'urgence est poursuivie, facturation « à régulariser ».
+  COVERAGE_STATUS_CLOSED = 2;
+  // Assuré inconnu de la CNAM. L'urgence est poursuivie, facturation « à régulariser ».
+  COVERAGE_STATUS_UNKNOWN = 3;
+}
+
+// Statut de facturation d'une feuille de soins.
+enum BillingStatus {
+  BILLING_STATUS_UNSPECIFIED = 0;
+  // Feuille liquidée (SOAP : ACCEPTEE).
+  BILLING_STATUS_ACCEPTED = 1;
+  // Feuille rejetée (SOAP : REJETEE).
+  BILLING_STATUS_REJECTED = 2;
+  // « À régulariser » (SOAP : A_REGULARISER) : soins d'urgence dispensés alors que les droits étaient fermés ou
+  // l'assuré inconnu ; la prise en charge est suspendue jusqu'à régularisation.
+  BILLING_STATUS_TO_REGULARIZE = 3;
+}
+
+// Filière de soins CNAM (Décret 2007-1367).
+enum CarePathway {
+  CARE_PATHWAY_UNSPECIFIED = 0;
+  // Filière publique (carte bleue). SOAP : PUBLIQUE.
+  CARE_PATHWAY_PUBLIC = 1;
+  // Filière privée, médecin de famille obligatoire, tiers payant (carte jaune). SOAP : PRIVEE.
+  CARE_PATHWAY_PRIVATE = 2;
+  // Système de remboursement des frais (carte verte). SOAP : REMBOURSEMENT.
+  CARE_PATHWAY_REIMBURSEMENT = 3;
+}
+
+// Motif de fermeture des droits.
+enum ClosureReason {
+  CLOSURE_REASON_UNSPECIFIED = 0;
+  // SOAP : COTISATIONS_INSUFFISANTES.
+  CLOSURE_REASON_INSUFFICIENT_CONTRIBUTIONS = 1;
+  // SOAP : AFFILIATION_SUSPENDUE.
+  CLOSURE_REASON_AFFILIATION_SUSPENDED = 2;
+  // SOAP : RADIATION.
+  CLOSURE_REASON_STRUCK_OFF = 3;
+  // SOAP : AUTRE.
+  CLOSURE_REASON_OTHER = 4;
+}
+
+// Qualité du bénéficiaire vis-à-vis de l'assuré social.
+enum BeneficiaryRole {
+  BENEFICIARY_ROLE_UNSPECIFIED = 0;
+  // SOAP : ASSURE_SOCIAL.
+  BENEFICIARY_ROLE_INSURED = 1;
+  // SOAP : CONJOINT.
+  BENEFICIARY_ROLE_SPOUSE = 2;
+  // SOAP : ENFANT.
+  BENEFICIARY_ROLE_CHILD = 3;
+  // SOAP : ASCENDANT.
+  BENEFICIARY_ROLE_ASCENDANT = 4;
+}
+
+// Catégorie de prestation ; détermine le taux de prise en charge (Décret 2007-1367, art. 13).
+enum PrestationType {
+  PRESTATION_TYPE_UNSPECIFIED = 0;
+  // Consultation : 70 %.
+  PRESTATION_TYPE_CONSULTATION = 1;
+  // Acte médical : 80 %. SOAP : ACTE_MEDICAL.
+  PRESTATION_TYPE_MEDICAL_ACT = 2;
+  // Acte paramédical : 70 %. SOAP : PARAMEDICAL.
+  PRESTATION_TYPE_PARAMEDICAL = 3;
+  // Radiologie : 75 %. SOAP : RADIOLOGIE.
+  PRESTATION_TYPE_RADIOLOGY = 4;
+  // Biologie : 75 %. SOAP : BIOLOGIE.
+  PRESTATION_TYPE_BIOLOGY = 5;
+  // Soins dentaires : 50 %. SOAP : DENTAIRE.
+  PRESTATION_TYPE_DENTAL = 6;
+  // Médicament vital : 100 % du tarif de référence. SOAP : MEDICAMENT_V.
+  PRESTATION_TYPE_MEDICINE_V = 7;
+  // Médicament essentiel : 85 %. SOAP : MEDICAMENT_E.
+  PRESTATION_TYPE_MEDICINE_E = 8;
+  // Médicament intermédiaire : 40 %. SOAP : MEDICAMENT_I.
+  PRESTATION_TYPE_MEDICINE_I = 9;
+  // Transport sanitaire médicalisé : 100 % hors plafond. SOAP : TRANSPORT_SANITAIRE.
+  PRESTATION_TYPE_MEDICAL_TRANSPORT = 10;
+}
+
+// Lettre-clé de la nomenclature CNAM (valeurs 2021 dans le jeu de données de référence).
+enum KeyLetter {
+  KEY_LETTER_UNSPECIFIED = 0;
+  // Consultation du généraliste (30,000 TND).
+  KEY_LETTER_C = 1;
+  // Consultation du spécialiste (45,000 TND). SOAP : Cs.
+  KEY_LETTER_CS = 2;
+  // Acte ambulatoire coté en KE (3,000 TND par KE).
+  KEY_LETTER_KE = 3;
+  // Acte ambulatoire coté en KC (6,000 TND par KC).
+  KEY_LETTER_KC = 4;
+  // Imagerie cotée en Z (1,500 TND).
+  KEY_LETTER_Z = 5;
+  // Imagerie cotée en E (6,000 TND).
+  KEY_LETTER_E = 6;
+  // Consultation du dentiste (30,000 TND). SOAP : Cd.
+  KEY_LETTER_CD = 7;
+  // Consultation du dentiste spécialiste (45,000 TND). SOAP : Cds.
+  KEY_LETTER_CDS = 8;
+  // Acte dentaire (3,000 TND).
+  KEY_LETTER_D = 9;
+  // Lettre S (10,000 TND ; signification non publiée).
+  KEY_LETTER_S = 10;
+  // Lettre I (20,000 TND ; signification non publiée).
+  KEY_LETTER_I = 11;
+  // Biologie médicale (0,280 TND).
+  KEY_LETTER_B = 12;
+  // Anatomie et cytologie pathologiques (0,280 TND).
+  KEY_LETTER_P = 13;
+  // Prélèvement biologique (1,500 TND).
+  KEY_LETTER_APB = 14;
+  // Séance de kinésithérapie, forfait (11,500 TND). SOAP : KINE_SEANCE.
+  KEY_LETTER_KINE_SESSION = 15;
+  // Acte au forfait, sans lettre-clé (ex. transport sanitaire). SOAP : FORFAIT.
+  KEY_LETTER_FLAT_FEE = 16;
+}
+
+// Classe du médicament dans la liste V/E/I de la CNAM.
+enum MedicineCategory {
+  MEDICINE_CATEGORY_UNSPECIFIED = 0;
+  // Vital : 100 %.
+  MEDICINE_CATEGORY_V = 1;
+  // Essentiel : 85 %.
+  MEDICINE_CATEGORY_E = 2;
+  // Intermédiaire : 40 %.
+  MEDICINE_CATEGORY_I = 3;
+  // Hors régime de base. SOAP : NON_REMBOURSABLE.
+  MEDICINE_CATEGORY_NOT_REIMBURSABLE = 4;
+}
+
+// État d'une décision APCI.
+enum ApciStatus {
+  APCI_STATUS_UNSPECIFIED = 0;
+  // SOAP : ACCORDEE.
+  APCI_STATUS_GRANTED = 1;
+  // SOAP : REFUSEE.
+  APCI_STATUS_REFUSED = 2;
+  // SOAP : EN_COURS.
+  APCI_STATUS_PENDING = 3;
+  // SOAP : EXPIREE.
+  APCI_STATUS_EXPIRED = 4;
+}
+
+// Nature d'une ligne de décompte.
+enum LineKind {
+  LINE_KIND_UNSPECIFIED = 0;
+  // Acte.
+  LINE_KIND_ACT = 1;
+  // Médicament.
+  LINE_KIND_MEDICINE = 2;
+}
+
+// Prise en charge la plus avantageuse pour l'assuré (plus faible reste à charge).
+enum ComparisonOutcome {
+  COMPARISON_OUTCOME_UNSPECIFIED = 0;
+  COMPARISON_OUTCOME_A = 1;
+  COMPARISON_OUTCOME_B = 2;
+  COMPARISON_OUTCOME_EQUIVALENT = 3;
+}
+
+// Sexe administratif.
+enum Sex {
+  SEX_UNSPECIFIED = 0;
+  SEX_MALE = 1;
+  SEX_FEMALE = 2;
+}
+
+// Sévérité d'une allergie.
+enum AllergySeverity {
+  ALLERGY_SEVERITY_UNSPECIFIED = 0;
+  // SOAP : LEGERE.
+  ALLERGY_SEVERITY_MILD = 1;
+  // SOAP : MODEREE.
+  ALLERGY_SEVERITY_MODERATE = 2;
+  // SOAP : SEVERE.
+  ALLERGY_SEVERITY_SEVERE = 3;
+}
+
+// ---------------------------------------------------------------------------
+// Messages partagés
+// ---------------------------------------------------------------------------
+
+// Plafond annuel des soins ambulatoires (filières privée et remboursement).
+// Invariant : remaining_millimes = ceiling_millimes − consumed_millimes.
+message AnnualCeiling {
+  int64 ceiling_millimes = 1;
+  int64 consumed_millimes = 2;
+  int64 remaining_millimes = 3;
+}
+
+// Décision APCI (Affection Prise en Charge Intégralement : 100 % hors plafond).
+message ApciDecision {
+  // Numéro de décision, ex. « APCI-2025-0001 ».
+  string decision_number = 1;
+  // Code APCI : 1 à 24 (liste officielle CNAM).
+  int32 apci_code = 2;
+  // Libellé officiel de l'affection.
+  string label = 3;
+  // Diagnostic CIM-10, ex. « I50.9 ».
+  string icd10_code = 4;
+  // Date de début « AAAA-MM-JJ ».
+  string start_date = 5;
+  // Durée en mois.
+  int32 duration_months = 6;
+  ApciStatus status = 7;
+  // Code conventionnel du médecin traitant.
+  string treating_doctor_code = 8;
+}
+
+// Mention de certification apposée par le système CNAM/DPI.
+message Certification {
+  // Organisme certificateur.
+  string certified_by = 1;
+  google.protobuf.Timestamp certified_at = 2;
+  // Référence unique de l'extraction certifiée.
+  string reference = 3;
+}
+
+// ---------------------------------------------------------------------------
+// CheckCoverage
+// ---------------------------------------------------------------------------
+
+// Requête de vérification de couverture.
+message CheckCoverageRequest {
+  // Patient (identifiant plateforme).
+  string patient_id = 1 [(buf.validate.field).string.uuid = true];
+  // Date des soins « AAAA-MM-JJ ».
+  string care_date = 2 [(buf.validate.field).string.pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"];
+  // Code conventionnel du prestataire qui interroge la CNAM, ex. « CNV-ETB-0001 ».
+  string provider_code = 3 [(buf.validate.field).string.pattern = "^[0-9A-Z][0-9A-Z/-]{3,19}$"];
+  // Type de prestation envisagé (détermine le taux renvoyé).
+  PrestationType prestation_type = 4 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Qualité du bénéficiaire ; UNSPECIFIED = assuré social lui-même.
+  BeneficiaryRole beneficiary_role = 5 [(buf.validate.field).enum.defined_only = true];
+  // Rang du bénéficiaire (0 pour l'assuré et le conjoint).
+  uint32 beneficiary_rank = 6 [(buf.validate.field).uint32.lte = 20];
+}
+
+// Situation de couverture d'un patient.
+message Coverage {
+  string patient_id = 1;
+  // Identifiant unique CNAM ; vide si status = UNKNOWN.
+  string cnam_identifier = 2;
+  CoverageStatus status = 3;
+  // Renseigné si status = CLOSED.
+  ClosureReason closure_reason = 4;
+  CarePathway pathway = 5;
+  // Code conventionnel du médecin de famille (filière privée).
+  string family_doctor_code = 6;
+  // Dernier jour de validité de la carte de soins « AAAA-MM-JJ ».
+  string card_valid_until = 7;
+  // Année administrative du plafond.
+  int32 fiscal_year = 8;
+  // Absent pour la filière publique et si status = UNKNOWN.
+  AnnualCeiling ceiling = 9;
+  // Décisions APCI accordées et en cours de validité.
+  repeated ApciDecision active_apci = 10;
+  PrestationType prestation_type = 11;
+  // Taux de droit commun pour le type de prestation (0 à 100) ; 100 % hors plafond si le soin relève d'une APCI.
+  int32 applicable_rate_percent = 12;
+  // Vrai si ce type de prestation n'est pas imputé sur le plafond.
+  bool outside_ceiling = 13;
+  google.protobuf.Timestamp checked_at = 14;
+}
+
+// Réponse de vérification de couverture.
+message CheckCoverageResponse {
+  Coverage coverage = 1;
+}
+
+// ---------------------------------------------------------------------------
+// IssueCareSheet
+// ---------------------------------------------------------------------------
+
+// Acte facturé.
+message CareAct {
+  // Code de l'acte, ex. « CS-URG », « ECG ».
+  string act_code = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+  }];
+  // Libellé facultatif.
+  string label = 2 [(buf.validate.field).string.max_len = 200];
+  PrestationType prestation_type = 3 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  KeyLetter key_letter = 4 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+  // Coefficient de l'acte (ex. 10 pour KE 10).
+  double coefficient = 5 [(buf.validate.field).double = {
+    gt: 0
+    lte: 9999
+  }];
+  // Honoraires facturés, en millimes.
+  int64 fee_millimes = 6 [(buf.validate.field).int64.gte = 0];
+  // L'acte relève de l'APCI référencée par la feuille.
+  bool apci_related = 7;
+}
+
+// Médicament délivré.
+message MedicineLine {
+  // CODE_PCT du médicament (codes fictifs « PCTF… » dans le jeu de données).
+  string pct_code = 1 [(buf.validate.field).string.pattern = "^[0-9A-Z]{4,12}$"];
+  uint32 quantity = 2 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 999
+  }];
+  // La vignette est jointe.
+  bool sticker_attached = 3;
+  // Référence d'accord préalable, si le médicament y est soumis.
+  string prior_approval_reference = 4 [(buf.validate.field).string.max_len = 64];
+  bool apci_related = 5;
+}
+
+// Requête d'émission d'une feuille de soins.
+message IssueCareSheetRequest {
+  option (buf.validate.message).cel = {
+    id: "issue_care_sheet.at_least_one_line"
+    message: "au moins un acte ou un médicament est requis"
+    expression: "size(this.acts) + size(this.medicines) > 0"
+  };
+
+  // Clé d'idempotence (référence émetteur SOAP) : identifiant de l'intervention. Un rejeu renvoie la feuille
+  // déjà émise.
+  string idempotency_key = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
+  string patient_id = 2 [(buf.validate.field).string.uuid = true];
+  // Code conventionnel du prestataire.
+  string provider_code = 3 [(buf.validate.field).string.pattern = "^[0-9A-Z][0-9A-Z/-]{3,19}$"];
+  // Date des soins « AAAA-MM-JJ ».
+  string care_date = 4 [(buf.validate.field).string.pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"];
+  // Soins d'urgence : la feuille est émise même si les droits sont fermés (BILLING_STATUS_TO_REGULARIZE).
+  bool emergency = 5;
+  repeated CareAct acts = 6 [(buf.validate.field).repeated.max_items = 50];
+  repeated MedicineLine medicines = 7 [(buf.validate.field).repeated.max_items = 50];
+  // Décision APCI à laquelle se rattachent les lignes apci_related.
+  optional string apci_decision_number = 8 [(buf.validate.field).string.pattern = "^APCI-[0-9]{4}-[0-9]{4}$"];
+}
+
+// Décompte d'une ligne. Invariant : cnam_share_millimes + out_of_pocket_millimes = billed_millimes.
+message Adjudication {
+  LineKind kind = 1;
+  // Code de l'acte ou CODE_PCT.
+  string code = 2;
+  PrestationType prestation_type = 3;
+  int64 billed_millimes = 4;
+  // Base de remboursement : min(facturé, tarif conventionnel) ou tarif de référence × quantité.
+  int64 reimbursement_base_millimes = 5;
+  int32 rate_percent = 6;
+  int64 cnam_share_millimes = 7;
+  int64 out_of_pocket_millimes = 8;
+  bool outside_ceiling = 9;
+}
+
+// Feuille de soins certifiée. Invariant : total_millimes = cnam_share_millimes + copayment_millimes.
+message CareSheet {
+  // Numéro du bulletin de soins, ex. « BS-2026-000101 ».
+  string care_sheet_number = 1;
+  string patient_id = 2;
+  google.protobuf.Timestamp issued_at = 3;
+  int64 total_millimes = 4;
+  // Part prise en charge par la CNAM (0 si « à régulariser »).
+  int64 cnam_share_millimes = 5;
+  // Ticket modérateur : part restant à la charge de l'assuré.
+  int64 copayment_millimes = 6;
+  // Reliquat du plafond après imputation ; absent pour la filière publique.
+  optional int64 remaining_after_millimes = 7;
+  bool outside_ceiling = 8;
+  BillingStatus billing_status = 9;
+  repeated Adjudication lines = 10;
+  // Document XML certifié, signé par la CNAM (XMLDSig enveloppée), tel que reçu du service SOAP.
+  bytes signed_document = 11;
+  // Vrai si la signature XMLDSig a été vérifiée par le hub.
+  bool signature_verified = 12;
+}
+
+// Réponse d'émission d'une feuille de soins.
+message IssueCareSheetResponse {
+  CareSheet care_sheet = 1;
+}
+
+// ---------------------------------------------------------------------------
+// GetCertifiedHistory
+// ---------------------------------------------------------------------------
+
+// Requête d'historique certifié (bornes incluses).
+message GetCertifiedHistoryRequest {
+  string patient_id = 1 [(buf.validate.field).string.uuid = true];
+  // Début de période « AAAA-MM-JJ ».
+  string from_date = 2 [(buf.validate.field).string.pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"];
+  // Fin de période « AAAA-MM-JJ ».
+  string to_date = 3 [(buf.validate.field).string.pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"];
+}
+
+// Acte inscrit à l'historique.
+message HistoryAct {
+  // Date de l'acte « AAAA-MM-JJ ».
+  string act_date = 1;
+  string act_code = 2;
+  string label = 3;
+  PrestationType prestation_type = 4;
+  KeyLetter key_letter = 5;
+  double coefficient = 6;
+  string provider_code = 7;
+  // Diagnostic CIM-10 associé, le cas échéant.
+  string icd10_code = 8;
+  string care_sheet_number = 9;
+}
+
+// Diagnostic CIM-10.
+message Diagnosis {
+  string icd10_code = 1;
+  string label = 2;
+  // Date du diagnostic « AAAA-MM-JJ ».
+  string diagnosed_on = 3;
+  // Vrai si le diagnostic fonde une APCI accordée.
+  bool apci = 4;
+}
+
+// Résumé d'un bulletin de soins liquidé.
+message CareSheetSummary {
+  string care_sheet_number = 1;
+  // Date des soins « AAAA-MM-JJ ».
+  string care_date = 2;
+  // Date de dépôt « AAAA-MM-JJ ».
+  string filed_on = 3;
+  string provider_code = 4;
+  int64 total_millimes = 5;
+  int64 cnam_share_millimes = 6;
+  int64 copayment_millimes = 7;
+  bool outside_ceiling = 8;
+  BillingStatus billing_status = 9;
+  // Code d'erreur CNAM si la feuille a été rejetée (ex. « DELAI_DEPOT_DEPASSE »).
+  string rejection_reason = 10;
+}
+
+// Historique médical certifié.
+message GetCertifiedHistoryResponse {
+  string patient_id = 1;
+  string from_date = 2;
+  string to_date = 3;
+  repeated HistoryAct acts = 4;
+  repeated Diagnosis diagnoses = 5;
+  repeated CareSheetSummary care_sheets = 6;
+  repeated ApciDecision apci_decisions = 7;
+  int32 fiscal_year = 8;
+  // Consommation du plafond de l'exercice ; absent pour la filière publique.
+  AnnualCeiling ceiling = 9;
+  Certification certification = 10;
+}
+
+// ---------------------------------------------------------------------------
+// ComparePrestations
+// ---------------------------------------------------------------------------
+
+// Prestation à simuler : un acte (key_letter + coefficient) ou un médicament (pct_code + quantity).
+message Prestation {
+  // Libellé facultatif repris dans la réponse.
+  string label = 1 [(buf.validate.field).string.max_len = 200];
+  PrestationType prestation_type = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: [0]
+  }];
+
+  oneof item {
+    option (buf.validate.oneof).required = true;
+
+    ActItem act = 3;
+    MedicineItem medicine = 4;
+  }
+
+  // Montant facturé, en millimes.
+  int64 billed_millimes = 5 [(buf.validate.field).int64.gte = 0];
+  // Simuler la prestation comme liée à une APCI active.
+  bool apci_related = 6;
+
+  // Acte coté par lettre-clé.
+  message ActItem {
+    KeyLetter key_letter = 1 [(buf.validate.field).enum = {
+      defined_only: true
+      not_in: [0]
+    }];
+    double coefficient = 2 [(buf.validate.field).double = {
+      gt: 0
+      lte: 9999
+    }];
+  }
+
+  // Médicament.
+  message MedicineItem {
+    string pct_code = 1 [(buf.validate.field).string.pattern = "^[0-9A-Z]{4,12}$"];
+    uint32 quantity = 2 [(buf.validate.field).uint32 = {
+      gte: 1
+      lte: 999
+    }];
+  }
+}
+
+// Requête de comparaison de deux prises en charge.
+message ComparePrestationsRequest {
+  string patient_id = 1 [(buf.validate.field).string.uuid = true];
+  Prestation prestation_a = 2 [(buf.validate.field).required = true];
+  Prestation prestation_b = 3 [(buf.validate.field).required = true];
+}
+
+// Garantie calculée. Invariant : cnam_share_millimes + out_of_pocket_millimes = billed_millimes.
+message Guarantee {
+  string label = 1;
+  PrestationType prestation_type = 2;
+  int64 billed_millimes = 3;
+  int32 rate_percent = 4;
+  int64 reimbursement_base_millimes = 5;
+  int64 cnam_share_millimes = 6;
+  int64 out_of_pocket_millimes = 7;
+  bool outside_ceiling = 8;
+  // Vrai si la part CNAM a été réduite au reliquat du plafond.
+  bool capped_by_ceiling = 9;
+}
+
+// Comparaison des garanties de deux prises en charge (simulation sans effet sur le plafond).
+message ComparePrestationsResponse {
+  string patient_id = 1;
+  CarePathway pathway = 2;
+  Guarantee guarantee_a = 3;
+  Guarantee guarantee_b = 4;
+  // guarantee_a.cnam_share − guarantee_b.cnam_share (peut être négatif).
+  int64 cnam_share_delta_millimes = 5;
+  // guarantee_a.out_of_pocket − guarantee_b.out_of_pocket (peut être négatif).
+  int64 out_of_pocket_delta_millimes = 6;
+  ComparisonOutcome more_advantageous = 7;
+}
+
+// ---------------------------------------------------------------------------
+// GetPatientRecord
+// ---------------------------------------------------------------------------
+
+// Requête de dossier patient.
+message GetPatientRecordRequest {
+  string patient_id = 1 [(buf.validate.field).string.uuid = true];
+}
+
+// Antécédent médical.
+message MedicalHistoryEntry {
+  string icd10_code = 1;
+  string label = 2;
+  // Date de début « AAAA-MM-JJ » ; vide si inconnue.
+  string since = 3;
+  bool active = 4;
+}
+
+// Allergie connue.
+message Allergy {
+  string substance = 1;
+  string reaction = 2;
+  AllergySeverity severity = 3;
+}
+
+// Traitement en cours.
+message CurrentTreatment {
+  string pct_code = 1;
+  // Nom commercial.
+  string brand_name = 2;
+  // Dénomination commune internationale.
+  string dci = 3;
+  // Code ATC (OMS), ex. « C07AB07 ».
+  string atc_code = 4;
+  MedicineCategory category = 5;
+  // Posologie en clair.
+  string dosage = 6;
+  // Date de début « AAAA-MM-JJ ».
+  string since = 7;
+}
+
+// Résumé certifié du Dossier Patient Informatisé (DPI).
+message PatientRecord {
+  string patient_id = 1;
+  string cnam_identifier = 2;
+  string family_name = 3;
+  string given_name = 4;
+  // Date de naissance « AAAA-MM-JJ ».
+  string birth_date = 5;
+  Sex sex = 6;
+  // Groupe sanguin, ex. « A+ » ; vide si inconnu.
+  string blood_group = 7;
+  repeated MedicalHistoryEntry history = 8;
+  repeated Allergy allergies = 9;
+  repeated CurrentTreatment treatments = 10;
+  repeated ApciDecision apci_decisions = 11;
+  google.protobuf.Timestamp updated_at = 12;
+  Certification certification = 13;
+}
+
+// Réponse de dossier patient.
+message GetPatientRecordResponse {
+  PatientRecord record = 1;
+}
+
+// ---------------------------------------------------------------------------
+// Service
+// ---------------------------------------------------------------------------
+
+// API de couverture consommée par l'orchestrateur (care-orchestrator) ; chaque RPC traduit vers le SOAP CNAM.
+service CoverageService {
+  // Vérifie la couverture d'un patient. Ne renvoie jamais d'erreur pour des droits fermés ou un assuré inconnu
+  // (statuts CLOSED / UNKNOWN) ; UNAVAILABLE si la CNAM est injoignable.
+  rpc CheckCoverage(CheckCoverageRequest) returns (CheckCoverageResponse);
+  // Émet une feuille de soins certifiée et signée. Idempotent sur idempotency_key.
+  // Urgence (emergency = true) : droits fermés -> feuille émise par la CNAM au statut TO_REGULARIZE ; assuré
+  // inconnu de la CNAM -> le hub renvoie une feuille TO_REGULARIZE sans numéro ni document signé
+  // (care_sheet_number et signed_document vides), à régulariser manuellement.
+  rpc IssueCareSheet(IssueCareSheetRequest) returns (IssueCareSheetResponse);
+  // Historique médical certifié sur une période.
+  rpc GetCertifiedHistory(GetCertifiedHistoryRequest) returns (GetCertifiedHistoryResponse);
+  // Compare les garanties de deux prises en charge.
+  rpc ComparePrestations(ComparePrestationsRequest) returns (ComparePrestationsResponse);
+  // Résumé certifié du dossier patient (antécédents, allergies, traitements, APCI).
+  rpc GetPatientRecord(GetPatientRecordRequest) returns (GetPatientRecordResponse);
+}
