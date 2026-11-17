@@ -1,0 +1,16 @@
+# Grafana dashboard provider for the Nabd dashboards (mounted into grafana/otel-lgtm, profile `observability`):
+#   this file → /otel-lgtm/grafana/conf/provisioning/dashboards/nabd.yaml
+#   dashboards/ → /otel-lgtm/nabd-dashboards
+# The JSON files are the source of truth (UI edits are not persisted).
+apiVersion: 1
+
+providers:
+  - name: nabd
+    folder: Nabd
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 30
+    options:
+      path: /otel-lgtm/nabd-dashboards
+      foldersFromFilesStructure: false
