@@ -1,0 +1,16 @@
+# Module Buf des contrats Protobuf de Nabd.
+# Vérification : `npx buf lint` et `npx buf build` depuis ce dossier (voir contracts/scripts/README.md).
+version: v2
+modules:
+  - path: .
+deps:
+  # Règles de validation déclaratives (protovalidate) utilisées dans tous les messages.
+  - buf.build/bufbuild/protovalidate
+lint:
+  use:
+    - STANDARD
+  # Les quelques noms imposés par la spécification de conception (§6.4) qui dérogent aux règles de nommage Buf
+  # sont exemptés au cas par cas par des commentaires `buf:lint:ignore` dans les fichiers .proto.
+breaking:
+  use:
+    - FILE
