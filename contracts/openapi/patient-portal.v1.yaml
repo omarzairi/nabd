@@ -1,0 +1,1789 @@
+openapi: 3.1.0
+info:
+  title: Nabd — API du portail patient
+  version: 1.0.0
+  summary: API REST du service `patient-portal` (S2) de la plateforme Nabd.
+  description: |
+    API REST du **portail patient** de Nabd (نبض, « pouls ») : profil et coordonnées, praticiens et créneaux,
+    rendez-vous, ordonnances, et les deux ressources d'urgence utilisées par l'orchestrateur de prise en charge
+    (créneau d'urgence, envoi d'ambulance).
+
+    ## Conventions
+
+    | Sujet | Règle |
+    |---|---|
+    | Erreurs | **RFC 9457** — toutes les réponses d'erreur sont en `application/problem+json`. |
+    | Idempotence | En-tête **`Idempotency-Key`** obligatoire sur les `POST` qui créent une ressource (draft IETF *The Idempotency-Key HTTP Header Field*). Rejouer la même clé avec le même corps renvoie la réponse d'origine ; avec un corps différent → `422` ; requête d'origine encore en cours → `409`. |
+    | Concurrence | **`ETag`** renvoyé sur les lectures unitaires ; **`If-Match`** obligatoire sur `PUT` / `PATCH` (`428` s'il manque, `412` s'il est périmé). |
+    | Pagination | Par curseur opaque (`cursor`, `limit`) ; lien de la page suivante dans l'en-tête **`Link`** (`rel="next"`, RFC 8288) et dans `nextCursor`. |
+    | Identifiants | UUIDv7 (RFC 9562). |
+    | Dates | ISO 8601 en UTC (`2026-11-17T09:30:00Z`) ; dates civiles `AAAA-MM-JJ`. |
+    | Modification partielle | `PATCH` = JSON Merge Patch (RFC 7396), `application/merge-patch+json`. |
+    | Traçabilité | En-têtes W3C `traceparent` propagés ; `traceId` repris dans les problèmes. |
+
+    ## Autorisation
+
+    Jeton porteur JWT émis par Keycloak (realm `nabd`). Rôles : `patient`, `medecin`, `infirmier`, `admin`, et
+    `service` pour les comptes de service (ex. `svc-orchestrator`). Chaque opération indique les rôles admis dans
+    l'extension `x-required-roles`. Un **patient n'accède qu'à ses propres données** : le `patientId` du chemin doit
+    être égal à la revendication `patient_id` du jeton, sinon `403`.
+
+    ## Événements publiés
+
+    Par *outbox transactionnelle* vers Kafka (voir `contracts/asyncapi/nabd-events.v1.yaml`) :
+    `appointment.booked`, `appointment.cancelled`, `ambulance.dispatched`, `ambulance.cancelled`.
+
+    Toutes les données d'exemple sont **fictives** (jeu `contracts/seed/seed-data.yaml`).
+  contact:
+    name: Équipe Nabd — ENICAR
+    url: https://nabd.tn
+    email: contact@nabd.tn
+  license:
+    name: Usage académique
+    identifier: LicenseRef-Academic
+
+servers:
+  - url: http://localhost:8000/api/portal/v1
+    description: Via l'API Gateway (APISIX) — point d'entrée unique en démonstration.
+  - url: http://patient-portal:8083/api/v1
+    description: Accès interne direct (réseau Docker), réservé aux autres services.
+
+tags:
+  - name: Patients
+    description: Profil et coordonnées du patient.
+  - name: Praticiens
+    description: Praticiens et créneaux disponibles.
+  - name: Rendez-vous
+    description: Cycle de vie des rendez-vous (réserver, consulter, déplacer, annuler).
+  - name: Ordonnances
+    description: Historique des ordonnances du patient.
+  - name: Urgences
+    description: Ressources réservées à l'orchestrateur de prise en charge d'urgence (créneau d'urgence, ambulance).
+
+security:
+  - bearerAuth: []
+
+paths:
+  /patients/{patientId}:
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    get:
+      operationId: getPatient
+      summary: Consulter le profil d'un patient
+      description: Renvoie le profil et les coordonnées du patient, avec un `ETag` à présenter lors d'une modification.
+      tags: [Patients]
+      x-required-roles: [patient, medecin, infirmier, admin, service]
+      responses:
+        '200':
+          description: Profil du patient.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Patient'
+              examples:
+                ahmed:
+                  $ref: '#/components/examples/PatientAhmed'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+    patch:
+      operationId: updatePatient
+      summary: Modifier les coordonnées d'un patient
+      description: |
+        Modification partielle par **JSON Merge Patch** (RFC 7396) : seuls les champs présents sont modifiés ;
+        une valeur `null` efface un champ facultatif. Seules les coordonnées sont modifiables (pas l'identité ni
+        l'identifiant CNAM). `If-Match` obligatoire.
+      tags: [Patients]
+      x-required-roles: [patient, admin]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/PatientPatch'
+            examples:
+              nouveauTelephone:
+                summary: Changer de numéro de téléphone et de contact d'urgence
+                value:
+                  phone: '+21620000101'
+                  emergencyContact:
+                    name: Sonia Ben Salah
+                    relationship: Épouse
+                    phone: '+21620000102'
+      responses:
+        '200':
+          description: Profil mis à jour.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Patient'
+              examples:
+                ahmed:
+                  $ref: '#/components/examples/PatientAhmed'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /practitioners:
+    get:
+      operationId: listPractitioners
+      summary: Lister les praticiens
+      description: Liste paginée des praticiens, filtrable par spécialité.
+      tags: [Praticiens]
+      x-required-roles: [patient, medecin, infirmier, admin, service]
+      parameters:
+        - name: specialty
+          in: query
+          description: Filtrer par spécialité.
+          schema:
+            $ref: '#/components/schemas/Specialty'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page de praticiens.
+          headers:
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PractitionerPage'
+              examples:
+                cardiologues:
+                  summary: Cardiologues
+                  value:
+                    items:
+                      - id: 0190a000-0000-7000-8001-000000000001
+                        title: Dr
+                        givenName: Karim
+                        familyName: Belhadj
+                        role: PHYSICIAN
+                        specialty: CARDIOLOGY
+                        conventionCode: CNV-MED-0001
+                        acceptsTeleconsultation: true
+                    nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /practitioners/{practitionerId}/slots:
+    parameters:
+      - $ref: '#/components/parameters/PractitionerId'
+    get:
+      operationId: listPractitionerSlots
+      summary: Lister les créneaux d'un praticien
+      description: |
+        Créneaux du praticien sur l'intervalle `[from, to[` (31 jours au plus). Par défaut, seuls les créneaux
+        libres (`FREE`) sont renvoyés.
+      tags: [Praticiens]
+      x-required-roles: [patient, medecin, infirmier, admin, service]
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: Début de l'intervalle (inclus), ISO 8601 UTC.
+          schema:
+            type: string
+            format: date-time
+          example: '2026-11-18T00:00:00Z'
+        - name: to
+          in: query
+          required: true
+          description: Fin de l'intervalle (exclue), ISO 8601 UTC.
+          schema:
+            type: string
+            format: date-time
+          example: '2026-11-25T00:00:00Z'
+        - name: status
+          in: query
+          description: Statut des créneaux recherchés.
+          schema:
+            $ref: '#/components/schemas/SlotStatus'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page de créneaux, triés par date de début croissante.
+          headers:
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SlotPage'
+              examples:
+                creneauxLibres:
+                  summary: Créneaux libres du Dr Belhadj
+                  value:
+                    items:
+                      - id: 0190a000-0000-7000-8002-000000000001
+                        practitionerId: 0190a000-0000-7000-8001-000000000001
+                        start: '2026-11-18T08:00:00Z'
+                        end: '2026-11-18T08:30:00Z'
+                        status: FREE
+                        mode: IN_PERSON
+                        emergencyReserved: false
+                    nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /patients/{patientId}/appointments:
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    get:
+      operationId: listPatientAppointments
+      summary: Lister les rendez-vous d'un patient
+      description: Liste paginée des rendez-vous du patient, du plus récent au plus ancien, filtrable par statut et par période.
+      tags: [Rendez-vous]
+      x-required-roles: [patient, medecin, infirmier, admin, service]
+      parameters:
+        - name: status
+          in: query
+          description: Filtrer par statut.
+          schema:
+            $ref: '#/components/schemas/AppointmentStatus'
+        - name: from
+          in: query
+          description: Ne renvoyer que les rendez-vous débutant à partir de cet instant.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          description: Ne renvoyer que les rendez-vous débutant avant cet instant.
+          schema:
+            type: string
+            format: date-time
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page de rendez-vous.
+          headers:
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppointmentPage'
+              examples:
+                rendezVous:
+                  summary: Rendez-vous d'Ahmed Ben Salah
+                  value:
+                    items:
+                      - id: 0190a000-0000-7000-8003-000000000001
+                        patientId: 0190a000-0000-7000-8000-000000000001
+                        practitionerId: 0190a000-0000-7000-8001-000000000001
+                        slotId: 0190a000-0000-7000-8002-000000000001
+                        start: '2026-11-18T08:00:00Z'
+                        end: '2026-11-18T08:30:00Z'
+                        status: BOOKED
+                        type: ROUTINE
+                        mode: IN_PERSON
+                        reason: Consultation de suivi — insuffisance cardiaque
+                        createdAt: '2026-11-17T09:00:00Z'
+                        updatedAt: '2026-11-17T09:00:00Z'
+                    nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+    post:
+      operationId: bookAppointment
+      summary: Réserver un rendez-vous
+      description: |
+        Réserve un créneau libre pour le patient. La réservation et l'événement `appointment.booked` sont écrits dans
+        la même transaction (outbox). Si le créneau vient d'être pris → `409`.
+      tags: [Rendez-vous]
+      x-required-roles: [patient, medecin, infirmier, admin]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppointmentCreate'
+            examples:
+              suiviCardiologie:
+                summary: Consultation de suivi en cardiologie
+                value:
+                  slotId: 0190a000-0000-7000-8002-000000000001
+                  reason: Consultation de suivi — insuffisance cardiaque
+                  mode: IN_PERSON
+      responses:
+        '201':
+          description: Rendez-vous réservé.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+              examples:
+                reserve:
+                  $ref: '#/components/examples/AppointmentRoutine'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /appointments/{appointmentId}:
+    parameters:
+      - $ref: '#/components/parameters/AppointmentId'
+    get:
+      operationId: getAppointment
+      summary: Consulter un rendez-vous
+      description: Renvoie le rendez-vous et son `ETag`. Un patient ne peut consulter que ses propres rendez-vous.
+      tags: [Rendez-vous]
+      x-required-roles: [patient, medecin, infirmier, admin, service]
+      responses:
+        '200':
+          description: Rendez-vous.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+              examples:
+                routine:
+                  $ref: '#/components/examples/AppointmentRoutine'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+    put:
+      operationId: updateAppointment
+      summary: Modifier ou déplacer un rendez-vous
+      description: |
+        Remplace les champs modifiables du rendez-vous (créneau, motif, modalité). Changer de `slotId` libère
+        l'ancien créneau et réserve le nouveau dans la même transaction. `If-Match` obligatoire. Un rendez-vous
+        annulé ou terminé n'est plus modifiable (`409`).
+      tags: [Rendez-vous]
+      x-required-roles: [patient, medecin, infirmier, admin]
+      parameters:
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppointmentUpdate'
+            examples:
+              deplacer:
+                summary: Déplacer le rendez-vous sur un autre créneau
+                value:
+                  slotId: 0190a000-0000-7000-8002-000000000002
+                  reason: Consultation de suivi — insuffisance cardiaque
+                  mode: IN_PERSON
+      responses:
+        '200':
+          description: Rendez-vous mis à jour.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+              examples:
+                routine:
+                  $ref: '#/components/examples/AppointmentRoutine'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '412':
+          $ref: '#/components/responses/PreconditionFailed'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+    delete:
+      operationId: cancelAppointment
+      summary: Annuler un rendez-vous
+      description: |
+        Annule le rendez-vous (statut `CANCELLED`), libère le créneau et publie `appointment.cancelled`. Le
+        rendez-vous reste consultable. Opération **idempotente** : annuler un rendez-vous déjà annulé renvoie `204`.
+        Utilisée par l'orchestrateur comme **compensation** d'un créneau d'urgence (saga).
+      tags: [Rendez-vous]
+      x-required-roles: [patient, medecin, infirmier, admin, service]
+      parameters:
+        - name: reason
+          in: query
+          description: Motif d'annulation (facultatif).
+          schema:
+            type: string
+            maxLength: 500
+          example: Fausse alerte confirmée par le médecin
+      responses:
+        '204':
+          description: Rendez-vous annulé.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /patients/{patientId}/prescriptions:
+    parameters:
+      - $ref: '#/components/parameters/PatientId'
+    get:
+      operationId: listPatientPrescriptions
+      summary: Lister les ordonnances d'un patient
+      description: |
+        Historique paginé des ordonnances, de la plus récente à la plus ancienne. Chaque ligne porte le `CODE_PCT`
+        (fictif dans le jeu de données), la DCI et la catégorie CNAM V/E/I.
+      tags: [Ordonnances]
+      x-required-roles: [patient, medecin, infirmier, admin, service]
+      parameters:
+        - name: status
+          in: query
+          description: Filtrer par statut.
+          schema:
+            $ref: '#/components/schemas/PrescriptionStatus'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Page d'ordonnances.
+          headers:
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrescriptionPage'
+              examples:
+                ordonnances:
+                  summary: Ordonnance en cours d'Ahmed Ben Salah
+                  value:
+                    items:
+                      - id: 0190a000-0000-7000-8004-000000000001
+                        patientId: 0190a000-0000-7000-8000-000000000001
+                        prescriberId: 0190a000-0000-7000-8001-000000000001
+                        prescriberConventionCode: CNV-MED-0001
+                        issuedAt: '2026-10-28T14:05:00Z'
+                        validUntil: '2027-01-28'
+                        status: ACTIVE
+                        apciRelated: true
+                        lines:
+                          - lineNumber: 1
+                            codePct: PCTF000001
+                            brandName: BISONABD 5 mg
+                            dci: Bisoprolol
+                            atcCode: C07AB07
+                            category: E
+                            dosage: 1 comprimé le matin
+                            durationDays: 90
+                            quantity: 3
+                            priorApprovalRequired: false
+                          - lineNumber: 2
+                            codePct: PCTF000002
+                            brandName: FURONABD 40 mg
+                            dci: Furosémide
+                            atcCode: C03CA01
+                            category: V
+                            dosage: 1 comprimé le matin
+                            durationDays: 90
+                            quantity: 3
+                            priorApprovalRequired: false
+                    nextCursor: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /emergency/appointments:
+    post:
+      operationId: bookEmergencyAppointment
+      summary: Réserver un créneau d'urgence
+      description: |
+        **Usage orchestrateur** (étape `EMERGENCY_APPOINTMENT` du processus de prise en charge) : réserve le premier
+        créneau disponible — créneaux d'urgence réservés compris — pour une téléconsultation d'urgence. Le praticien
+        est choisi par `practitionerId` ou, à défaut, par `specialty`. Publie `appointment.booked` (type `EMERGENCY`).
+        Appeler avec `Idempotency-Key` = `{interventionId}:emergency-appointment` pour que les réessais de l'activité
+        Temporal ne créent jamais deux rendez-vous. Compensation : `DELETE /appointments/{appointmentId}`.
+      tags: [Urgences]
+      x-required-roles: [service]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmergencyAppointmentRequest'
+            examples:
+              tachycardie:
+                summary: Téléconsultation d'urgence pour Leila Mansouri (tachycardie)
+                value:
+                  patientId: 0190a000-0000-7000-8000-000000000004
+                  alertId: 0190a000-0000-7000-8005-000000000004
+                  interventionId: 0190a000-0000-7000-8005-000000000004
+                  specialty: CARDIOLOGY
+                  mode: TELECONSULTATION
+                  reason: Tachycardie persistante — NEWS2 = 5 (risque moyen)
+      responses:
+        '201':
+          description: Créneau d'urgence réservé.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Appointment'
+              examples:
+                urgence:
+                  $ref: '#/components/examples/AppointmentEmergency'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /emergency/ambulance-dispatches:
+    post:
+      operationId: dispatchAmbulance
+      summary: Dépêcher une ambulance
+      description: |
+        **Usage orchestrateur** (étape `AMBULANCE_DISPATCH`) : affecte une ambulance disponible au domicile du patient
+        (ou à `pickupAddress`). Publie `ambulance.dispatched`. Aucune ambulance disponible → `409`.
+        Appeler avec `Idempotency-Key` = `{interventionId}:ambulance-dispatch`.
+        Compensation : `POST /emergency/ambulance-dispatches/{dispatchId}/cancel`.
+      tags: [Urgences]
+      x-required-roles: [service]
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AmbulanceDispatchRequest'
+            examples:
+              infarctus:
+                summary: Ambulance pour Ahmed Ben Salah (suspicion d'événement cardiaque)
+                value:
+                  patientId: 0190a000-0000-7000-8000-000000000001
+                  alertId: 0190a000-0000-7000-8005-000000000001
+                  interventionId: 0190a000-0000-7000-8005-000000000001
+                  priority: P1
+                  reason: Suspicion d'événement cardiaque — NEWS2 = 9 (risque élevé)
+      responses:
+        '201':
+          description: Ambulance dépêchée.
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AmbulanceDispatch'
+              examples:
+                depechee:
+                  $ref: '#/components/examples/DispatchActive'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableContent'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /emergency/ambulance-dispatches/{dispatchId}:
+    parameters:
+      - $ref: '#/components/parameters/DispatchId'
+    get:
+      operationId: getAmbulanceDispatch
+      summary: Consulter un envoi d'ambulance
+      description: État courant de l'envoi d'ambulance.
+      tags: [Urgences]
+      x-required-roles: [medecin, infirmier, admin, service]
+      responses:
+        '200':
+          description: Envoi d'ambulance.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AmbulanceDispatch'
+              examples:
+                depechee:
+                  $ref: '#/components/examples/DispatchActive'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+  /emergency/ambulance-dispatches/{dispatchId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/DispatchId'
+    post:
+      operationId: cancelAmbulanceDispatch
+      summary: Annuler un envoi d'ambulance
+      description: |
+        Annule l'envoi (statut `CANCELLED`), libère l'ambulance et publie `ambulance.cancelled`.
+        **Compensation** de la saga (fausse alerte, échec d'une étape ultérieure). Transition d'état **idempotente
+        par nature** : annuler un envoi déjà annulé renvoie `200` avec le même état — l'en-tête `Idempotency-Key`
+        n'est donc pas requis. Un envoi déjà terminé (`COMPLETED`) ne peut plus être annulé (`409`).
+      tags: [Urgences]
+      x-required-roles: [service, admin]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancellationRequest'
+            examples:
+              fausseAlerte:
+                summary: Fausse alerte
+                value:
+                  reason: Fausse alerte confirmée par le Dr Belhadj
+      responses:
+        '200':
+          description: Envoi annulé.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AmbulanceDispatch'
+              examples:
+                annulee:
+                  $ref: '#/components/examples/DispatchCancelled'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        default:
+          $ref: '#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Jeton d'accès OIDC émis par Keycloak (realm `nabd`, audience `nabd-api`). Le service revalide la signature,
+        l'émetteur, l'audience et les rôles (défense en profondeur). Revendications utilisées : `realm_access.roles`
+        et `patient_id` (comptes patients).
+
+  parameters:
+    PatientId:
+      name: patientId
+      in: path
+      required: true
+      description: Identifiant du patient (UUIDv7).
+      schema:
+        $ref: '#/components/schemas/Uuid'
+      example: 0190a000-0000-7000-8000-000000000001
+    PractitionerId:
+      name: practitionerId
+      in: path
+      required: true
+      description: Identifiant du praticien (UUIDv7).
+      schema:
+        $ref: '#/components/schemas/Uuid'
+      example: 0190a000-0000-7000-8001-000000000001
+    AppointmentId:
+      name: appointmentId
+      in: path
+      required: true
+      description: Identifiant du rendez-vous (UUIDv7).
+      schema:
+        $ref: '#/components/schemas/Uuid'
+      example: 0190a000-0000-7000-8003-000000000001
+    DispatchId:
+      name: dispatchId
+      in: path
+      required: true
+      description: Identifiant de l'envoi d'ambulance (UUIDv7).
+      schema:
+        $ref: '#/components/schemas/Uuid'
+      example: 0190a000-0000-7000-8006-000000000001
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        Clé d'idempotence choisie par le client (UUID ou `{interventionId}:{étape}`), unique par opération métier.
+        Conservée 24 h. Absente → `400` ; rejouée avec un corps différent → `422` ; requête d'origine en cours → `409`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+      example: 7f3c1a52-9d4e-4b8a-a1f6-2c5d8e9b0a11
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Valeur de l'`ETag` obtenue à la dernière lecture (concurrence optimiste, RFC 9110).
+      schema:
+        type: string
+      example: '"3"'
+    Cursor:
+      name: cursor
+      in: query
+      description: Curseur opaque de la page demandée (valeur de `nextCursor` de la page précédente).
+      schema:
+        type: string
+        maxLength: 512
+    Limit:
+      name: limit
+      in: query
+      description: Nombre maximal d'éléments par page.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+
+  headers:
+    ETag:
+      description: Version de la ressource (validateur fort), à renvoyer dans `If-Match`.
+      schema:
+        type: string
+      example: '"3"'
+    Location:
+      description: URI de la ressource créée.
+      schema:
+        type: string
+        format: uri-reference
+      example: /api/v1/appointments/0190a000-0000-7000-8003-000000000001
+    Link:
+      description: Lien vers la page suivante (`rel="next"`, RFC 8288) ; absent sur la dernière page.
+      schema:
+        type: string
+      example: </api/v1/practitioners?cursor=eyJvIjoyMH0&limit=20>; rel="next"
+    RetryAfter:
+      description: Délai en secondes avant de réessayer.
+      schema:
+        type: integer
+        minimum: 0
+      example: 30
+
+  responses:
+    BadRequest:
+      description: Requête invalide (validation, en-tête `Idempotency-Key` manquant, paramètre mal formé).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            validation:
+              summary: Erreur de validation
+              value:
+                type: https://nabd.tn/problems/validation-error
+                title: Requête invalide
+                status: 400
+                detail: Un ou plusieurs champs sont invalides.
+                instance: /api/v1/patients/0190a000-0000-7000-8000-000000000001/appointments
+                code: VALIDATION_ERROR
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+                errors:
+                  - field: slotId
+                    message: doit être un UUID
+            cleIdempotenceManquante:
+              summary: En-tête Idempotency-Key manquant
+              value:
+                type: https://nabd.tn/problems/idempotency-key-missing
+                title: Clé d'idempotence manquante
+                status: 400
+                detail: L'en-tête Idempotency-Key est obligatoire pour cette opération.
+                code: IDEMPOTENCY_KEY_MISSING
+    Unauthorized:
+      description: Jeton absent, expiré ou invalide.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            nonAuthentifie:
+              value:
+                type: https://nabd.tn/problems/unauthenticated
+                title: Authentification requise
+                status: 401
+                detail: Le jeton d'accès est absent, expiré ou invalide.
+                code: UNAUTHENTICATED
+    Forbidden:
+      description: Rôle insuffisant, ou ressource n'appartenant pas au patient authentifié.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            autrePatient:
+              summary: Un patient tente d'accéder aux données d'un autre patient
+              value:
+                type: https://nabd.tn/problems/forbidden
+                title: Accès refusé
+                status: 403
+                detail: Vous ne pouvez accéder qu'à vos propres données.
+                code: FORBIDDEN
+    NotFound:
+      description: Ressource introuvable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            introuvable:
+              value:
+                type: https://nabd.tn/problems/not-found
+                title: Ressource introuvable
+                status: 404
+                detail: Aucun rendez-vous ne porte l'identifiant 0190a000-0000-7000-8003-0000000000ff.
+                code: NOT_FOUND
+    Conflict:
+      description: |
+        Conflit d'état : créneau déjà réservé, aucune ambulance disponible, ressource dans un état qui interdit
+        l'opération, ou requête idempotente d'origine encore en cours de traitement.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            creneauIndisponible:
+              summary: Le créneau vient d'être réservé
+              value:
+                type: https://nabd.tn/problems/slot-unavailable
+                title: Créneau indisponible
+                status: 409
+                detail: Le créneau 0190a000-0000-7000-8002-000000000001 n'est plus libre.
+                code: SLOT_UNAVAILABLE
+            aucuneAmbulance:
+              summary: Aucune ambulance disponible
+              value:
+                type: https://nabd.tn/problems/no-ambulance-available
+                title: Aucune ambulance disponible
+                status: 409
+                detail: Toutes les ambulances sont actuellement engagées.
+                code: NO_AMBULANCE_AVAILABLE
+            requeteEnCours:
+              summary: Requête idempotente d'origine encore en cours
+              value:
+                type: https://nabd.tn/problems/idempotency-request-in-progress
+                title: Requête en cours de traitement
+                status: 409
+                detail: Une requête portant la même clé d'idempotence est en cours de traitement.
+                code: IDEMPOTENCY_REQUEST_IN_PROGRESS
+    PreconditionFailed:
+      description: L'`ETag` fourni dans `If-Match` ne correspond plus à la version courante de la ressource.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            versionPerimee:
+              value:
+                type: https://nabd.tn/problems/precondition-failed
+                title: Version périmée
+                status: 412
+                detail: La ressource a été modifiée depuis votre dernière lecture ; relisez-la puis réessayez.
+                code: PRECONDITION_FAILED
+    PreconditionRequired:
+      description: En-tête `If-Match` manquant.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            ifMatchManquant:
+              value:
+                type: https://nabd.tn/problems/precondition-required
+                title: Précondition requise
+                status: 428
+                detail: L'en-tête If-Match est obligatoire pour modifier cette ressource.
+                code: PRECONDITION_REQUIRED
+    UnprocessableContent:
+      description: Clé d'idempotence réutilisée avec un corps de requête différent.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            cleReutilisee:
+              value:
+                type: https://nabd.tn/problems/idempotency-key-reused
+                title: Clé d'idempotence réutilisée
+                status: 422
+                detail: Cette clé d'idempotence a déjà servi pour une requête dont le contenu est différent.
+                code: IDEMPOTENCY_KEY_REUSED
+    TooManyRequests:
+      description: Limite de débit atteinte.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            limiteDebit:
+              value:
+                type: https://nabd.tn/problems/rate-limited
+                title: Trop de requêtes
+                status: 429
+                detail: Limite de débit atteinte ; réessayez dans 30 secondes.
+                code: RATE_LIMITED
+    InternalError:
+      description: Erreur inattendue du serveur.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          examples:
+            erreurInterne:
+              value:
+                type: https://nabd.tn/problems/internal-error
+                title: Erreur interne
+                status: 500
+                detail: Une erreur inattendue est survenue.
+                code: INTERNAL_ERROR
+                traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+
+  examples:
+    PatientAhmed:
+      summary: Ahmed Ben Salah (patient fictif n°1)
+      value:
+        id: 0190a000-0000-7000-8000-000000000001
+        cnamIdentifier: '1987654301'
+        givenName: Ahmed
+        familyName: Ben Salah
+        birthDate: '1959-03-14'
+        sex: MALE
+        service: CARDIOLOGY
+        phone: '+21620000001'
+        email: ahmed.bensalah@nabd.example
+        address:
+          line: 12 rue de la Liberté
+          city: Tunis
+          postalCode: '1002'
+          governorate: Tunis
+        emergencyContact:
+          name: Sonia Ben Salah
+          relationship: Épouse
+          phone: '+21620000011'
+        preferredLanguage: fr
+        attendingPractitionerId: 0190a000-0000-7000-8001-000000000001
+        createdAt: '2026-01-05T08:00:00Z'
+        updatedAt: '2026-10-28T14:05:00Z'
+    AppointmentRoutine:
+      summary: Rendez-vous de suivi en cardiologie
+      value:
+        id: 0190a000-0000-7000-8003-000000000001
+        patientId: 0190a000-0000-7000-8000-000000000001
+        practitionerId: 0190a000-0000-7000-8001-000000000001
+        slotId: 0190a000-0000-7000-8002-000000000001
+        start: '2026-11-18T08:00:00Z'
+        end: '2026-11-18T08:30:00Z'
+        status: BOOKED
+        type: ROUTINE
+        mode: IN_PERSON
+        reason: Consultation de suivi — insuffisance cardiaque
+        createdAt: '2026-11-17T09:00:00Z'
+        updatedAt: '2026-11-17T09:00:00Z'
+    AppointmentEmergency:
+      summary: Téléconsultation d'urgence réservée par l'orchestrateur
+      value:
+        id: 0190a000-0000-7000-8003-000000000004
+        patientId: 0190a000-0000-7000-8000-000000000004
+        practitionerId: 0190a000-0000-7000-8001-000000000001
+        slotId: 0190a000-0000-7000-8002-000000000009
+        start: '2026-11-17T10:30:00Z'
+        end: '2026-11-17T10:45:00Z'
+        status: BOOKED
+        type: EMERGENCY
+        mode: TELECONSULTATION
+        reason: Tachycardie persistante — NEWS2 = 5 (risque moyen)
+        alertId: 0190a000-0000-7000-8005-000000000004
+        interventionId: 0190a000-0000-7000-8005-000000000004
+        createdAt: '2026-11-17T10:21:07Z'
+        updatedAt: '2026-11-17T10:21:07Z'
+    DispatchActive:
+      summary: Ambulance dépêchée
+      value:
+        id: 0190a000-0000-7000-8006-000000000001
+        patientId: 0190a000-0000-7000-8000-000000000001
+        alertId: 0190a000-0000-7000-8005-000000000001
+        interventionId: 0190a000-0000-7000-8005-000000000001
+        ambulanceId: AMB-01
+        status: DISPATCHED
+        priority: P1
+        reason: Suspicion d'événement cardiaque — NEWS2 = 9 (risque élevé)
+        pickupAddress:
+          line: 12 rue de la Liberté
+          city: Tunis
+          postalCode: '1002'
+          governorate: Tunis
+        destination: Hôpital Nabd — Urgences cardiologiques
+        etaMinutes: 8
+        dispatchedAt: '2026-11-17T10:20:42Z'
+    DispatchCancelled:
+      summary: Envoi annulé (compensation)
+      value:
+        id: 0190a000-0000-7000-8006-000000000001
+        patientId: 0190a000-0000-7000-8000-000000000001
+        alertId: 0190a000-0000-7000-8005-000000000001
+        interventionId: 0190a000-0000-7000-8005-000000000001
+        ambulanceId: AMB-01
+        status: CANCELLED
+        priority: P1
+        reason: Suspicion d'événement cardiaque — NEWS2 = 9 (risque élevé)
+        pickupAddress:
+          line: 12 rue de la Liberté
+          city: Tunis
+          postalCode: '1002'
+          governorate: Tunis
+        destination: Hôpital Nabd — Urgences cardiologiques
+        etaMinutes: 8
+        dispatchedAt: '2026-11-17T10:20:42Z'
+        cancelledAt: '2026-11-17T10:23:10Z'
+        cancellationReason: Fausse alerte confirmée par le Dr Belhadj
+
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+      description: Identifiant UUIDv7 (RFC 9562).
+      examples:
+        - 0190a000-0000-7000-8000-000000000001
+
+    Problem:
+      type: object
+      description: |
+        Détail d'un problème (RFC 9457). Les membres `code`, `traceId` et `errors` sont des extensions Nabd.
+      required: [type, title, status]
+      properties:
+        type:
+          type: string
+          format: uri
+          description: URI identifiant le type de problème (`https://nabd.tn/problems/...`).
+        title:
+          type: string
+          description: Résumé court du type de problème, en français.
+        status:
+          type: integer
+          minimum: 400
+          maximum: 599
+          description: Code de statut HTTP.
+        detail:
+          type: string
+          description: Explication propre à cette occurrence.
+        instance:
+          type: string
+          format: uri-reference
+          description: URI de la requête en cause.
+        code:
+          type: string
+          description: Code d'erreur stable, exploitable par programme (ex. `SLOT_UNAVAILABLE`).
+          pattern: '^[A-Z][A-Z0-9_]*$'
+        traceId:
+          type: string
+          description: Identifiant de trace W3C, pour retrouver la requête dans Grafana Tempo.
+        errors:
+          type: array
+          description: Détail des erreurs de validation, champ par champ.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+                description: Chemin du champ en cause.
+              message:
+                type: string
+                description: Message de validation.
+
+    Sex:
+      type: string
+      description: Sexe administratif.
+      enum: [MALE, FEMALE]
+
+    ClinicalService:
+      type: string
+      description: Service hospitalier qui suit le patient.
+      enum: [CARDIOLOGY, PNEUMOLOGY, ENDOCRINOLOGY, GERIATRICS, EMERGENCY]
+
+    Specialty:
+      type: string
+      description: Spécialité du praticien.
+      enum: [CARDIOLOGY, PNEUMOLOGY, FAMILY_MEDICINE, NURSING]
+
+    PhoneNumber:
+      type: string
+      description: Numéro de téléphone au format E.164.
+      pattern: '^\+[1-9][0-9]{7,14}$'
+      examples:
+        - '+21620000001'
+
+    Address:
+      type: object
+      description: Adresse postale.
+      required: [line, city]
+      properties:
+        line:
+          type: string
+          maxLength: 200
+          description: Numéro et voie.
+        city:
+          type: string
+          maxLength: 100
+          description: Ville.
+        postalCode:
+          type: string
+          pattern: '^[0-9]{4}$'
+          description: Code postal tunisien (4 chiffres).
+        governorate:
+          type: string
+          maxLength: 100
+          description: Gouvernorat.
+
+    EmergencyContact:
+      type: object
+      description: Personne à prévenir en cas d'urgence.
+      required: [name, phone]
+      properties:
+        name:
+          type: string
+          maxLength: 150
+          description: Nom complet.
+        relationship:
+          type: string
+          maxLength: 50
+          description: Lien avec le patient (épouse, fils…).
+        phone:
+          $ref: '#/components/schemas/PhoneNumber'
+
+    Patient:
+      type: object
+      description: Profil d'un patient (correspondance FHIR `Patient`, voir `contracts/fhir/mapping-portal.md`).
+      required: [id, cnamIdentifier, givenName, familyName, birthDate, sex, service, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        cnamIdentifier:
+          type: string
+          pattern: '^[0-9A-Z]{10}$'
+          description: Identifiant unique CNAM de l'assuré (hypothèse — 10 caractères). Non modifiable.
+        givenName:
+          type: string
+          description: Prénom.
+        familyName:
+          type: string
+          description: Nom de famille.
+        birthDate:
+          type: string
+          format: date
+          description: Date de naissance.
+        sex:
+          $ref: '#/components/schemas/Sex'
+        service:
+          $ref: '#/components/schemas/ClinicalService'
+        phone:
+          $ref: '#/components/schemas/PhoneNumber'
+        email:
+          type: string
+          format: email
+          description: Adresse électronique.
+        address:
+          $ref: '#/components/schemas/Address'
+        emergencyContact:
+          $ref: '#/components/schemas/EmergencyContact'
+        preferredLanguage:
+          type: string
+          enum: [fr, ar, en]
+          description: Langue préférée pour les communications.
+        attendingPractitionerId:
+          $ref: '#/components/schemas/Uuid'
+          description: Médecin référent du patient sur la plateforme.
+        createdAt:
+          type: string
+          format: date-time
+          description: Date de création du profil.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Date de dernière modification.
+
+    PatientPatch:
+      type: object
+      description: |
+        Document JSON Merge Patch (RFC 7396) limité aux coordonnées. Une valeur `null` efface le champ.
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        phone:
+          oneOf:
+            - $ref: '#/components/schemas/PhoneNumber'
+            - type: 'null'
+        email:
+          type: [string, 'null']
+          format: email
+          description: Adresse électronique.
+        address:
+          oneOf:
+            - $ref: '#/components/schemas/Address'
+            - type: 'null'
+        emergencyContact:
+          oneOf:
+            - $ref: '#/components/schemas/EmergencyContact'
+            - type: 'null'
+        preferredLanguage:
+          type: string
+          enum: [fr, ar, en]
+          description: Langue préférée.
+
+    Practitioner:
+      type: object
+      description: Praticien (correspondance FHIR `Practitioner`).
+      required: [id, givenName, familyName, role, specialty, acceptsTeleconsultation]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        title:
+          type: string
+          description: Civilité ou titre (ex. « Dr »).
+        givenName:
+          type: string
+          description: Prénom.
+        familyName:
+          type: string
+          description: Nom de famille.
+        role:
+          type: string
+          enum: [PHYSICIAN, NURSE]
+          description: Catégorie professionnelle.
+        specialty:
+          $ref: '#/components/schemas/Specialty'
+        conventionCode:
+          type: string
+          pattern: '^[0-9A-Z][0-9A-Z/-]{3,19}$'
+          description: Code conventionnel attribué par la CNAM (hypothèse de format).
+        acceptsTeleconsultation:
+          type: boolean
+          description: Le praticien assure des téléconsultations.
+
+    SlotStatus:
+      type: string
+      description: État d'un créneau.
+      enum: [FREE, BOOKED, BLOCKED]
+
+    ConsultationMode:
+      type: string
+      description: Modalité de la consultation.
+      enum: [IN_PERSON, TELECONSULTATION]
+
+    Slot:
+      type: object
+      description: Créneau horaire d'un praticien (correspondance FHIR `Slot`).
+      required: [id, practitionerId, start, end, status, mode, emergencyReserved]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        practitionerId:
+          $ref: '#/components/schemas/Uuid'
+        start:
+          type: string
+          format: date-time
+          description: Début du créneau (UTC).
+        end:
+          type: string
+          format: date-time
+          description: Fin du créneau (UTC).
+        status:
+          $ref: '#/components/schemas/SlotStatus'
+        mode:
+          $ref: '#/components/schemas/ConsultationMode'
+        emergencyReserved:
+          type: boolean
+          description: Créneau réservé aux urgences — réservable uniquement par `POST /emergency/appointments`.
+
+    AppointmentStatus:
+      type: string
+      description: État d'un rendez-vous.
+      enum: [BOOKED, CANCELLED, COMPLETED]
+
+    AppointmentType:
+      type: string
+      description: "`ROUTINE` : réservé par le patient ou un soignant ; `EMERGENCY` : réservé par l'orchestrateur."
+      enum: [ROUTINE, EMERGENCY]
+
+    Appointment:
+      type: object
+      description: Rendez-vous (correspondance FHIR `Appointment`).
+      required: [id, patientId, practitionerId, slotId, start, end, status, type, mode, createdAt, updatedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        patientId:
+          $ref: '#/components/schemas/Uuid'
+        practitionerId:
+          $ref: '#/components/schemas/Uuid'
+        slotId:
+          $ref: '#/components/schemas/Uuid'
+        start:
+          type: string
+          format: date-time
+          description: Début du rendez-vous (UTC).
+        end:
+          type: string
+          format: date-time
+          description: Fin du rendez-vous (UTC).
+        status:
+          $ref: '#/components/schemas/AppointmentStatus'
+        type:
+          $ref: '#/components/schemas/AppointmentType'
+        mode:
+          $ref: '#/components/schemas/ConsultationMode'
+        reason:
+          type: string
+          maxLength: 500
+          description: Motif de la consultation.
+        alertId:
+          $ref: '#/components/schemas/Uuid'
+          description: Alerte à l'origine du rendez-vous (type `EMERGENCY`).
+        interventionId:
+          $ref: '#/components/schemas/Uuid'
+          description: Intervention d'urgence à l'origine du rendez-vous (type `EMERGENCY`).
+        createdAt:
+          type: string
+          format: date-time
+          description: Date de réservation.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Date de dernière modification.
+        cancelledAt:
+          type: string
+          format: date-time
+          description: Date d'annulation (statut `CANCELLED`).
+        cancellationReason:
+          type: string
+          maxLength: 500
+          description: Motif d'annulation.
+
+    AppointmentCreate:
+      type: object
+      description: Demande de réservation d'un créneau libre.
+      additionalProperties: false
+      required: [slotId, reason]
+      properties:
+        slotId:
+          $ref: '#/components/schemas/Uuid'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Motif de la consultation.
+        mode:
+          $ref: '#/components/schemas/ConsultationMode'
+
+    AppointmentUpdate:
+      type: object
+      description: Représentation complète des champs modifiables d'un rendez-vous (sémantique `PUT`).
+      additionalProperties: false
+      required: [slotId, reason, mode]
+      properties:
+        slotId:
+          $ref: '#/components/schemas/Uuid'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Motif de la consultation.
+        mode:
+          $ref: '#/components/schemas/ConsultationMode'
+
+    MedicineCategory:
+      type: string
+      description: |
+        Classe CNAM du médicament : `V` vital (100 %), `E` essentiel (85 %), `I` intermédiaire (40 %),
+        `NON_REMBOURSABLE` hors régime de base.
+      enum: [V, E, I, NON_REMBOURSABLE]
+
+    PrescriptionStatus:
+      type: string
+      description: État d'une ordonnance.
+      enum: [ACTIVE, COMPLETED, CANCELLED]
+
+    PrescriptionLine:
+      type: object
+      description: Ligne d'ordonnance (correspondance FHIR `MedicationRequest`).
+      required: [lineNumber, codePct, brandName, dci, category, dosage, quantity, priorApprovalRequired]
+      properties:
+        lineNumber:
+          type: integer
+          minimum: 1
+          description: Rang de la ligne dans l'ordonnance.
+        codePct:
+          type: string
+          pattern: '^[0-9A-Z]{4,12}$'
+          description: CODE_PCT du médicament — **fictif** dans le jeu de données (préfixe `PCTF`).
+        brandName:
+          type: string
+          description: Nom commercial (fictif).
+        dci:
+          type: string
+          description: Dénomination commune internationale.
+        atcCode:
+          type: string
+          pattern: '^[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}$'
+          description: Code ATC (OMS) de niveau 5.
+        category:
+          $ref: '#/components/schemas/MedicineCategory'
+        dosage:
+          type: string
+          description: Posologie en clair.
+        durationDays:
+          type: integer
+          minimum: 1
+          description: Durée du traitement en jours.
+        quantity:
+          type: integer
+          minimum: 1
+          description: Nombre de boîtes prescrites.
+        priorApprovalRequired:
+          type: boolean
+          description: Médicament soumis à accord préalable de la CNAM (colonne AP).
+
+    Prescription:
+      type: object
+      description: Ordonnance.
+      required: [id, patientId, prescriberId, issuedAt, status, apciRelated, lines]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        patientId:
+          $ref: '#/components/schemas/Uuid'
+        prescriberId:
+          $ref: '#/components/schemas/Uuid'
+        prescriberConventionCode:
+          type: string
+          description: Code conventionnel du prescripteur (obligatoire sur une ordonnance, convention art. 71).
+        issuedAt:
+          type: string
+          format: date-time
+          description: Date de prescription.
+        validUntil:
+          type: string
+          format: date
+          description: Fin de validité de l'ordonnance.
+        status:
+          $ref: '#/components/schemas/PrescriptionStatus'
+        apciRelated:
+          type: boolean
+          description: Ordonnance liée à une APCI du patient (prise en charge à 100 % hors plafond).
+        lines:
+          type: array
+          minItems: 1
+          description: Lignes de l'ordonnance.
+          items:
+            $ref: '#/components/schemas/PrescriptionLine'
+
+    EmergencyAppointmentRequest:
+      type: object
+      description: Demande de créneau d'urgence émise par l'orchestrateur.
+      additionalProperties: false
+      required: [patientId, alertId, interventionId, reason]
+      properties:
+        patientId:
+          $ref: '#/components/schemas/Uuid'
+        alertId:
+          $ref: '#/components/schemas/Uuid'
+        interventionId:
+          $ref: '#/components/schemas/Uuid'
+        practitionerId:
+          $ref: '#/components/schemas/Uuid'
+          description: Praticien souhaité ; prioritaire sur `specialty`.
+        specialty:
+          $ref: '#/components/schemas/Specialty'
+        mode:
+          $ref: '#/components/schemas/ConsultationMode'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Motif clinique (ex. résumé de l'alerte).
+
+    DispatchPriority:
+      type: string
+      description: "`P1` : urgence vitale ; `P2` : urgence relative."
+      enum: [P1, P2]
+
+    DispatchStatus:
+      type: string
+      description: État d'un envoi d'ambulance.
+      enum: [DISPATCHED, ARRIVED, COMPLETED, CANCELLED]
+
+    AmbulanceDispatchRequest:
+      type: object
+      description: Demande d'envoi d'ambulance émise par l'orchestrateur.
+      additionalProperties: false
+      required: [patientId, alertId, interventionId, priority, reason]
+      properties:
+        patientId:
+          $ref: '#/components/schemas/Uuid'
+        alertId:
+          $ref: '#/components/schemas/Uuid'
+        interventionId:
+          $ref: '#/components/schemas/Uuid'
+        priority:
+          $ref: '#/components/schemas/DispatchPriority'
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Motif clinique.
+        pickupAddress:
+          $ref: '#/components/schemas/Address'
+          description: Lieu de prise en charge ; par défaut l'adresse du patient.
+
+    AmbulanceDispatch:
+      type: object
+      description: Envoi d'ambulance.
+      required: [id, patientId, alertId, interventionId, ambulanceId, status, priority, pickupAddress, etaMinutes, dispatchedAt]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        patientId:
+          $ref: '#/components/schemas/Uuid'
+        alertId:
+          $ref: '#/components/schemas/Uuid'
+        interventionId:
+          $ref: '#/components/schemas/Uuid'
+        ambulanceId:
+          type: string
+          pattern: '^AMB-[0-9]{2}$'
+          description: Ambulance affectée (ex. `AMB-01`).
+        status:
+          $ref: '#/components/schemas/DispatchStatus'
+        priority:
+          $ref: '#/components/schemas/DispatchPriority'
+        reason:
+          type: string
+          description: Motif clinique.
+        pickupAddress:
+          $ref: '#/components/schemas/Address'
+        destination:
+          type: string
+          description: Établissement de destination.
+        etaMinutes:
+          type: integer
+          minimum: 0
+          description: Délai d'arrivée estimé, en minutes.
+        dispatchedAt:
+          type: string
+          format: date-time
+          description: Instant de l'envoi.
+        cancelledAt:
+          type: string
+          format: date-time
+          description: Instant de l'annulation (statut `CANCELLED`).
+        cancellationReason:
+          type: string
+          description: Motif de l'annulation.
+
+    CancellationRequest:
+      type: object
+      description: Motif d'annulation.
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+          description: Motif de l'annulation.
+
+    PractitionerPage:
+      type: object
+      description: Page de praticiens.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          description: Éléments de la page.
+          items:
+            $ref: '#/components/schemas/Practitioner'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'
+
+    SlotPage:
+      type: object
+      description: Page de créneaux.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          description: Éléments de la page.
+          items:
+            $ref: '#/components/schemas/Slot'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'
+
+    AppointmentPage:
+      type: object
+      description: Page de rendez-vous.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          description: Éléments de la page.
+          items:
+            $ref: '#/components/schemas/Appointment'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'
+
+    PrescriptionPage:
+      type: object
+      description: Page d'ordonnances.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          description: Éléments de la page.
+          items:
+            $ref: '#/components/schemas/Prescription'
+        nextCursor:
+          $ref: '#/components/schemas/NextCursor'
+
+    NextCursor:
+      type: [string, 'null']
+      description: Curseur de la page suivante ; `null` sur la dernière page.
