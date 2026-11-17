@@ -55,6 +55,14 @@ const json = (name) => common[name]?.enum;
 const openapi = parse(read('openapi/patient-portal.v1.yaml'));
 const oas = (name) => openapi.components.schemas[name]?.enum;
 
+const oasOf = (file) => {
+  const doc = parse(read(`openapi/${file}`));
+  return (name) => doc.components.schemas[name]?.enum;
+};
+const ai = oasOf('ai-copilot.v1.yaml');
+const simulator = oasOf('device-simulator.v1.yaml');
+const hub = oasOf('integration-hub.v1.yaml');
+
 const xsdText = read('wsdl/cnam.xsd');
 const xsd = (name) => {
   const match = xsdText.match(new RegExp(`<xs:simpleType name="${name}">([\\s\\S]*?)</xs:simpleType>`));
@@ -62,22 +70,23 @@ const xsd = (name) => {
 };
 
 // --- 1. Énumérations partagées -----------------------------------------------------------------------------
-same('AlertType', { proto: telemetry.AlertType, graphql: gql('AlertType'), jsonschema: json('AlertType') });
-same('RiskLevel', { proto: telemetry.ClinicalRisk, graphql: gql('RiskLevel'), jsonschema: json('RiskLevel') });
-same('VitalType', { proto: telemetry.VitalType, graphql: gql('VitalType'), jsonschema: json('VitalType') });
-same('News2Parameter', { proto: telemetry.News2Parameter, graphql: gql('News2Parameter'), jsonschema: json('News2Parameter') });
+same('AlertType', { proto: telemetry.AlertType, graphql: gql('AlertType'), jsonschema: json('AlertType'), 'ai-copilot': ai('AlertType') });
+same('RiskLevel', { proto: telemetry.ClinicalRisk, graphql: gql('RiskLevel'), jsonschema: json('RiskLevel'), 'ai-copilot': ai('RiskLevel') });
+same('VitalType', { proto: telemetry.VitalType, graphql: gql('VitalType'), jsonschema: json('VitalType'), 'ai-copilot': ai('VitalType'), simulator: simulator('VitalType') });
+same('News2Parameter', { proto: telemetry.News2Parameter, graphql: gql('News2Parameter'), jsonschema: json('News2Parameter'), 'ai-copilot': ai('News2Parameter') });
 same('Spo2Scale', { proto: telemetry.Spo2Scale.map((v) => `SCALE_${v}`), graphql: gql('Spo2Scale'), jsonschema: json('Spo2Scale') });
 same('AlertStatus', { proto: telemetry.AlertStatus, graphql: gql('AlertStatus') });
-same('CoverageStatus', { proto: coverage.CoverageStatus, graphql: gql('CoverageStatus'), jsonschema: json('CoverageStatus') });
+same('CoverageStatus', { proto: coverage.CoverageStatus, graphql: gql('CoverageStatus'), jsonschema: json('CoverageStatus'), 'ai-copilot': ai('CoverageStatus') });
 same('BillingStatus', { proto: coverage.BillingStatus, graphql: gql('BillingStatus'), jsonschema: json('BillingStatus') });
 same('CarePathway', { proto: coverage.CarePathway, graphql: gql('CarePathway') });
 same('StepStatus', { jsonschema: json('StepStatus'), graphql: gql('StepStatus') });
 same('InterventionStatus', { jsonschema: json('InterventionStatus'), graphql: gql('InterventionStatus') });
-same('RoutingDecision', { jsonschema: json('RoutingDecision'), graphql: gql('RoutingDecision') });
+same('RoutingDecision', { jsonschema: json('RoutingDecision'), graphql: gql('RoutingDecision'), 'ai-copilot': ai('RoutingDecision') });
+same('Spo2Scale (ai-copilot)', { jsonschema: json('Spo2Scale'), 'ai-copilot': ai('Spo2Scale') });
 same('ConsultationMode', { openapi: oas('ConsultationMode'), jsonschema: json('ConsultationMode') });
 same('AppointmentType', { openapi: oas('AppointmentType'), jsonschema: json('AppointmentType') });
 same('DispatchPriority', { openapi: oas('DispatchPriority'), jsonschema: json('DispatchPriority') });
-same('ClinicalService', { openapi: oas('ClinicalService'), graphql: gql('ClinicalService') });
+same('ClinicalService', { openapi: oas('ClinicalService'), graphql: gql('ClinicalService'), 'ai-copilot': ai('ClinicalService') });
 same('Sex', { openapi: oas('Sex'), graphql: gql('Sex') });
 same('MedicineCategory', { xsd: xsd('CategorieMedicament'), openapi: oas('MedicineCategory'), graphql: gql('MedicineCategory') });
 
@@ -99,6 +108,22 @@ for (const [french, english] of sizes) {
     errors.push(`XSD ${french} (${xsd(french)?.length}) et proto ${english} (${coverage[english]?.length}) n'ont pas le même nombre de valeurs`);
   }
 }
+
+// API REST du hub et du copilote : vocabulaire imposé par la spécification (§6.5, §8.3).
+const rpcNames = ['CHECK_COVERAGE', 'ISSUE_CARE_SHEET', 'GET_CERTIFIED_HISTORY', 'COMPARE_PRESTATIONS', 'GET_PATIENT_RECORD'];
+same('MessageType (hub)', { rpc: rpcNames.flatMap((n) => [`${n}_REQUEST`, `${n}_RESPONSE`]), hub: hub('MessageType') });
+same('IntegrationPattern (hub)', {
+  specification: ['CANONICAL_DATA_MODEL', 'MESSAGE_TRANSLATOR', 'NORMALIZER', 'CONTENT_BASED_ROUTER', 'CONTENT_ENRICHER', 'ANTI_CORRUPTION_LAYER', 'CIRCUIT_BREAKER', 'DEAD_LETTER_CHANNEL'],
+  hub: hub('IntegrationPattern'),
+});
+same('SourceContentType (hub)', {
+  specification: ['application/soap+xml', 'application/xml', 'application/json', 'application/fhir+json', 'application/x-protobuf'],
+  hub: hub('SourceContentType'),
+});
+same('McpTool (ai-copilot)', {
+  specification: ['search_patients', 'get_patient_summary', 'get_latest_vitals', 'list_active_alerts', 'check_cnam_coverage', 'find_available_slots', 'book_appointment', 'get_intervention_status', 'translate_message'],
+  'ai-copilot': ai('McpTool'),
+});
 
 // --- 2. Étapes d'intervention ------------------------------------------------------------------------------
 const canonicalSteps = [
@@ -199,6 +224,7 @@ const known = {
   apci: new Set(seed.cnam.insured.flatMap((i) => i.apciDecisions.map((d) => d.numeroDecision))),
   username: new Set([...seed.keycloak.users.map((u) => u.username), ...seed.keycloak.serviceAccounts.map((s) => s.clientId)]),
 };
+same('Scenario (simulateur)', { simulator: simulator('Scenario'), seed: [...new Set(seed.scenarios.map((s) => s.simulatorScenario))] });
 const patterns = [
   ['patient', /0190a000-0000-7000-8000-[0-9a-f]{12}/g],
   ['staff', /0190a000-0000-7000-8001-[0-9a-f]{12}/g],

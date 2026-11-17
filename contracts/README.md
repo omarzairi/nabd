@@ -10,6 +10,9 @@ vérité** et précèdent le code. Chaque service génère ses types et ses sque
 |---|---|---|---|
 | [`wsdl/`](wsdl/) | `cnam.wsdl`, `cnam.xsd`, exemples validés | `cnam-soap` (S1) | SOAP 1.1 / 1.2, document/literal *wrapped*, WS-Security |
 | [`openapi/`](openapi/) | `patient-portal.v1.yaml`, règles Spectral | `patient-portal` (S2) | REST, OpenAPI 3.1 |
+| [`openapi/`](openapi/) | `integration-hub.v1.yaml` | `integration-hub` (S5) | REST / FHIR R5 (`application/fhir+json`) + laboratoire `/translate`, OpenAPI 3.1 |
+| [`openapi/`](openapi/) | `ai-copilot.v1.yaml` | `ai-copilot` (S7) | REST, OpenAPI 3.1 |
+| [`openapi/`](openapi/) | `device-simulator.v1.yaml` | `device-simulator` (S9) | REST (API de contrôle), OpenAPI 3.1 |
 | [`graphql/`](graphql/) | `clinical-dashboard.graphql` | `clinical-dashboard` (S3) | GraphQL (SDL), abonnements SSE |
 | [`proto/`](proto/) | module Buf : `nabd/telemetry/v1`, `nabd/coverage/v1`, `nabd/events/v1` | `telemetry` (S4), `integration-hub` (S5) | gRPC, Protobuf, protovalidate |
 | [`asyncapi/`](asyncapi/) | `nabd-events.v1.yaml` | tous | Kafka, CloudEvents 1.0 (mode binaire), AsyncAPI 3 |
@@ -24,6 +27,10 @@ vérité** et précèdent le code. Chaque service génère ses types et ses sque
 |---|---|
 | SOAP (`http://nabd.tn/cnam/v1`) | `verifierDroitsCNAM`, `emettreFeuilleDeSoins`, `consulterHistorique`, `comparerPrisesEnCharge`, `consulterDossierPatient` ; faute `cnamFault/codeErreur` |
 | REST (`/api/v1`) | `/patients/{patientId}`, `/practitioners`, `/practitioners/{practitionerId}/slots`, `/patients/{patientId}/appointments`, `/appointments/{appointmentId}`, `/patients/{patientId}/prescriptions`, `/emergency/appointments`, `/emergency/ambulance-dispatches`, `/emergency/ambulance-dispatches/{dispatchId}`, `…/{dispatchId}/cancel` |
+| REST/FHIR hub | `GET /fhir/Patient/{patientId}`, `POST /fhir/CoverageEligibilityRequest/$check`, `GET /fhir/ExplanationOfBenefit?patient=`, `POST /fhir/Claim/$submit`, `POST /translate` |
+| REST copilote IA | `POST /v1/briefings`, `POST /v1/assistant/messages` |
+| REST simulateur | `GET /devices`, `GET /scenarios`, `POST /scenarios/{patientId}` (`CARDIAC_EVENT`, `RESPIRATORY_DISTRESS`, `TACHYCARDIA`, `FALL`, `NORMAL`) |
+| Sondes | `GET /health/live`, `GET /health/ready` (hub, copilote IA, simulateur) |
 | GraphQL | `Query.{patient, patients, careHistory, interventions, intervention}`, `Mutation.{publishInterventionSheet, acknowledgeIntervention, markFalseAlarm}`, `Subscription.{alertRaised, interventionUpdated, vitalsUpdated}` |
 | gRPC | `nabd.telemetry.v1.DeviceGateway.Connect`, `MonitoringService.{WatchVitals, GetVitalsWindow}`, `AlertService.{SubscribeAlerts, AcknowledgeAlert, ListAlerts}` ; `nabd.coverage.v1.CoverageService.{CheckCoverage, IssueCareSheet, GetCertifiedHistory, ComparePrestations, GetPatientRecord}` |
 | Kafka | `nabd.telemetry.vitals.v1`, `nabd.telemetry.alerts.v1`, `nabd.ai.anomalies.v1`, `nabd.portal.appointments.v1`, `nabd.portal.dispatches.v1`, `nabd.care.interventions.v1`, `nabd.care.commands.v1`, `<topic>.dlq.<consommateur>` |
@@ -62,7 +69,8 @@ Types CloudEvents (`ce_type`) :
 - **Identité d'une intervention.** En v1, `interventionId` = `alertId` (identifiant du workflow Temporal).
 - **Une urgence n'est jamais refusée.** Droits fermés : `verifierDroitsCNAM` répond `droitsOuverts = false`
   (réponse normale) ; `emettreFeuilleDeSoins` avec `urgence = true` émet une feuille au statut `A_REGULARISER`.
-- **Erreurs.** SOAP : faute avec `cnamFault/codeErreur` ; REST : RFC 9457 (`application/problem+json`) ;
+- **Erreurs.** SOAP : faute avec `cnamFault/codeErreur` ; REST : RFC 9457 (`application/problem+json`), sauf
+  sous `/fhir/` où l'erreur est une ressource FHIR `OperationOutcome` (`application/fhir+json`) ;
   GraphQL : `extensions.code` (`ErrorCode`) ; gRPC : `google.rpc.Status` + `ErrorInfo`.
 - **Hypothèses.** Les détails CNAM non publiés (format de l'identifiant unique, du numéro de bulletin, des codes
   conventionnels, contenu de la vignette) sont marqués « hypothèse » ; les `CODE_PCT` sont **fictifs** (`PCTF…`).
