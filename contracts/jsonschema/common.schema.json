@@ -84,7 +84,7 @@
     },
     "CoverageStatus": {
       "type": "string",
-      "description": "Résultat de la vérification de couverture CNAM : COVERED (droits ouverts), CLOSED (droits fermés), UNKNOWN (assuré inconnu ou CNAM injoignable).",
+      "description": "Résultat de la vérification de couverture CNAM : COVERED (droits ouverts), CLOSED (droits fermés ou carte de soins expirée), UNKNOWN (assuré inconnu, ou CNAM injoignable après épuisement des tentatives). Dans tous les cas l’urgence est poursuivie.",
       "enum": [
         "COVERED",
         "CLOSED",

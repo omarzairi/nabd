@@ -13,13 +13,24 @@
 //     CNAM (table de correspondance issue du jeu de données de référence).
 //   - Montants en millimes (TND × 1000), entiers : 30,000 TND = 30000.
 //   - Dates civiles au format ISO 8601 « AAAA-MM-JJ ».
-//   - Une urgence n'est jamais refusée : CheckCoverage ne renvoie pas d'erreur pour des droits fermés ou un assuré
-//     inconnu ; il renvoie le statut COVERAGE_STATUS_CLOSED ou COVERAGE_STATUS_UNKNOWN.
 //
-// Erreurs : google.rpc.Status + ErrorInfo { domain: « cnam.nabd.tn », reason: <codeErreur SOAP> }.
+// RÈGLE « une urgence n'est jamais refusée » (spécification §7) — CheckCoverage
+//   Les issues MÉTIER de la vérification ne sont JAMAIS des erreurs gRPC ; elles sont portées par Coverage.status :
+//     droits ouverts                      -> COVERAGE_STATUS_COVERED
+//     droits fermés (réponse SOAP)        -> COVERAGE_STATUS_CLOSED  + closure_reason = motif CNAM
+//     faute SOAP CARTE_EXPIREE            -> COVERAGE_STATUS_CLOSED  + closure_reason = CLOSURE_REASON_CARD_EXPIRED
+//     faute SOAP ASSURE_INCONNU           -> COVERAGE_STATUS_UNKNOWN
+//   Seules les pannes TECHNIQUES sont des erreurs, toutes réessayables :
+//     CNAM injoignable, disjoncteur ouvert -> UNAVAILABLE
+//     délai dépassé                        -> DEADLINE_EXCEEDED
+//   L'orchestrateur réessaie (activité Temporal) ; une fois les tentatives épuisées, il retient lui-même le
+//   statut UNKNOWN et POURSUIT l'intervention (facturation « à régulariser »).
+//   CheckCoverage n'utilise jamais FAILED_PRECONDITION, NOT_FOUND ni PERMISSION_DENIED pour une issue CNAM.
+//
+// Erreurs des AUTRES RPC : google.rpc.Status + ErrorInfo { domain: « cnam.nabd.tn », reason: <codeErreur SOAP> }.
 //   codeErreur SOAP               -> code gRPC
-//   ASSURE_INCONNU                -> NOT_FOUND            (sauf CheckCoverage : statut UNKNOWN)
-//   DROITS_FERMES                 -> FAILED_PRECONDITION  (sauf urgence : feuille « à régulariser »)
+//   ASSURE_INCONNU                -> NOT_FOUND
+//   DROITS_FERMES                 -> FAILED_PRECONDITION  (sauf IssueCareSheet en urgence : feuille « à régulariser »)
 //   CARTE_EXPIREE                 -> FAILED_PRECONDITION
 //   PLAFOND_ATTEINT               -> FAILED_PRECONDITION
 //   DELAI_DEPOT_DEPASSE           -> FAILED_PRECONDITION
@@ -27,7 +38,7 @@
 //   ACCORD_PREALABLE_REQUIS       -> FAILED_PRECONDITION
 //   PRESTATAIRE_NON_CONVENTIONNE  -> PERMISSION_DENIED
 //   MEDICAMENT_NON_REMBOURSABLE   -> FAILED_PRECONDITION
-//   CNAM injoignable / disjoncteur ouvert -> UNAVAILABLE (réessai côté appelant)
+//   CNAM injoignable / disjoncteur ouvert -> UNAVAILABLE ; délai dépassé -> DEADLINE_EXCEEDED (réessai côté appelant)
 //   Violation protovalidate       -> INVALID_ARGUMENT + BadRequest
 
 syntax = "proto3";
@@ -46,9 +57,11 @@ enum CoverageStatus {
   COVERAGE_STATUS_UNSPECIFIED = 0;
   // Droits ouverts à la date des soins.
   COVERAGE_STATUS_COVERED = 1;
-  // Droits fermés (voir closure_reason). L'urgence est poursuivie, facturation « à régulariser ».
+  // Droits fermés ou carte de soins expirée (voir closure_reason). L'urgence est poursuivie, facturation
+  // « à régulariser ».
   COVERAGE_STATUS_CLOSED = 2;
-  // Assuré inconnu de la CNAM. L'urgence est poursuivie, facturation « à régulariser ».
+  // Assuré inconnu, ou CNAM injoignable après épuisement des tentatives (ce second cas est décidé par
+  // l'orchestrateur, jamais renvoyé par le hub). L'urgence est poursuivie, facturation « à régulariser ».
   COVERAGE_STATUS_UNKNOWN = 3;
 }
 
@@ -86,6 +99,8 @@ enum ClosureReason {
   CLOSURE_REASON_STRUCK_OFF = 3;
   // SOAP : AUTRE.
   CLOSURE_REASON_OTHER = 4;
+  // Carte de soins expirée — traduit la faute SOAP CARTE_EXPIREE (pas de valeur MotifFermeture correspondante).
+  CLOSURE_REASON_CARD_EXPIRED = 5;
 }
 
 // Qualité du bénéficiaire vis-à-vis de l'assuré social.
@@ -657,8 +672,9 @@ message GetPatientRecordResponse {
 
 // API de couverture consommée par l'orchestrateur (care-orchestrator) ; chaque RPC traduit vers le SOAP CNAM.
 service CoverageService {
-  // Vérifie la couverture d'un patient. Ne renvoie jamais d'erreur pour des droits fermés ou un assuré inconnu
-  // (statuts CLOSED / UNKNOWN) ; UNAVAILABLE si la CNAM est injoignable.
+  // Vérifie la couverture d'un patient. Aucune issue métier n'est une erreur : droits fermés et carte expirée
+  // -> CLOSED, assuré inconnu -> UNKNOWN. Seules erreurs possibles : INVALID_ARGUMENT, UNAUTHENTICATED,
+  // PERMISSION_DENIED (appelant non autorisé), UNAVAILABLE et DEADLINE_EXCEEDED (CNAM injoignable, réessayable).
   rpc CheckCoverage(CheckCoverageRequest) returns (CheckCoverageResponse);
   // Émet une feuille de soins certifiée et signée. Idempotent sur idempotency_key.
   // Urgence (emergency = true) : droits fermés -> feuille émise par la CNAM au statut TO_REGULARIZE ; assuré
