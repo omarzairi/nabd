@@ -580,6 +580,16 @@ paths:
                             durationDays: 90
                             quantity: 3
                             priorApprovalRequired: false
+                          - lineNumber: 3
+                            codePct: PCTF000003
+                            brandName: RAMINABD 5 mg
+                            dci: Ramipril
+                            atcCode: C09AA05
+                            category: E
+                            dosage: 1 comprimé le soir
+                            durationDays: 90
+                            quantity: 3
+                            priorApprovalRequired: false
                     nextCursor: null
         '400':
           $ref: '#/components/responses/BadRequest'
@@ -602,6 +612,8 @@ paths:
         **Usage orchestrateur** (étape `EMERGENCY_APPOINTMENT` du processus de prise en charge) : réserve le premier
         créneau disponible — créneaux d'urgence réservés compris — pour une téléconsultation d'urgence. Le praticien
         est choisi par `practitionerId` ou, à défaut, par `specialty`. Publie `appointment.booked` (type `EMERGENCY`).
+        Si aucun créneau n'est libre, le portail crée un créneau d'urgence à la volée : **une urgence n'est jamais
+        refusée faute de créneau**.
         Appeler avec `Idempotency-Key` = `{interventionId}:emergency-appointment` pour que les réessais de l'activité
         Temporal ne créent jamais deux rendez-vous. Compensation : `DELETE /appointments/{appointmentId}`.
       tags: [Urgences]
