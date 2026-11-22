@@ -1,0 +1,12 @@
+# protobuf-es generation for the telemetry gRPC client (Connect, gRPC transport).
+# Run from services/clinical-dashboard: `npm run generate:proto` (module = ../../contracts/proto, imports included so
+# that buf/validate/validate.proto is generated too; well-known types come from @bufbuild/protobuf/wkt).
+# The output (src/gen/) is committed: image builds never need the Buf Schema Registry.
+version: v2
+plugins:
+  - local: ["node", "node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es"]
+    out: src/gen
+    include_imports: true
+    opt:
+      - target=ts
+      - import_extension=js
