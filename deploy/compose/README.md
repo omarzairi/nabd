@@ -227,6 +227,16 @@ une valeur par défaut `${VAR:-…}` peuvent être surchargées dans `deploy/com
 | `NABD_GATEWAY_URL`, `NABD_OIDC_AUTHORITY`, `NABD_OIDC_CLIENT_ID`, `NABD_GRAFANA_URL`, `NABD_TEMPORAL_UI_URL`, `NABD_KAFKA_UI_URL` | web | URL publiques `localhost` | écrites dans `/config.js` au démarrage du conteneur |
 | `NABD_DEMO_MODE` | web | `${NABD_DEMO_MODE:-true}` | l'écran de connexion liste les comptes fictifs de démonstration ; `false` hors démonstration |
 
+**Clé de signature CNAM partagée.** Le service ponctuel `cnam-signing-init` (profil `apps`, image JRE Temurin) génère
+une seule fois, dans le volume `cnam-signing`, un keystore PKCS#12 RSA 3072 (`cnam-signing.p12`, alias
+`cnam-nabd-demo`, propriétaire uid 10001, mode 0400) et son certificat PEM (`cnam-signing.crt`, 0444). `cnam-soap`
+signe les feuilles de soins avec ce keystore (`CNAM_SIGNING_KEYSTORE`, `CNAM_SIGNING_KEYSTORE_PASSWORD`,
+`CNAM_SIGNING_KEY_ALIAS`) ; `integration-hub` vérifie la signature avec ce certificat (`CNAM_SIGNING_CERT_PATH`), donc
+l'identité du signataire et pas seulement l'intégrité. Les deux montent le volume en lecture seule sous
+`/run/nabd/signing`. `CNAM_SIGNING_KEYSTORE_PASSWORD` vaut `nabd-demo-signing` par défaut (clé de démonstration) ; le
+changer dans `.env` impose de supprimer le volume (`docker volume rm nabd_cnam-signing` ou `scripts/dev.sh reset --yes`)
+pour régénérer la clé.
+
 Autres réglages : limite mémoire d'`ai-copilot` portée à **320M** (budget du profil `apps` : +64 Mo) ; l'image de
 `clinical-dashboard` est construite avec `NODE_IMAGE=node:24.22.3-alpine3.24` (argument de build), car le client
 Kafka `@platformatic/kafka` exige Node ≥ 22.22.
