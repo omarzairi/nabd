@@ -428,6 +428,7 @@ services:
       # WS-Security UsernameToken users accepted by the SOAP endpoint.
       CNAM_WS_PASSWORD_HUB: ${CNAM_WS_PASSWORD_HUB:?set CNAM_WS_PASSWORD_HUB in deploy/compose/.env}
       CNAM_WS_PASSWORD_GATEWAY: ${CNAM_WS_PASSWORD_GATEWAY:?set CNAM_WS_PASSWORD_GATEWAY in deploy/compose/.env}
+      SEED_DATA_PATH: /app/seed/seed-data.yaml
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
     healthcheck:
       <<: *app-healthcheck
@@ -458,6 +459,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__Portal: Host=postgres;Port=5432;Database=portal;Username=portal;Password=${PORTAL_DB_PASSWORD:?set PORTAL_DB_PASSWORD in deploy/compose/.env}
       KAFKA_BOOTSTRAP: kafka:9092
+      SEED_DATA_PATH: /app/seed/seed-data.yaml
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/health/ready"]
@@ -472,6 +474,9 @@ services:
     build:
       context: ../..
       dockerfile: services/clinical-dashboard/Dockerfile
+      args:
+        # The Kafka client (@platformatic/kafka) needs Node >= 22.22: pinned here so a build never falls below it.
+        NODE_IMAGE: node:24.22.3-alpine3.24
     image: nabd/clinical-dashboard:dev
     depends_on:
       postgres:
@@ -492,6 +497,8 @@ services:
       HUB_BASE_URL: http://integration-hub:8082
       KEYCLOAK_CLIENT_ID: svc-dashboard
       KEYCLOAK_CLIENT_SECRET: ${SVC_DASHBOARD_CLIENT_SECRET:?set SVC_DASHBOARD_CLIENT_SECRET in deploy/compose/.env}
+      SEED_DATA_PATH: /app/contracts/seed/seed-data.yaml
+      LOG_LEVEL: ${LOG_LEVEL:-info}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4000/health/ready"]
@@ -521,6 +528,8 @@ services:
       HTTP_PORT: 8084
       DATABASE_URL: postgres://telemetry:${TELEMETRY_DB_PASSWORD:?set TELEMETRY_DB_PASSWORD in deploy/compose/.env}@postgres:5432/telemetry?sslmode=disable
       KAFKA_BOOTSTRAP: kafka:9092
+      SEED_DATA_PATH: /app/seed-data.yaml
+      LOG_LEVEL: ${LOG_LEVEL:-info}
     healthcheck:
       <<: *app-healthcheck
       # Distroless image: the service binary probes its own /health/ready.
@@ -552,6 +561,8 @@ services:
       CNAM_WS_PASSWORD: ${CNAM_WS_PASSWORD_HUB:?set CNAM_WS_PASSWORD_HUB in deploy/compose/.env}
       KEYCLOAK_CLIENT_ID: svc-hub
       KEYCLOAK_CLIENT_SECRET: ${SVC_HUB_CLIENT_SECRET:?set SVC_HUB_CLIENT_SECRET in deploy/compose/.env}
+      SEED_DATA_PATH: /app/seed/seed-data.yaml
+      FHIR_VALIDATION_ENABLED: ${FHIR_VALIDATION_ENABLED:-false}
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
     healthcheck:
       <<: *app-healthcheck
@@ -590,6 +601,12 @@ services:
       ESCALATION_TIMEOUT: 2m
       KEYCLOAK_CLIENT_ID: svc-orchestrator
       KEYCLOAK_CLIENT_SECRET: ${SVC_ORCHESTRATOR_CLIENT_SECRET:?set SVC_ORCHESTRATOR_CLIENT_SECRET in deploy/compose/.env}
+      SEED_DATA_PATH: /app/seed/seed-data.yaml
+      AI_BRIEFING_TIMEOUT: 10s
+      ALERT_MAX_AGE: 24h
+      # Salt of the patient pseudonym sent to the AI: demo default, set PSEUDONYM_SALT in .env outside the demo.
+      PSEUDONYM_SALT: ${PSEUDONYM_SALT:-nabd-dev-pseudonym-salt}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "/app/care-orchestrator", "healthcheck", "http://127.0.0.1:8085/health/ready"]
@@ -625,13 +642,14 @@ services:
       GATEWAY_BASE_URL: http://api-gateway:9080
       KEYCLOAK_CLIENT_ID: svc-ai
       KEYCLOAK_CLIENT_SECRET: ${SVC_AI_CLIENT_SECRET:?set SVC_AI_CLIENT_SECRET in deploy/compose/.env}
+      SEED_DATA_PATH: /app/seed/seed-data.yaml
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8086/health/ready"]
     deploy:
       resources:
         limits:
-          memory: 256M
+          memory: 320M                     # raised from 256M at the ai-copilot implementer's request (Task 9)
 
   # S8 — MCP server (Python, MCP 2026-07-28 Streamable HTTP), OAuth 2.1 protected resource; token exchange → nabd-api.
   mcp-server:
@@ -653,6 +671,7 @@ services:
       TOKEN_EXCHANGE_AUDIENCE: nabd-api
       KEYCLOAK_CLIENT_ID: svc-mcp
       KEYCLOAK_CLIENT_SECRET: ${SVC_MCP_CLIENT_SECRET:?set SVC_MCP_CLIENT_SECRET in deploy/compose/.env}
+      SEED_DATA_PATH: /app/seed/seed-data.yaml
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8087/health/ready"]
@@ -678,6 +697,8 @@ services:
       TELEMETRY_GRPC_URL: http://telemetry:9090
       KEYCLOAK_CLIENT_ID: svc-simulator
       KEYCLOAK_CLIENT_SECRET: ${SVC_SIMULATOR_CLIENT_SECRET:?set SVC_SIMULATOR_CLIENT_SECRET in deploy/compose/.env}
+      SEED_DATA_PATH: /app/seed-data.yaml
+      LOG_LEVEL: ${LOG_LEVEL:-info}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "/app/device-simulator", "healthcheck", "http://127.0.0.1:8088/health/ready"]
@@ -693,6 +714,15 @@ services:
       context: ../..
       dockerfile: web/Dockerfile
     image: nabd/web:dev
+    environment:
+      # Written into /config.js at container start (web/README.md). Demo mode lists the fictitious demo accounts.
+      NABD_GATEWAY_URL: http://localhost:8000
+      NABD_OIDC_AUTHORITY: http://localhost:8000/auth/realms/nabd
+      NABD_OIDC_CLIENT_ID: nabd-web
+      NABD_GRAFANA_URL: http://localhost:3000
+      NABD_TEMPORAL_UI_URL: http://localhost:8233
+      NABD_KAFKA_UI_URL: http://localhost:8090
+      NABD_DEMO_MODE: ${NABD_DEMO_MODE:-true}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
