@@ -30,8 +30,42 @@ public static class AppointmentEndpoints
             .RequireRoles(PortalAuthorization.CareRoles)
             .AddEndpointFilter<IdempotencyFilter>();
 
+        api.MapPut("/appointments/{appointmentId}", async (
+            string appointmentId, HttpContext http, ContractSchemas contract, AppointmentService appointments, CancellationToken ct) =>
+        {
+            var id = RequestParsing.Uuid(appointmentId, "appointmentId");
+            var precondition = ETags.RequireIfMatch(http.Request);
+            var body = await RequestBody.ReadAsync(http, contract, "AppointmentUpdate");
+            var appointment = await appointments.UpdateAsync(
+                http.Actor(),
+                id,
+                precondition,
+                Guid.Parse(body.RequiredString("slotId")),
+                body.RequiredString("reason"),
+                ContractNames<ConsultationMode>.Parse(body.RequiredString("mode")),
+                ct);
+            http.Response.Headers.ETag = ETags.Format(appointment.Version);
+            return ReadEndpoints.Ok(AppointmentRepresentation.From(appointment));
+        }).Implements("updateAppointment").RequireRoles(PortalAuthorization.CareRoles);
+
+        api.MapDelete("/appointments/{appointmentId}", async (
+            string appointmentId, HttpContext http, AppointmentService appointments, CancellationToken ct) =>
+        {
+            var id = RequestParsing.Uuid(appointmentId, "appointmentId");
+            var reason = RequestParsing.OnlyOne(http.Request.Query["reason"], "reason");
+            if (reason is { Length: > MaxReasonLength })
+            {
+                throw new RequestValidationException("reason", $"ne doit pas dépasser {MaxReasonLength} caractères");
+            }
+
+            await appointments.CancelAsync(http.Actor(), id, string.IsNullOrWhiteSpace(reason) ? null : reason, ct);
+            return Results.NoContent();
+        }).Implements("cancelAppointment", StatusCodes.Status204NoContent).RequireRoles(PortalAuthorization.AllRoles);
+
         return api;
     }
+
+    private const int MaxReasonLength = 500;
 
     internal static string LocationOf(Appointment appointment) => $"{PortalApi.BasePath}/appointments/{appointment.Id}";
 
