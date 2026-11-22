@@ -86,6 +86,7 @@ public static class PortalApi
         var api = app.MapGroup(BasePath);
         api.MapReadEndpoints();
         api.MapAppointmentEndpoints();
+        api.MapPatientEndpoints();
         return app;
     }
 
