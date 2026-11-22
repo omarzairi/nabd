@@ -12,6 +12,7 @@ import (
 	"github.com/nabd/platform/services/telemetry/internal/app"
 	"github.com/nabd/platform/services/telemetry/internal/auth"
 	"github.com/nabd/platform/services/telemetry/internal/domain"
+	"github.com/nabd/platform/services/telemetry/internal/protomap"
 )
 
 func principal(ctx context.Context) (auth.Principal, error) {
@@ -77,7 +78,7 @@ func (m *Monitoring) WatchVitals(req *telemetryv1.WatchVitalsRequest, stream tel
 			if !ok {
 				return nil
 			}
-			if err := stream.Send(VitalToProto(v)); err != nil {
+			if err := stream.Send(protomap.VitalToProto(v)); err != nil {
 				return err
 			}
 		case <-m.shutdown:
@@ -102,11 +103,11 @@ func (m *Monitoring) GetVitalsWindow(ctx context.Context, req *telemetryv1.GetVi
 		return nil, AppError(err)
 	}
 	resp := &telemetryv1.GetVitalsWindowResponse{
-		PatientId: w.PatientID, WindowStart: ts(w.Start), WindowEnd: ts(w.End), News2: News2ToProto(w.News2),
+		PatientId: w.PatientID, WindowStart: protomap.Timestamp(w.Start), WindowEnd: protomap.Timestamp(w.End), News2: protomap.News2ToProto(w.News2),
 		Consciousness: telemetryv1.ConsciousnessLevel(w.Consciousness),
 	}
 	for _, a := range w.Aggregates {
-		resp.Aggregates = append(resp.Aggregates, AggregateToProto(a))
+		resp.Aggregates = append(resp.Aggregates, protomap.AggregateToProto(a))
 	}
 	return resp, nil
 }
@@ -156,7 +157,7 @@ func (a *Alerts) SubscribeAlerts(req *telemetryv1.AlertFilter, stream telemetryv
 				}
 				return nil
 			}
-			if err := stream.Send(AlertToProto(alert)); err != nil {
+			if err := stream.Send(protomap.AlertToProto(alert)); err != nil {
 				return err
 			}
 		case <-a.shutdown:
@@ -184,7 +185,7 @@ func (a *Alerts) AcknowledgeAlert(ctx context.Context, req *telemetryv1.Acknowle
 	if err != nil {
 		return nil, AppError(err)
 	}
-	return &telemetryv1.AcknowledgeAlertResponse{Alert: AlertToProto(alert)}, nil
+	return &telemetryv1.AcknowledgeAlertResponse{Alert: protomap.AlertToProto(alert)}, nil
 }
 
 type pageToken struct {
@@ -239,7 +240,7 @@ func (a *Alerts) ListAlerts(ctx context.Context, req *telemetryv1.ListAlertsRequ
 	}
 	resp := &telemetryv1.ListAlertsResponse{NextPageToken: encodePageToken(next)}
 	for _, al := range alerts {
-		resp.Alerts = append(resp.Alerts, AlertToProto(al))
+		resp.Alerts = append(resp.Alerts, protomap.AlertToProto(al))
 	}
 	return resp, nil
 }
