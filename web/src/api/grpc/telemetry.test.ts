@@ -1,12 +1,13 @@
 import { create } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
-import { Code, ConnectError } from '@connectrpc/connect';
-import { describe, expect, it } from 'vitest';
+import { Code, ConnectError, createRouterTransport } from '@connectrpc/connect';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   AlertSchema,
   AlertStatus,
   AlertType,
+  MonitoringService,
   News2Parameter,
   News2ScoreSchema,
   RiskLevel,
@@ -14,7 +15,8 @@ import {
   VitalSampleSchema,
   VitalType,
 } from './generated/nabd/telemetry/v1/telemetry_pb';
-import { VITAL_KEYS, alertView, news2View, riskKey, toApiError, vitalKey, vitalPoint } from './telemetry';
+import { VITAL_KEYS, alertView, createTelemetryClients, news2View, riskKey, toApiError, vitalKey, vitalPoint } from './telemetry';
+import { session } from '@/auth/session';
 
 const PATIENT = '0190a000-0000-7000-8000-000000000002';
 const at = new Date('2026-11-17T10:20:42Z');
@@ -147,5 +149,50 @@ describe('toApiError', () => {
   it('reports a failed fetch as a network error', () => {
     const failure = new ConnectError('Failed to fetch', Code.Unknown, undefined, undefined, new TypeError('Failed to fetch'));
     expect(toApiError(failure).kind).toBe('network');
+  });
+});
+
+describe('gRPC UNAUTHENTICATED ends the session', () => {
+  afterEach(() => session.bind(() => null, () => {}));
+
+  /** WatchVitals sends one sample, then the gateway refuses the stream with `code` while it is being read. */
+  async function readRefusedStream(code: Code) {
+    const transport = createRouterTransport(({ service }) => {
+      service(MonitoringService, {
+        async *watchVitals(request) {
+          yield await Promise.resolve(create(VitalSampleSchema, { patientId: request.patientId, type: VitalType.HEART_RATE, value: 118, unit: '/min', effectiveAt: timestampFromDate(at) }));
+          throw new ConnectError('refused', code);
+        },
+      });
+    });
+    const { monitoring } = createTelemetryClients(transport);
+    const values: number[] = [];
+    try {
+      for await (const sample of monitoring.watchVitals({ patientId: PATIENT })) values.push(sample.value);
+    } catch (thrown) {
+      return { values, failure: toApiError(thrown) };
+    }
+    throw new Error('the stream should have failed');
+  }
+
+  it('ends the client session when a stream is refused with UNAUTHENTICATED while being read', async () => {
+    const unauthorized = vi.fn();
+    session.bind(() => 'expired-token', unauthorized);
+
+    const { values, failure } = await readRefusedStream(Code.Unauthenticated);
+
+    expect(values).toEqual([118]);
+    expect(failure).toMatchObject({ kind: 'grpc', code: 'UNAUTHENTICATED' });
+    expect(unauthorized).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the session on other refusals (PERMISSION_DENIED is a role problem, not an expired token)', async () => {
+    const unauthorized = vi.fn();
+    session.bind(() => 'valid-token', unauthorized);
+
+    const { failure } = await readRefusedStream(Code.PermissionDenied);
+
+    expect(failure).toMatchObject({ kind: 'grpc', code: 'PERMISSION_DENIED' });
+    expect(unauthorized).not.toHaveBeenCalled();
   });
 });
