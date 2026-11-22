@@ -34,6 +34,15 @@ public record Assure(
         }
     }
 
+    /**
+     * The beneficiary designated by qualité/rang can belong to this insured: coherent rank, and a dependant only when
+     * the insured has dependants (the seed holds no per-dependant register).
+     */
+    public boolean beneficiaireConnu(Beneficiaire beneficiaire) {
+        return beneficiaire.rangCoherent()
+                && (beneficiaire.qualite() == Qualite.ASSURE_SOCIAL || ayantsDroit > 0);
+    }
+
     public List<DecisionApci> apciActivesLe(LocalDate date) {
         return decisionsApci.stream().filter(decision -> decision.activeLe(date)).toList();
     }

@@ -397,6 +397,17 @@ class LiquidateurTest {
         }
 
         @Test
+        void beneficiaire_inexistant_ou_rang_incoherent_rejet_ASSURE_INCONNU_meme_en_urgence() {
+            // Fatma n'a aucun ayant droit ; un enfant a un rang >= 1
+            assertRejet(liquider(FeuilleBuilder.pour(FATMA).chez(DR_DRIDI_MEDECIN_FAMILLE)
+                    .beneficiaire(tn.nabd.cnam.domain.model.Qualite.CONJOINT, 0).acte("C").build()), CodeErreur.ASSURE_INCONNU);
+            assertRejet(liquider(FeuilleBuilder.pour(AHMED).urgence()
+                    .beneficiaire(tn.nabd.cnam.domain.model.Qualite.ENFANT, 0).acte("CS-URG").build()), CodeErreur.ASSURE_INCONNU);
+            assertThat(liquider(FeuilleBuilder.pour(AHMED).beneficiaire(tn.nabd.cnam.domain.model.Qualite.CONJOINT, 0)
+                    .acte("C").build()).statut()).isEqualTo(StatutFeuille.ACCEPTEE);
+        }
+
+        @Test
         void le_premier_motif_de_rejet_l_emporte_prestataire_avant_droits() {
             assertRejet(liquider(FeuilleBuilder.pour(SALMA).chez(NON_CONVENTIONNE).acte("CS").build()),
                     CodeErreur.PRESTATAIRE_NON_CONVENTIONNE);
