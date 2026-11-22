@@ -1,6 +1,7 @@
 import type { InboundEvent, ProjectionOutcome } from '../readmodel/projections.js';
 import { ReadModelProjector } from '../readmodel/projections.js';
 import { decodeCloudEvent, InvalidMessageError } from './cloudevents.js';
+import { isTransientInfrastructureError, TransientProcessingError } from './errors.js';
 import type { RawMessage, RecordSender } from './kafka-types.js';
 import type { EventSchemaValidator } from './schema-validator.js';
 
@@ -63,7 +64,13 @@ export class MessageProcessor {
       try {
         return await this.deps.projector.project(event);
       } catch (error) {
-        if (attempt >= this.deps.maxAttempts) return this.deadLetter(message, reasonOf(error), attempt);
+        if (attempt >= this.deps.maxAttempts) {
+          if (isTransientInfrastructureError(error)) {
+            // Valid event, unavailable infrastructure: not committed, the consumer loop retries it later.
+            throw new TransientProcessingError(`projection impossible pour l'instant : ${reasonOf(error)}`, { cause: error });
+          }
+          return this.deadLetter(message, reasonOf(error), attempt);
+        }
         this.deps.logger?.warn(
           { err: error, ce_id: event.id, ce_type: event.type, attempt },
           'projection failed, retrying',
