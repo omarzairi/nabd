@@ -129,6 +129,19 @@ async def test_a_completed_booking_is_confirmed_even_if_the_llm_then_fails(pseud
     assert response.tool_calls[-1].tool == "book_appointment"
 
 
+async def test_dates_in_the_patients_message_are_kept_but_identifiers_are_not(pseudonymizer: Pseudonymizer) -> None:
+    llm = ScriptedLlm([AssistantStep("Je regarde.")])
+    service, _, _ = build(pseudonymizer, llm, FakeNabdMcp())
+    await service.reply(
+        principal(), ask("Ahmed Ben Salah (CNAM 1987654301) : un créneau le 19/11/2026 ou le 2026-11-20 ?")
+    )
+    sent = llm.user_messages[0]
+    assert "19/11/2026" in sent
+    assert "2026-11-20" in sent
+    for identifier in ("Ahmed", "Ben Salah", "1987654301"):
+        assert identifier not in sent
+
+
 def principal(patient_id: str = AHMED_ID, token: str = "raw-patient-token") -> Principal:
     return Principal(
         subject="user-1",

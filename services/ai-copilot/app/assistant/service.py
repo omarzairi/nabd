@@ -111,7 +111,8 @@ class AssistantService:
         if principal.patient_id is None:
             raise PatientContextMissingError
         conversation = self._store.get_or_create(request.conversation_id, owner=principal.patient_id)
-        user_text = self._pseudonymizer.scrub_text(request.message)
+        # Names and CNAM ids are removed; dates stay (the patient needs them to ask for a slot).
+        user_text = self._pseudonymizer.scrub_text(request.message, dates=False)
         if is_red_flag(request.message):
             turn = _Turn(text=EMERGENCY_REPLY, generated_by="RULES")
         else:
