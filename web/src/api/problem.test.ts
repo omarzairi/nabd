@@ -93,6 +93,16 @@ describe('describeError', () => {
     expect(describeError(error).title).toBe('Un service amont ne répond pas');
   });
 
+  it('describes a gateway refusal of a GraphQL request from its HTTP status', () => {
+    const expired = errorFromGraphQL({ networkError: new Error('Unauthorized'), response: { status: 401 } });
+    expect(expired.kind).toBe('http');
+    expect(describeError(expired).title).toBe('Votre session n’est plus valide');
+    expect(describeError(expired).hint).toBe('Reconnectez-vous pour continuer.');
+    expect(describeError(errorFromGraphQL({ networkError: new TypeError('Failed to fetch') })).title).toBe(
+      'La passerelle est injoignable',
+    );
+  });
+
   it('maps a gRPC status code to a French message', () => {
     const error = errorFromGrpc({ code: 7, rawMessage: 'role medecin required' });
     expect(error.kind).toBe('grpc');
