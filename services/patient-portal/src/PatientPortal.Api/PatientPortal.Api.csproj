@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Driving adapter: REST API (Minimal APIs) implementing contracts/openapi/patient-portal.v1.yaml. -->
+  <PropertyGroup>
+    <RootNamespace>PatientPortal.Api</RootNamespace>
+    <AssemblyName>PatientPortal.Api</AssemblyName>
+    <!-- Lower footprint for the 256 MiB container limit (compose). -->
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\PatientPortal.Domain\PatientPortal.Domain.csproj" />
+    <ProjectReference Include="..\PatientPortal.Infrastructure\PatientPortal.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.Extensions.Http.Resilience" />
+    <PackageReference Include="Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore" />
+    <PackageReference Include="Scalar.AspNetCore" />
+    <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
+    <PackageReference Include="Npgsql.OpenTelemetry" />
+  </ItemGroup>
+
+  <!-- Contract-first: the OpenAPI document and the shared seed data are copied from contracts/ (single source of truth). -->
+  <ItemGroup>
+    <None Include="$(MSBuildThisFileDirectory)../../../../contracts/openapi/patient-portal.v1.yaml" Link="contracts/patient-portal.v1.yaml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(MSBuildThisFileDirectory)../../../../contracts/seed/seed-data.yaml" Link="seed/seed-data.yaml" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PatientPortal.Tests" />
+  </ItemGroup>
+
+</Project>
