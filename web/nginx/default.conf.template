@@ -1,0 +1,75 @@
+# Nabd — web client. Rendered by envsubst when the container starts (NABD_* variables only).
+# Included from the `http` context of the stock nginx.conf.
+
+# JSON access log on stdout, same field names as the application services.
+map $http_traceparent $nabd_trace_id {
+    default                                                  "";
+    "~^[0-9a-f]{2}-(?<trace>[0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$" $trace;
+}
+
+log_format nabd_json escape=json
+    '{"timestamp":"$time_iso8601","level":"info","service":"web","trace_id":"$nabd_trace_id",'
+    '"correlation_id":"$http_x_request_id","message":"$request_method $uri $status",'
+    '"status":$status,"bytes":$body_bytes_sent,"duration_s":$request_time}';
+
+server {
+    # IPv4 only: an explicit [::] listener makes nginx fail to start on hosts where IPv6 is disabled.
+    listen 8080;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    access_log /dev/stdout nabd_json;
+    server_tokens off;
+    absolute_redirect off;
+
+    gzip on;
+    gzip_comp_level 6;
+    gzip_min_length 1024;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_types text/css application/javascript application/json image/svg+xml application/xml text/xml text/plain;
+
+    # Probes (the Compose healthcheck uses `/`; these mirror the convention of the other services).
+    location = /health/live {
+        access_log off;
+        default_type application/json;
+        return 200 '{"status":"UP"}';
+    }
+    location = /health/ready {
+        access_log off;
+        default_type application/json;
+        return 200 '{"status":"UP"}';
+    }
+
+    # Runtime configuration generated from the environment by /docker-entrypoint.d/40-nabd-config.sh.
+    location = /config.js {
+        alias /tmp/nabd/config.js;
+        default_type application/javascript;
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "no-store" always;
+    }
+
+    # Fingerprinted build output: cache for a year, never fall back to the SPA shell.
+    location /assets/ {
+        try_files $uri =404;
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+    }
+
+    # Optional BPMN model: a real 404 when it is not published, so the client uses its placeholder.
+    location = /emergency-care.bpmn {
+        try_files $uri =404;
+        types { application/xml bpmn; }
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    # History fallback: every other path is a client-side route. The shell itself is always revalidated.
+    location / {
+        try_files $uri /index.html;
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "no-cache" always;
+    }
+}

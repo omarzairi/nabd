@@ -1,0 +1,11 @@
+# Génération du client gRPC-Web (protobuf-es v2) à partir de ../contracts/proto — `npm run codegen:grpc`.
+# Le plugin local `protoc-gen-es` vient de node_modules. `include_imports` génère aussi le descripteur des options
+# protovalidate importées par telemetry.proto (les contraintes elles-mêmes sont appliquées par le service).
+version: v2
+plugins:
+  - local: protoc-gen-es
+    out: src/api/grpc/generated
+    include_imports: true
+    opt:
+      - target=ts
+      - import_extension=none
