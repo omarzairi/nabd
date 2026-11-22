@@ -1,0 +1,40 @@
+name: patient-portal
+
+on:
+  push:
+    branches: [main]
+    paths: ['services/patient-portal/**', 'contracts/**', '.github/workflows/patient-portal.yml']
+  pull_request:
+    paths: ['services/patient-portal/**', 'contracts/**', '.github/workflows/patient-portal.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/patient-portal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet restore PatientPortal.slnx
+      - run: dotnet format PatientPortal.slnx --verify-no-changes --no-restore
+      - run: dotnet test PatientPortal.slnx --no-restore
+
+  docker:
+    needs: lint-and-test
+    uses: ./.github/workflows/_docker-build.yml
+    with:
+      dockerfile: services/patient-portal/Dockerfile
+      image: patient-portal
