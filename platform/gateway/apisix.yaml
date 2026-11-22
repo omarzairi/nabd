@@ -457,11 +457,12 @@ routes:
             Referrer-Policy: no-referrer
             Cache-Control: no-store
 
-  # Raw SOAP explorer (admin only): /soap/cnam → /ws/cnam, /soap/cnam.wsdl → /ws/cnam.wsdl. The caller provides the
+  # Raw SOAP explorer (admin only), one path per WSDL port: /soap/cnam → /ws/cnam (SOAP 1.1),
+  # /soap/cnam/soap12 → /ws/cnam/soap12 (SOAP 1.2), /soap/cnam.wsdl → /ws/cnam.wsdl. The caller provides the
   # full envelope, including its own WS-Security header; the gateway is the only JWT check on this path.
   - id: cnam-soap-explorer
     name: cnam-soap-explorer
-    uris: ["/soap/cnam", "/soap/cnam.wsdl"]
+    uris: ["/soap/cnam", "/soap/cnam/soap12", "/soap/cnam.wsdl"]
     priority: 60
     upstream_id: cnam-soap
     plugins:
@@ -480,7 +481,7 @@ routes:
                   contains: { const: admin }
       cors: *cors
       proxy-rewrite:
-        regex_uri: ["^/soap/(cnam(\\.wsdl)?)$", "/ws/$1"]
+        regex_uri: ["^/soap/(cnam(/soap12|\\.wsdl)?)$", "/ws/$1"]
         headers:
           remove:
             - Authorization
