@@ -57,7 +57,8 @@ Le détail et les cas limites retenus sont dans l'[ADR-004](docs/adr-004-regles-
 
 * **WS-Security** sur toutes les opérations : `wsu:Timestamp` (≤ 5 min) **et** `wsse:UsernameToken` obligatoires,
   nonces non rejouables. Utilisateurs : `svc-hub` (`CNAM_WS_PASSWORD_HUB`, *PasswordDigest*) et `svc-gateway`
-  (`CNAM_WS_PASSWORD_GATEWAY`, *PasswordDigest* ou *PasswordText* — route APISIX, décision R3). Échec →
+  (`CNAM_WS_PASSWORD_GATEWAY`, *PasswordDigest* ou *PasswordText* avec `wsse:Nonce` obligatoire — route APISIX,
+  décision R3 — et limité à `verifierDroitsCNAM`). Échec →
   faute `wsse:FailedAuthentication`. Un utilisateur sans mot de passe est désactivé (aucune valeur par défaut).
 * **Signature** des feuilles certifiées : XMLDSig enveloppée, RSA-SHA256, C14N exclusive, `KeyInfo` = nom de clé +
   certificat X.509. Clé : keystore PKCS#12 `CNAM_SIGNING_KEYSTORE` s'il est fourni, sinon clé RSA-3072 de

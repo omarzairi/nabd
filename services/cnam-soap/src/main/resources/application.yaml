@@ -49,8 +49,10 @@ cnam:
         plain-text-allowed: false
       svc-gateway:
         password: ${CNAM_WS_PASSWORD_GATEWAY:}
-        # Ruling R3: the APISIX edge-translation route builds the header in Lua and sends PasswordText.
+        # Ruling R3: the APISIX edge-translation route builds the header in Lua and sends PasswordText (with a Nonce)
+        # and only ever calls verifierDroitsCNAM.
         plain-text-allowed: true
+        operations: [verifierDroitsCNAM]
     timestamp-time-to-live: 300
     future-time-to-live: 60
   signing:
