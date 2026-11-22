@@ -5,7 +5,6 @@ builder.AddPortal();
 
 var app = builder.Build();
 app.UsePortal();
-app.MapGet("/health/live", () => Results.Ok(new { status = "UP" }));
 
 await app.InitializeAsync(app.Lifetime.ApplicationStopping);
 await app.RunAsync();
