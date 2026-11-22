@@ -176,6 +176,20 @@ class WsSecurityTest {
     }
 
     @Test
+    void jeton_leurre_hors_de_wsse_Security_ne_donne_pas_les_droits_de_svc_hub() {
+        String dossier = "<cnam:consulterDossierPatient xmlns:cnam=\"http://nabd.tn/cnam/v1\">"
+                + "<cnam:identifiantUnique>1987654301</cnam:identifiantUnique></cnam:consulterDossierPatient>";
+        String leurre = """
+                <cnam:leurre><wsse:UsernameToken><wsse:Username>svc-hub</wsse:Username>
+                  <wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">x</wsse:Password>
+                  <wsse:Nonce>%s</wsse:Nonce></wsse:UsernameToken></cnam:leurre>""".formatted(nonce());
+        String enveloppe = enveloppePasserelle(GATEWAY, GATEWAY_PASSWORD, Instant.now(), nonce())
+                .replace("<soapenv:Header>", "<soapenv:Header>" + leurre)
+                .replace(DROITS_AHMED, dossier);
+        soap11.sendRequest(RequestCreators.withSoapEnvelope(xml(enveloppe))).andExpect(echecAuthentification());
+    }
+
+    @Test
     void svc_gateway_limite_a_verifierDroitsCNAM() {
         String[] autres = {
                 "<c:consulterDossierPatient xmlns:c=\"http://nabd.tn/cnam/v1\"><c:identifiantUnique>1987654301</c:identifiantUnique></c:consulterDossierPatient>",
