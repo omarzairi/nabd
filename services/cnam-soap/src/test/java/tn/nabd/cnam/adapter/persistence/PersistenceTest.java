@@ -17,7 +17,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
-import tn.nabd.cnam.HorlogeDeTest;
+import tn.nabd.cnam.InfrastructureDeTest;
 import tn.nabd.cnam.SeedFixture;
 import tn.nabd.cnam.adapter.persistence.seed.SeedLoader;
 import tn.nabd.cnam.application.EmettreFeuilleDeSoins;
@@ -29,7 +29,7 @@ import tn.nabd.cnam.domain.model.historique.BulletinArchive;
 /** JDBC adapters and seed loader against the Flyway schema (H2 in PostgreSQL mode). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("test")
-@Import(HorlogeDeTest.class)
+@Import(InfrastructureDeTest.class)
 class PersistenceTest {
 
     @Autowired

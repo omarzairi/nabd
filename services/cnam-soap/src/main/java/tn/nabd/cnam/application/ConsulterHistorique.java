@@ -47,8 +47,12 @@ public class ConsulterHistorique {
         this.clock = clock;
     }
 
-    /** Bounds included. Diagnoses known at {@code dateFin} and APCI decisions started by then are reported. */
-    @Transactional(readOnly = true)
+    /**
+     * Bounds included. Diagnoses known at {@code dateFin} and APCI decisions started by then are reported.
+     * Not read-only: numbering the certified extract consumes a sequence, which PostgreSQL refuses in a READ ONLY
+     * transaction.
+     */
+    @Transactional
     public HistoriqueMedical executer(String identifiantUnique, LocalDate dateDebut, LocalDate dateFin) {
         if (dateDebut.isAfter(dateFin)) {
             throw new RequeteInvalideException("La date de début " + dateDebut + " est postérieure à la date de fin "

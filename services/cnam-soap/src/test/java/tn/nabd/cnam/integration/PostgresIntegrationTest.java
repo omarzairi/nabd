@@ -1,8 +1,10 @@
 package tn.nabd.cnam.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static tn.nabd.cnam.SeedFixture.AHMED;
 import static tn.nabd.cnam.SeedFixture.FATMA;
 import static tn.nabd.cnam.SeedFixture.LEILA;
+import static tn.nabd.cnam.SeedFixture.MOHAMED;
 import static tn.nabd.cnam.SeedFixture.SALMA;
 
 import java.math.BigDecimal;
@@ -28,6 +30,8 @@ import tn.nabd.cnam.SeedFixture;
 import tn.nabd.cnam.adapter.persistence.JdbcAssureRepository;
 import tn.nabd.cnam.adapter.persistence.JdbcReferentielRepository;
 import tn.nabd.cnam.adapter.persistence.seed.SeedLoader;
+import tn.nabd.cnam.application.ConsulterDossierPatient;
+import tn.nabd.cnam.application.ConsulterHistorique;
 import tn.nabd.cnam.application.EmettreFeuilleDeSoins;
 import tn.nabd.cnam.application.VerifierDroitsCnam;
 import tn.nabd.cnam.domain.CnamBusinessException;
@@ -62,6 +66,10 @@ class PostgresIntegrationTest {
     EmettreFeuilleDeSoins emettre;
     @Autowired
     VerifierDroitsCnam verifierDroits;
+    @Autowired
+    ConsulterHistorique consulterHistorique;
+    @Autowired
+    ConsulterDossierPatient consulterDossierPatient;
 
     @Test
     void schema_flyway_et_jeu_de_donnees_charges_et_rechargeables() {
@@ -72,6 +80,17 @@ class PostgresIntegrationTest {
         seedLoader.charger();
         SeedFixture.mapper().assures().forEach(attendu ->
                 assertThat(assures.trouver(attendu.identifiantUnique())).contains(attendu));
+    }
+
+    @Test
+    void historique_et_dossier_certifies_numerotes_par_sequence_sur_postgresql() {
+        // Regression: read-only transactions made PostgreSQL refuse nextval('certification_seq') (SQLState 25006).
+        var historique = consulterHistorique.executer(MOHAMED, LocalDate.parse("2026-01-01"), LocalDate.parse("2026-11-17"));
+        var dossier = consulterDossierPatient.executer(AHMED);
+        assertThat(historique.bulletins()).hasSize(2);
+        assertThat(historique.certification().referenceCertification()).startsWith("HIST-1987654303-20261117-");
+        assertThat(dossier.identite().nom()).isEqualTo("Ben Salah");
+        assertThat(dossier.certification().referenceCertification()).startsWith("DPI-1987654301-20261117-");
     }
 
     @Test

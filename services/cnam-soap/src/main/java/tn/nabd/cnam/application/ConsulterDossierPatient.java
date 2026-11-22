@@ -37,7 +37,8 @@ public class ConsulterDossierPatient {
         this.clock = clock;
     }
 
-    @Transactional(readOnly = true)
+    /** Not read-only: the certification reference consumes a sequence (refused by PostgreSQL in READ ONLY mode). */
+    @Transactional
     public DossierPatient executer(String identifiantUnique) {
         Assure assure = assures.trouver(identifiantUnique).orElseThrow(() -> AssureInconnu.pour(identifiantUnique));
         DossierClinique dossier = dossiers.dossierDe(identifiantUnique)
