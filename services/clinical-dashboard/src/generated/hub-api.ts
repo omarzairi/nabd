@@ -47,7 +47,8 @@ export interface paths {
          *     reste à charge en pourcentage (`copay-percent` = 100 − taux). Aucune issue métier n'est une erreur HTTP :
          *     droits fermés ou carte expirée → `insurance.inforce = false` (+ `disposition`) ; assuré inconnu →
          *     `outcome = error` et `error.code = ASSURE_INCONNU` ; toujours en `200`. Le `404` ne concerne qu'un `patientId`
-         *     inconnu de la plateforme, le `422` qu'une demande FHIR incohérente.
+         *     inconnu de la plateforme, le `422` qu'une demande FHIR incohérente. Un patient ne vérifie que sa propre
+         *     couverture : toute autre référence (identifiant plateforme ou CNAM) répond `403`, avant tout `404`.
          */
         post: operations["checkCoverageEligibility"];
         delete?: never;
