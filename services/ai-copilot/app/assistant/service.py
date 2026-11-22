@@ -1,0 +1,211 @@
+"""Use case `sendAssistantMessage`: an agent loop whose tools are the MCP server's tools.
+
+Security (OWASP LLM01/LLM06/LLM08, design spec §8.2.2):
+- least privilege: the MCP session uses a token obtained by RFC 8693 exchange (client `svc-ai`), never the
+  patient's own token; only the patient tools are offered, and `patientId` is forced to the token's `patient_id`;
+- every tool input is validated against the tool's JSON schema before execution (eager input streaming may
+  deliver a truncated input); tool results are pseudonymised before they reach the model;
+- a red-flag message is answered deterministically (call 190) without any model or tool;
+- any LLM failure falls back to the rules assistant (`generatedBy = RULES`).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Literal, cast
+
+from jsonschema import Draft202012Validator
+
+from app.assistant.conversations import Conversation, InMemoryConversationStore
+from app.assistant.models import (
+    AssistantMessageRequest,
+    AssistantMessageResponse,
+    AssistantReply,
+    McpTool,
+    ToolCallRecord,
+)
+from app.assistant.ports import (
+    McpSessionFactory,
+    McpToolGateway,
+    McpUnavailableError,
+    TokenExchangeError,
+    TokenExchanger,
+)
+from app.assistant.prompt import ASSISTANT_SYSTEM_PROMPT, EMERGENCY_REPLY, UNAVAILABLE_REPLY, is_red_flag
+from app.llm.port import LlmConversation, LlmError, LlmProvider, ToolCallRequest, ToolResult, ToolSpec
+from app.llm.resilience import CircuitBreaker
+from app.llm.rules_adapter import RulesAdapter
+from app.privacy.pseudonymize import Pseudonymizer
+from app.security.jwt import Principal
+
+_log = logging.getLogger(__name__)
+_audit = logging.getLogger("nabd.audit")
+
+PATIENT_TOOLS = ("get_patient_summary", "find_available_slots", "book_appointment")
+PATIENT_ALIAS = "patient-courant"
+INCOMPLETE_REPLY = "Je n'ai pas pu terminer votre demande. Pouvez-vous la reformuler plus simplement ?"
+
+
+class PatientContextMissingError(Exception):
+    """The token has the `patient` role but no `patient_id` claim."""
+
+
+@dataclass
+class _Turn:
+    text: str
+    generated_by: Literal["LLM", "RULES"]
+    model: str | None = None
+    tool_calls: list[ToolCallRecord] = field(default_factory=list)
+
+
+class AssistantService:
+    def __init__(
+        self,
+        *,
+        primary: LlmProvider | None,
+        rules: RulesAdapter,
+        exchanger: TokenExchanger,
+        mcp: McpSessionFactory,
+        store: InMemoryConversationStore,
+        pseudonymizer: Pseudonymizer,
+        breaker: CircuitBreaker,
+        step_timeout_seconds: float,
+        deadline_seconds: float,
+        max_tool_rounds: int = 5,
+    ) -> None:
+        self._primary = primary
+        self._rules = rules
+        self._exchanger = exchanger
+        self._mcp = mcp
+        self._store = store
+        self._pseudonymizer = pseudonymizer
+        self._breaker = breaker
+        self._step_timeout = step_timeout_seconds
+        self._deadline = deadline_seconds
+        self._max_rounds = max_tool_rounds
+
+    async def reply(self, principal: Principal, request: AssistantMessageRequest) -> AssistantMessageResponse:
+        if principal.patient_id is None:
+            raise PatientContextMissingError
+        conversation = self._store.get_or_create(request.conversation_id, owner=principal.patient_id)
+        user_text = self._pseudonymizer.scrub_text(request.message)
+        if is_red_flag(request.message):
+            turn = _Turn(text=EMERGENCY_REPLY, generated_by="RULES")
+        else:
+            try:
+                async with asyncio.timeout(self._deadline):
+                    turn = await self._converse(principal, conversation, user_text)
+            except (TimeoutError, TokenExchangeError, McpUnavailableError) as error:
+                _log.warning("assistant indisponible, réponse de repli", extra={"reason": type(error).__name__})
+                turn = _Turn(text=UNAVAILABLE_REPLY, generated_by="RULES")
+        self._store.append(conversation, user_text, turn.text)
+        _audit.info(
+            "tour d'assistant",
+            extra={
+                "event": "llm_audit",
+                "purpose": "assistant",
+                "generated_by": turn.generated_by,
+                "tool_calls": len(turn.tool_calls),
+            },
+        )
+        return AssistantMessageResponse(
+            conversation_id=conversation.id,
+            reply=AssistantReply(content=turn.text, created_at=datetime.now(UTC)),
+            tool_calls=turn.tool_calls,
+            generated_by=turn.generated_by,
+            model=turn.model,
+        )
+
+    async def _converse(self, principal: Principal, conversation: Conversation, user_text: str) -> _Turn:
+        token = await self._exchanger.exchange(principal.token)
+        async with self._mcp.open(token) as gateway:
+            available = {tool.name: tool for tool in await gateway.list_tools() if tool.name in PATIENT_TOOLS}
+            offered = [_without_patient_id(tool) for tool in available.values()]
+            records: list[ToolCallRecord] = []
+            if self._primary is not None and self._breaker.allow():
+                try:
+                    conversation_llm = self._primary.start_conversation(
+                        system=ASSISTANT_SYSTEM_PROMPT,
+                        history=conversation.turns,
+                        user_message=user_text,
+                        tools=offered,
+                    )
+                    text = await self._loop(conversation_llm, available, gateway, principal, records)
+                except (LlmError, TimeoutError) as error:
+                    self._breaker.record_failure()
+                    _log.warning("assistant LLM inutilisable, repli par règles", extra={"reason": type(error).__name__})
+                else:
+                    self._breaker.record_success()
+                    return _Turn(text=text, generated_by="LLM", model=conversation_llm.model, tool_calls=records)
+            rules = self._rules.start_conversation(
+                system="", history=conversation.turns, user_message=user_text, tools=offered
+            )
+            text = await self._loop(rules, available, gateway, principal, records)
+            return _Turn(text=text, generated_by="RULES", tool_calls=records)
+
+    async def _loop(
+        self,
+        conversation: LlmConversation,
+        tools: Mapping[str, ToolSpec],
+        gateway: McpToolGateway,
+        principal: Principal,
+        records: list[ToolCallRecord],
+    ) -> str:
+        for _ in range(self._max_rounds):
+            async with asyncio.timeout(self._step_timeout):
+                step = await conversation.step()
+            if step.finished or not step.tool_calls:
+                return step.text or INCOMPLETE_REPLY
+            results = [await self._execute(call, tools, gateway, principal, records) for call in step.tool_calls]
+            conversation.add_tool_results(results)
+        return INCOMPLETE_REPLY
+
+    async def _execute(
+        self,
+        call: ToolCallRequest,
+        tools: Mapping[str, ToolSpec],
+        gateway: McpToolGateway,
+        principal: Principal,
+        records: list[ToolCallRecord],
+    ) -> ToolResult:
+        spec = tools.get(call.name)
+        if spec is None:
+            return _error(call, "OUTIL_NON_AUTORISE", f"L'outil {call.name} n'est pas disponible pour un patient.")
+        arguments = dict(call.arguments)
+        if "patientId" in (spec.input_schema.get("properties") or {}):
+            arguments["patientId"] = principal.patient_id  # confinement: always the caller (BOLA guard)
+        problems = sorted(Draft202012Validator(dict(spec.input_schema)).iter_errors(arguments), key=str)
+        if problems:
+            return _error(call, "INVALID_JSON", f"Arguments invalides : {problems[0].message}")
+        outcome = await gateway.call_tool(call.name, arguments)
+        records.append(
+            ToolCallRecord(
+                tool=cast(McpTool, call.name),
+                arguments=arguments,
+                status="FAILED" if outcome.is_error else "SUCCEEDED",
+                summary=self._pseudonymizer.scrub_text(outcome.text.split("\n", 1)[0][:200], dates=False) or None,
+            )
+        )
+        payload: Any = outcome.structured if outcome.structured is not None else outcome.text
+        aliases = {principal.patient_id: PATIENT_ALIAS} if principal.patient_id else {}
+        content = json.dumps(self._pseudonymizer.scrub_payload(payload, aliases=aliases), ensure_ascii=False)
+        return ToolResult(call_id=call.call_id, content=content, is_error=outcome.is_error)
+
+
+def _without_patient_id(tool: ToolSpec) -> ToolSpec:
+    """The model never handles the patient's identifier: the service injects it."""
+    schema = dict(tool.input_schema)
+    properties = {k: v for k, v in (schema.get("properties") or {}).items() if k != "patientId"}
+    required: Sequence[str] = [name for name in schema.get("required") or [] if name != "patientId"]
+    schema["properties"] = properties
+    schema["required"] = list(required)
+    return ToolSpec(tool.name, tool.description, schema)
+
+
+def _error(call: ToolCallRequest, code: str, detail: str) -> ToolResult:
+    return ToolResult(call.call_id, json.dumps({"error": code, "detail": detail}, ensure_ascii=False), is_error=True)
