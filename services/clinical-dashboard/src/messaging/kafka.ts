@@ -9,6 +9,7 @@ import {
   type Message,
   type MessagesStream,
 } from '@platformatic/kafka';
+import { withMessageContext } from '../observability/messaging.js';
 import type { OutboundRecord, RawMessage, RecordSender } from './kafka-types.js';
 import type { MessageProcessor } from './message-processor.js';
 
@@ -151,7 +152,7 @@ export class KafkaEventConsumer {
     };
     for (let delay = 1_000; ; delay = Math.min(delay * 2, 30_000)) {
       try {
-        await this.processor.process(raw);
+        await withMessageContext(raw.headers, raw.topic, this.settings.groupId, () => this.processor.process(raw));
         await message.commit();
         return;
       } catch (error) {
