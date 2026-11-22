@@ -3,3 +3,4 @@
 //! follow a clinical scenario; a small admin REST API switches scenarios during the demonstration.
 
 pub mod proto;
+pub mod scenario;

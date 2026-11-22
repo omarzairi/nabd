@@ -1,0 +1,7 @@
+# NORMAL — constantes de base du patient (aucune alerte) ; arrête tout autre scénario.
+# Les valeurs de base viennent de contracts/seed/seed-data.yaml (patients[].monitoring.baseline).
+scenario: NORMAL
+label: Constantes de base
+onsetSeconds: 20
+consciousness: ALERT
+onSupplementalOxygen: false
