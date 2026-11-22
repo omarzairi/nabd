@@ -178,6 +178,8 @@ class AssistantService:
                 else:
                     self._breaker.record_success()
                     return _Turn(text=text, generated_by="LLM", model=conversation_llm.model, tool_calls=records)
+                finally:
+                    self._breaker.release_trial()  # an interrupted trial (cancellation, MCP loss) must not lock it
             rules = self._rules.start_conversation(
                 system="", history=conversation.turns, user_message=user_text, tools=offered
             )

@@ -57,6 +57,15 @@ class CircuitBreaker:
                 return True
             return False
 
+    def release_trial(self) -> None:
+        """Free the half-open trial slot when the call ended without a verdict (cancelled, unrelated error).
+
+        Callers invoke it in a `finally` after `allow()`: without it an interrupted trial would keep the circuit
+        half-open and refusing every call until the process restarts.
+        """
+        with self._lock:
+            self._trial_in_flight = False
+
     def record_success(self) -> None:
         with self._lock:
             self._failures = 0

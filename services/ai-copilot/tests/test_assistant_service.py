@@ -3,6 +3,8 @@ rules fallback and the red-flag guard — with an in-process MCP server and a sc
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 from collections.abc import Sequence
 from datetime import date
@@ -12,6 +14,7 @@ import pytest
 
 from app.assistant.conversations import ConversationNotFoundError, InMemoryConversationStore
 from app.assistant.models import AssistantMessageRequest
+from app.assistant.ports import McpUnavailableError
 from app.assistant.service import PATIENT_TOOLS, AssistantService
 from app.llm.port import (
     AssistantStep,
@@ -142,6 +145,23 @@ async def test_dates_in_the_patients_message_are_kept_but_identifiers_are_not(ps
         assert identifier not in sent
 
 
+def half_open() -> CircuitBreaker:
+    breaker = CircuitBreaker(failure_threshold=1, reset_after_seconds=0.0)
+    breaker.record_failure()  # opened, and immediately due for a trial
+    return breaker
+
+
+@pytest.mark.parametrize("failure", [McpUnavailableError("session perdue"), asyncio.CancelledError()])
+async def test_an_interrupted_trial_call_does_not_lock_the_circuit(
+    pseudonymizer: Pseudonymizer, failure: BaseException
+) -> None:
+    breaker = half_open()
+    service, _, _ = build(pseudonymizer, ScriptedLlm([failure]), FakeNabdMcp(), breaker=breaker)  # type: ignore[list-item]
+    with contextlib.suppress(asyncio.CancelledError):
+        await service.reply(principal(), ask("Bonjour"))
+    assert breaker.allow(), "the trial slot is released whatever ended the call"
+
+
 def principal(patient_id: str = AHMED_ID, token: str = "raw-patient-token") -> Principal:
     return Principal(
         subject="user-1",
@@ -159,7 +179,7 @@ def pseudonymizer() -> Pseudonymizer:
 
 
 def build(
-    pseudonymizer: Pseudonymizer, llm: ScriptedLlm | None, mcp: FakeNabdMcp
+    pseudonymizer: Pseudonymizer, llm: ScriptedLlm | None, mcp: FakeNabdMcp, breaker: CircuitBreaker | None = None
 ) -> tuple[AssistantService, FakeExchanger, InProcessMcpFactory]:
     exchanger, factory = FakeExchanger(), InProcessMcpFactory(mcp.build())
     service = AssistantService(
@@ -169,7 +189,7 @@ def build(
         mcp=factory,
         store=InMemoryConversationStore(),
         pseudonymizer=pseudonymizer,
-        breaker=CircuitBreaker(),
+        breaker=breaker or CircuitBreaker(),
         step_timeout_seconds=5.0,
         deadline_seconds=10.0,
     )

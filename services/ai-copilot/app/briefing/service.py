@@ -76,8 +76,14 @@ class BriefingService:
         if not self._breaker.allow():
             return None, "circuit_open"
         try:
+            return await self._call_llm(self._primary, context)
+        finally:
+            self._breaker.release_trial()  # no-op once an outcome was recorded; frees it on cancellation
+
+    async def _call_llm(self, primary: LlmProvider, context: BriefingContext) -> tuple[LlmBriefing | None, str]:
+        try:
             async with asyncio.timeout(self._deadline):
-                result = await self._primary.generate_briefing(context)
+                result = await primary.generate_briefing(context)
             check_traceability(result.sheet, context)
         except TimeoutError:
             self._breaker.record_failure()
