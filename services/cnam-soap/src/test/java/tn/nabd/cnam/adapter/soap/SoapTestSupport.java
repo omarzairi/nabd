@@ -137,6 +137,18 @@ final class SoapTestSupport {
         }
     }
 
+    /** The X.509 certificate published in ds:KeyInfo/ds:X509Data of a signed certified sheet. */
+    static X509Certificate certificatKeyInfo(Element feuilleCertifiee) {
+        try {
+            String base64 = feuilleCertifiee.getElementsByTagNameNS(XMLSignature.XMLNS, "X509Certificate").item(0)
+                    .getTextContent().replaceAll("\\s", "");
+            return (X509Certificate) CertificateFactory.getInstance("X.509")
+                    .generateCertificate(new ByteArrayInputStream(Base64.getDecoder().decode(base64)));
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     static Element feuilleCertifiee(Document reponse) {
         return (Element) reponse.getElementsByTagNameNS(CNAM, "feuilleDeSoinsCertifiee").item(0);
     }
