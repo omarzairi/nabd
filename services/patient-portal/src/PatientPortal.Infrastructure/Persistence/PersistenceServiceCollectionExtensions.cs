@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,26 +17,60 @@ public enum DatabaseProvider
     Sqlite,
 }
 
-public static class PersistenceServiceCollectionExtensions
+/// <summary>Database settings: <c>Database__Provider</c> and <c>ConnectionStrings__Portal</c> (compose).</summary>
+public sealed record DatabaseSettings(DatabaseProvider Provider, string ConnectionString)
 {
     /// <summary>Local default (compose publishes PostgreSQL on 127.0.0.1:5432); compose sets <c>ConnectionStrings__Portal</c>.</summary>
     public const string DefaultConnectionString = "Host=localhost;Port=5432;Database=portal;Username=portal";
 
-    public static IServiceCollection AddPortalPersistence(this IServiceCollection services, IConfiguration configuration)
+    public static DatabaseSettings From(IConfiguration configuration)
     {
-        var provider = configuration.GetValue("Database:Provider", DatabaseProvider.Postgres);
-        var connectionString = configuration.GetConnectionString("Portal") ?? DefaultConnectionString;
+        ArgumentNullException.ThrowIfNull(configuration);
+        return new DatabaseSettings(
+            configuration.GetValue("Database:Provider", DatabaseProvider.Postgres),
+            configuration.GetConnectionString("Portal") ?? DefaultConnectionString);
+    }
 
-        services.AddDbContext<PortalDbContext>(options =>
+    public bool IsInMemorySqlite =>
+        Provider == DatabaseProvider.Sqlite && ConnectionString.Contains("Mode=Memory", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>A shared in-memory SQLite database lives as long as one connection is open: this one lives with the app.</summary>
+public sealed class SqliteKeepAlive : IDisposable
+{
+    private readonly SqliteConnection? _connection;
+
+    public SqliteKeepAlive(DatabaseSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        if (settings.IsInMemorySqlite)
         {
-            _ = provider switch
+            _connection = new SqliteConnection(settings.ConnectionString);
+            _connection.Open();
+        }
+    }
+
+    public void Dispose() => _connection?.Dispose();
+}
+
+public static class PersistenceServiceCollectionExtensions
+{
+    /// <summary>Registers the EF Core adapters. Configuration is read when the container is built (test overrides apply).</summary>
+    public static IServiceCollection AddPortalPersistence(this IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(sp => DatabaseSettings.From(sp.GetRequiredService<IConfiguration>()));
+        services.AddSingleton<SqliteKeepAlive>();
+        services.AddDbContext<PortalDbContext>((sp, options) =>
+        {
+            var settings = sp.GetRequiredService<DatabaseSettings>();
+            _ = settings.Provider switch
             {
-                DatabaseProvider.Sqlite => options.UseSqlite(connectionString),
-                _ => options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history")),
+                DatabaseProvider.Sqlite => options.UseSqlite(settings.ConnectionString),
+                _ => options.UseNpgsql(settings.ConnectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history")),
             };
             options.UseSnakeCaseNamingConvention();
         });
-        services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IPortalUnitOfWork, EfPortalUnitOfWork>();
         services.AddScoped<IPortalQueries, EfPortalQueries>();
         services.AddSingleton<IIdGenerator, UuidV7Generator>();

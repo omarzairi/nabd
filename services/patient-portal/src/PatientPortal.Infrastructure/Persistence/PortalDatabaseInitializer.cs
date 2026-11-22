@@ -17,6 +17,7 @@ public static class PortalDatabaseInitializer
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(logger);
+        _ = services.GetRequiredService<SqliteKeepAlive>(); // opens the in-memory database before anything else
         for (var attempt = 1; ; attempt++)
         {
             try
