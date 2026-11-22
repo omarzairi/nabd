@@ -72,6 +72,51 @@ class ScriptedLlm:
         return ScriptedConversation(self.steps, self.tool_results)
 
 
+class SlotReusingLlm(ScriptedLlm):
+    """Finds slots, then books the first slot id exactly as it read it in the tool result."""
+
+    def __init__(self, *, then: list[AssistantStep | Exception] | None = None) -> None:
+        super().__init__([])
+        self.then: list[AssistantStep | Exception] = then if then is not None else [AssistantStep("C'est réservé.")]
+        self.seen_slot_ids: list[str] = []
+
+    def start_conversation(
+        self, *, system: str, history: Sequence[tuple[str, str]], user_message: str, tools: Sequence[ToolSpec]
+    ) -> LlmConversation:
+        llm = self
+
+        class Conversation(ScriptedConversation):
+            async def step(self) -> AssistantStep:
+                if not llm.tool_results:
+                    return AssistantStep(
+                        "", [ToolCallRequest("t1", "find_available_slots", {"specialty": "CARDIOLOGY"})], False
+                    )
+                if len(llm.tool_results) == 1:
+                    slot_id = json.loads(llm.tool_results[0][0].content)["slots"][0]["slotId"]
+                    llm.seen_slot_ids.append(slot_id)
+                    arguments = {"slotId": slot_id, "reason": "Suivi"}
+                    return AssistantStep("", [ToolCallRequest("t2", "book_appointment", arguments)], False)
+                return await super().step()
+
+        self.offered_tools = list(tools)
+        return Conversation(self.then, self.tool_results)
+
+
+async def test_llm_books_the_slot_it_was_offered_with_the_real_id(pseudonymizer: Pseudonymizer) -> None:
+    llm = SlotReusingLlm()
+    mcp = FakeNabdMcp()
+    service, _, _ = build(pseudonymizer, llm, mcp)
+    response = await service.reply(principal(), ask("Un rendez-vous en cardiologie jeudi, s'il vous plaît"))
+    [slot_alias] = llm.seen_slot_ids
+    assert slot_alias != SLOT_ID, "the model never sees the raw identifier"
+    assert "[" not in slot_alias, "the identifier must stay usable (alias, not a mask)"
+    assert mcp.calls[-1] == ("book_appointment", {"patientId": AHMED_ID, "slotId": SLOT_ID, "reason": "Suivi"})
+    assert [(c.tool, c.status) for c in response.tool_calls] == [
+        ("find_available_slots", "SUCCEEDED"),
+        ("book_appointment", "SUCCEEDED"),
+    ]
+
+
 def principal(patient_id: str = AHMED_ID, token: str = "raw-patient-token") -> Principal:
     return Principal(
         subject="user-1",
