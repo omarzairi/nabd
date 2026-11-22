@@ -109,7 +109,7 @@ finale n&#39;a pas pu prouver sur les fichiers seuls) est dans <code>tests/READM
 </thead>
 <tbody><tr>
 <td>Passerelle</td>
-<td>Métriques Prometheus de la passerelle non collectées ; compteurs de limitation de débit en mémoire locale (<code>policy: local</code>), valables pour une seule instance</td>
+<td>Métriques Prometheus de la passerelle non collectées ; compteurs de limitation de débit en mémoire locale (<code>policy: local</code>), valables pour une seule instance, et tenus par jeton (un jeton renouvelé ouvre un nouveau compteur ; un quota par sujet <code>sub</code> demanderait de décoder le jeton à la périphérie)</td>
 </tr>
 <tr>
 <td>Plateforme</td>
