@@ -740,6 +740,7 @@ dependencies = [
     { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx2" },
+    { name = "jsonschema" },
     { name = "mcp" },
     { name = "opentelemetry-exporter-otlp-proto-grpc" },
     { name = "opentelemetry-instrumentation-fastapi" },
@@ -750,6 +751,7 @@ dependencies = [
     { name = "pyjwt" },
     { name = "pyyaml" },
     { name = "river" },
+    { name = "starlette" },
     { name = "uvicorn" },
 ]
 
@@ -758,7 +760,6 @@ codegen = [
     { name = "grpcio-tools" },
 ]
 dev = [
-    { name = "jsonschema" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
@@ -775,6 +776,7 @@ requires-dist = [
     { name = "cryptography", specifier = "==50.0.2" },
     { name = "fastapi", specifier = "==0.165.0" },
     { name = "httpx2", specifier = "==2.16.2" },
+    { name = "jsonschema", specifier = "==4.26.0" },
     { name = "mcp", specifier = "==2.3.0" },
     { name = "opentelemetry-exporter-otlp-proto-grpc", specifier = "==1.45.2" },
     { name = "opentelemetry-instrumentation-fastapi", specifier = "==0.66b2" },
@@ -785,13 +787,13 @@ requires-dist = [
     { name = "pyjwt", specifier = "==2.15.1" },
     { name = "pyyaml", specifier = "==6.0.4" },
     { name = "river", specifier = "==0.27.0" },
+    { name = "starlette", specifier = "==1.10.0" },
     { name = "uvicorn", specifier = "==0.54.0" },
 ]
 
 [package.metadata.requires-dev]
 codegen = [{ name = "grpcio-tools", specifier = "==1.85.3" }]
 dev = [
-    { name = "jsonschema", specifier = "==4.26.0" },
     { name = "mypy", specifier = "==2.4.1" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-asyncio", specifier = "==1.5.0" },
