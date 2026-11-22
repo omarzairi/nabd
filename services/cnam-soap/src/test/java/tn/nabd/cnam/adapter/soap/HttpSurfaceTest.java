@@ -164,24 +164,47 @@ class HttpSurfaceTest {
     @Test
     void enveloppe_avec_DOCTYPE_rejetee_sans_resolution_d_entite_externe(
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path dossier) throws Exception {
-        java.nio.file.Path secret = Files.writeString(dossier.resolve("secret.txt"), "XXE-SECRET-1987654301");
-        String enveloppe = """
+        // The secret is a well-formed identifiantUnique absent from the register: were the entity expanded, the request
+        // would pass WS-Security and the XSD and the ASSURE_INCONNU fault would quote it back.
+        String secret = "XXE0000042";
+        java.nio.file.Path fichier = Files.writeString(dossier.resolve("secret.txt"), secret);
+
+        // Positive control: same authenticated request with the value inline reaches the endpoint and is echoed.
+        HttpResponse<String> controle = envoyer(enveloppeAuthentifiee("", secret));
+        assertThat(controle.body()).contains("ASSURE_INCONNU").contains(secret);
+
+        HttpResponse<String> attaque = envoyer(enveloppeAuthentifiee(
+                "<!DOCTYPE soapenv:Envelope [<!ENTITY xxe SYSTEM \"" + fichier.toUri() + "\">]>\n", "&xxe;"));
+        assertThat(attaque.statusCode()).isNotEqualTo(200);
+        assertThat(attaque.body()).doesNotContain(secret).doesNotContain("cnamFault");
+    }
+
+    /** svc-gateway PasswordText envelope (fresh Timestamp and Nonce) calling verifierDroitsCNAM for {@code id}. */
+    private static String enveloppeAuthentifiee(String doctype, String id) {
+        byte[] octets = new byte[16];
+        new SecureRandom().nextBytes(octets);
+        String maintenant = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString();
+        String expire = Instant.now().plusSeconds(300).truncatedTo(ChronoUnit.SECONDS).toString();
+        return """
                 <?xml version="1.0"?>
-                <!DOCTYPE soapenv:Envelope [<!ENTITY xxe SYSTEM "%s">]>
-                <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
-                  <soapenv:Body>
-                    <verifierDroitsCNAM xmlns="http://nabd.tn/cnam/v1"><identifiantUnique>&xxe;</identifiantUnique>
-                      <qualite>ASSURE_SOCIAL</qualite><rang>0</rang><dateSoins>2026-11-17</dateSoins>
-                      <codeConventionnel>CNV-ETB-0001</codeConventionnel><typePrestation>CONSULTATION</typePrestation>
-                    </verifierDroitsCNAM>
-                  </soapenv:Body>
-                </soapenv:Envelope>""".formatted(secret.toUri());
-        HttpResponse<String> reponse = http.send(HttpRequest.newBuilder(URI.create(url("/ws/cnam")))
+                %1$s<soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">
+                  <soapenv:Header><wsse:Security soapenv:mustUnderstand="1">
+                    <wsu:Timestamp><wsu:Created>%2$s</wsu:Created><wsu:Expires>%3$s</wsu:Expires></wsu:Timestamp>
+                    <wsse:UsernameToken><wsse:Username>svc-gateway</wsse:Username>
+                      <wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText">%4$s</wsse:Password>
+                      <wsse:Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">%5$s</wsse:Nonce>
+                      <wsu:Created>%2$s</wsu:Created></wsse:UsernameToken>
+                  </wsse:Security></soapenv:Header>
+                  <soapenv:Body>%6$s</soapenv:Body>
+                </soapenv:Envelope>""".formatted(doctype, maintenant, expire, SoapTestSupport.GATEWAY_PASSWORD,
+                Base64.getEncoder().encodeToString(octets), DROITS.formatted(id));
+    }
+
+    private HttpResponse<String> envoyer(String enveloppe) throws Exception {
+        return http.send(HttpRequest.newBuilder(URI.create(url("/ws/cnam")))
                         .header("Content-Type", "text/xml; charset=utf-8")
                         .POST(HttpRequest.BodyPublishers.ofString(enveloppe)).build(),
                 HttpResponse.BodyHandlers.ofString());
-        assertThat(reponse.statusCode()).isNotEqualTo(200);
-        assertThat(reponse.body()).doesNotContain("XXE-SECRET");
     }
 
     @Test
