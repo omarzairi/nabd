@@ -1,6 +1,6 @@
 import { filter, pipe } from 'graphql-yoga';
 import { assertPatientAccess, assertStaff } from '../auth/policies.js';
-import type { AlertRecord, InterventionRecord, VitalsUpdateEvent } from '../domain/model.js';
+import type { AlertRecord, AnomalyRecord, InterventionRecord, VitalsUpdateEvent } from '../domain/model.js';
 import type { SubscriptionResolvers } from '../generated/graphql.js';
 import { withResource } from '../subscriptions/iterators.js';
 import type { GraphQLContext } from './context.js';
@@ -42,6 +42,18 @@ export const Subscription: SubscriptionResolvers<GraphQLContext> = {
       // The upstream stream is acquired when the client starts reading and released when it leaves.
       return withResource<VitalsUpdateEvent>(pubsub.subscribe('vitals:updated', patientId), () =>
         vitalsFeed.acquire(patientId),
+      );
+    },
+    resolve: fresh,
+  },
+
+  anomalyDetected: {
+    subscribe: (_root, { patientId }, ctx) => {
+      if (patientId) assertPatientAccess(ctx.principal, patientId);
+      else assertStaff(ctx.principal);
+      return pipe(
+        ctx.services.pubsub.subscribe('anomaly:detected'),
+        filter((anomaly: AnomalyRecord) => !patientId || anomaly.patientId === patientId),
       );
     },
     resolve: fresh,

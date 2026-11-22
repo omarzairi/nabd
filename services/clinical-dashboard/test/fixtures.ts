@@ -1,4 +1,4 @@
-import type { AlertRecord, InterventionRecord, PatientRecord } from '../src/domain/model.js';
+import type { AlertRecord, AnomalyRecord, InterventionRecord, PatientRecord } from '../src/domain/model.js';
 
 export const PATIENT_IDS = [1, 2, 3, 4, 5, 6].map((n) => `0190a000-0000-7000-8000-00000000000${n}`) as [
   string,
@@ -40,6 +40,21 @@ export function alertRecord(overrides: Partial<AlertRecord> & Pick<AlertRecord, 
     acknowledgedAt: null,
     acknowledgedBy: null,
     acknowledgementNote: null,
+    ...overrides,
+  };
+}
+
+export function anomalyRecord(overrides: Partial<AnomalyRecord> & Pick<AnomalyRecord, 'id' | 'patientId'>): AnomalyRecord {
+  return {
+    deviceId: 'NBD-DEV-0001',
+    detector: 'half-space-trees/1',
+    score: 0.82,
+    severity: 'WATCH',
+    vitalTypes: ['HEART_RATE', 'SPO2'],
+    windowStart: '2026-11-17T09:55:00Z',
+    windowEnd: '2026-11-17T10:00:00Z',
+    explanation: 'Fréquence cardiaque inhabituellement élevée au repos.',
+    detectedAt: '2026-11-17T10:00:05Z',
     ...overrides,
   };
 }

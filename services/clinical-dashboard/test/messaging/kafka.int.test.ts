@@ -63,6 +63,7 @@ describe('Kafka round trip (container phase)', () => {
     const projector = new ReadModelProjector(repository, {
       alertRaised: (alert) => void raised.push(alert.id),
       interventionUpdated: () => undefined,
+      anomalyDetected: () => undefined,
     });
     const sender = new KafkaRecordSender({ bootstrapBrokers, clientId: 'it-dashboard' });
     const processor = new MessageProcessor({

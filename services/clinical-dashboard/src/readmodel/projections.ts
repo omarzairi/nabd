@@ -4,7 +4,7 @@ import {
   type InterventionCompletedEvent,
   type StepChangedEvent,
 } from '../domain/intervention.js';
-import type { AlertRecord, InterventionRecord, News2Record } from '../domain/model.js';
+import type { AlertRecord, AnomalyRecord, InterventionRecord, News2Record } from '../domain/model.js';
 import type { ChangeNotifier, ReadModelRepository, ReadModelTransaction } from '../application/ports.js';
 import {
   EVENT_TYPES,
@@ -29,6 +29,7 @@ const HANDLED_TYPES: ReadonlySet<string> = new Set(Object.values(EVENT_TYPES));
 interface PendingNotifications {
   alerts: AlertRecord[];
   interventions: Map<string, InterventionRecord>;
+  anomalies: AnomalyRecord[];
 }
 
 export function toNews2Record(score: News2ScorePayload, computedAt: string): News2Record {
@@ -65,7 +66,7 @@ export class ReadModelProjector {
   async project(event: InboundEvent): Promise<ProjectionOutcome> {
     if (!ReadModelProjector.handles(event.type)) return 'ignored';
 
-    const pending: PendingNotifications = { alerts: [], interventions: new Map() };
+    const pending: PendingNotifications = { alerts: [], interventions: new Map(), anomalies: [] };
     const outcome = await this.repository.transaction(async (tx) => {
       if (!(await tx.markProcessed(event.id, event.type, this.now().toISOString()))) return 'duplicate' as const;
       await this.apply(tx, event, pending);
@@ -74,6 +75,7 @@ export class ReadModelProjector {
 
     for (const alert of pending.alerts) this.notifier.alertRaised(alert);
     for (const intervention of pending.interventions.values()) this.notifier.interventionUpdated(intervention);
+    for (const anomaly of pending.anomalies) this.notifier.anomalyDetected(anomaly);
     return outcome;
   }
 
@@ -84,7 +86,7 @@ export class ReadModelProjector {
       case EVENT_TYPES.alertAcknowledged:
         return this.onAlertAcknowledged(tx, event.data as AlertAcknowledgedPayload);
       case EVENT_TYPES.anomalyDetected:
-        return this.onAnomalyDetected(tx, event.data as AnomalyDetectedPayload);
+        return this.onAnomalyDetected(tx, event.data as AnomalyDetectedPayload, pending);
       case EVENT_TYPES.appointmentBooked:
         return this.onAppointmentBooked(tx, event.data as AppointmentBookedPayload, pending);
       case EVENT_TYPES.appointmentCancelled:
@@ -137,8 +139,10 @@ export class ReadModelProjector {
     });
   }
 
-  private async onAnomalyDetected(tx: ReadModelTransaction, data: AnomalyDetectedPayload) {
-    await tx.saveAnomaly({
+  /** AI pre-alert (ruling R21): stored and pushed for display only — it never raises an alert or an intervention. */
+  private async onAnomalyDetected(tx: ReadModelTransaction, data: AnomalyDetectedPayload, pending: PendingNotifications) {
+    if (await tx.getAnomaly(data.anomalyId)) return; // re-publication of a known pre-alert
+    const anomaly: AnomalyRecord = {
       id: data.anomalyId,
       patientId: data.patientId,
       deviceId: data.deviceId ?? null,
@@ -150,7 +154,9 @@ export class ReadModelProjector {
       windowEnd: data.windowEnd,
       explanation: data.explanation ?? null,
       detectedAt: data.detectedAt,
-    });
+    };
+    await tx.saveAnomaly(anomaly);
+    pending.anomalies.push(anomaly);
   }
 
   private async onAppointmentBooked(

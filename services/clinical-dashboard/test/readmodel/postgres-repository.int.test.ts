@@ -46,6 +46,7 @@ describe('PostgreSQL projections — Idempotent Consumer', () => {
     const projector = new ReadModelProjector(repository, {
       alertRaised: () => undefined,
       interventionUpdated: () => void (notifications += 1),
+      anomalyDetected: () => undefined,
     });
     const event = {
       id: '0190a000-0000-7000-8009-000000000008',

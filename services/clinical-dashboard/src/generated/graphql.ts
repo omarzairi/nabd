@@ -1,5 +1,5 @@
 import type { GraphQLResolveInfo, GraphQLScalarType, GraphQLScalarTypeConfig } from 'graphql';
-import type { PatientRecord, AlertRecord, InterventionRecord, SheetRecord, StepStateRecord, News2Record, VitalObservationRecord, CoverageView, DeviceView, VitalsUpdateEvent, PatientConnectionView, PatientEdgeView } from '../domain/model.js';
+import type { PatientRecord, AlertRecord, AnomalyRecord, InterventionRecord, SheetRecord, StepStateRecord, News2Record, VitalObservationRecord, CoverageView, DeviceView, VitalsUpdateEvent, PatientConnectionView, PatientEdgeView } from '../domain/model.js';
 import type { CareHistoryBucketRecord } from '../domain/care-history.js';
 import type { GraphQLContext } from '../resolvers/context.js';
 export type Maybe<T> = T | null;
@@ -27,6 +27,35 @@ export type Scalars = {
 export type AcknowledgeInterventionPayload = {
   __typename?: 'AcknowledgeInterventionPayload';
   intervention: Intervention;
+};
+
+/**
+ * Pré-alerte IA (événement `tn.nabd.ai.anomaly.detected.v1`) : signal faible issu de la détection d'anomalies en flux
+ * (apprentissage non supervisé). Affichée sur le tableau de bord, elle n'est **jamais décisionnelle** : elle ne lève
+ * aucune alerte et ne déclenche aucune intervention.
+ */
+export type AiAnomaly = {
+  __typename?: 'AiAnomaly';
+  /** Toujours faux : une pré-alerte IA n'est jamais décisionnelle. */
+  decisional: Scalars['Boolean']['output'];
+  detectedAt: Scalars['DateTime']['output'];
+  /** Nom et version du détecteur, ex. `half-space-trees/1`. */
+  detector: Scalars['String']['output'];
+  /** Capteur d'origine, le cas échéant. */
+  deviceId?: Maybe<Scalars['String']['output']>;
+  /** Explication lisible en français. */
+  explanation?: Maybe<Scalars['String']['output']>;
+  id: Scalars['ID']['output'];
+  patientId: Scalars['ID']['output'];
+  /** Score d'anomalie normalisé de 0 à 1 (1 = très anormal). */
+  score: Scalars['Float']['output'];
+  severity: AnomalySeverity;
+  /** Constantes impliquées dans l'anomalie. */
+  vitalTypes: Array<VitalType>;
+  /** Fin de la fenêtre d'observation analysée. */
+  windowEnd: Scalars['DateTime']['output'];
+  /** Début de la fenêtre d'observation analysée. */
+  windowStart: Scalars['DateTime']['output'];
 };
 
 /** Alerte clinique (FHIR Flag / DetectedIssue). */
@@ -66,6 +95,13 @@ export type AlertType =
   | 'RESPIRATORY_DISTRESS'
   | 'SUSPECTED_CARDIAC_EVENT'
   | 'TACHYCARDIA';
+
+/** Sévérité d'une pré-alerte IA (mêmes valeurs que l'événement `tn.nabd.ai.anomaly.detected.v1`). */
+export type AnomalySeverity =
+  /** Écart léger par rapport au profil habituel du patient. */
+  | 'INFO'
+  /** Écart à surveiller. */
+  | 'WATCH';
 
 /** Décision APCI (affection prise en charge à 100 % hors plafond). */
 export type ApciDecision = {
@@ -495,6 +531,11 @@ export type Patient = {
   __typename?: 'Patient';
   /** Âge en années révolues. */
   age: Scalars['Int']['output'];
+  /**
+   * Pré-alertes IA récentes (détection d'anomalies en flux), de la plus récente à la plus ancienne. Signal faible
+   * affiché à titre indicatif, jamais décisionnel. `first` est limité à 50.
+   */
+  aiAnomalies: Array<AiAnomaly>;
   /** Alertes récentes, de la plus récente à la plus ancienne. */
   alerts: Array<Alert>;
   birthDate: Scalars['Date']['output'];
@@ -527,6 +568,12 @@ export type Patient = {
   spo2Scale: Spo2Scale;
   /** Prochains rendez-vous. */
   upcomingAppointments: Array<Appointment>;
+};
+
+
+/** Vue 360° d'un patient, résolue en une seule requête. */
+export type PatientAiAnomaliesArgs = {
+  first?: InputMaybe<Scalars['Int']['input']>;
 };
 
 
@@ -701,6 +748,8 @@ export type Subscription = {
   __typename?: 'Subscription';
   /** Alertes levées en temps réel ; toutes, ou celles d'un patient. */
   alertRaised: Alert;
+  /** Pré-alertes IA (non décisionnelles) en temps réel ; toutes, ou celles d'un patient. */
+  anomalyDetected: AiAnomaly;
   /** Changements d'une intervention (étape, statut, fiche) ; toutes, ou une seule. */
   interventionUpdated: Intervention;
   /** Constantes d'un patient en temps réel. */
@@ -709,6 +758,11 @@ export type Subscription = {
 
 
 export type SubscriptionAlertRaisedArgs = {
+  patientId?: InputMaybe<Scalars['ID']['input']>;
+};
+
+
+export type SubscriptionAnomalyDetectedArgs = {
   patientId?: InputMaybe<Scalars['ID']['input']>;
 };
 
@@ -837,9 +891,11 @@ export type DirectiveResolverFn<TResult = Record<PropertyKey, never>, TParent = 
 /** Mapping between all available schema types and the resolvers types */
 export type ResolversTypes = {
   AcknowledgeInterventionPayload: ResolverTypeWrapper<Omit<AcknowledgeInterventionPayload, 'intervention'> & { intervention: ResolversTypes['Intervention'] }>;
+  AiAnomaly: ResolverTypeWrapper<AnomalyRecord>;
   Alert: ResolverTypeWrapper<AlertRecord>;
   AlertStatus: AlertStatus;
   AlertType: AlertType;
+  AnomalySeverity: AnomalySeverity;
   ApciDecision: ResolverTypeWrapper<ApciDecision>;
   Appointment: ResolverTypeWrapper<Appointment>;
   AppointmentStatus: AppointmentStatus;
@@ -904,6 +960,7 @@ export type ResolversTypes = {
 /** Mapping between all available schema types and the resolvers parents */
 export type ResolversParentTypes = {
   AcknowledgeInterventionPayload: Omit<AcknowledgeInterventionPayload, 'intervention'> & { intervention: ResolversParentTypes['Intervention'] };
+  AiAnomaly: AnomalyRecord;
   Alert: AlertRecord;
   ApciDecision: ApciDecision;
   Appointment: Appointment;
@@ -952,6 +1009,21 @@ export type AuthDirectiveResolver<Result, Parent, ContextType = GraphQLContext, 
 
 export type AcknowledgeInterventionPayloadResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['AcknowledgeInterventionPayload'] = ResolversParentTypes['AcknowledgeInterventionPayload']> = {
   intervention?: Resolver<ResolversTypes['Intervention'], ParentType, ContextType>;
+};
+
+export type AiAnomalyResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['AiAnomaly'] = ResolversParentTypes['AiAnomaly']> = {
+  decisional?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  detectedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  detector?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  deviceId?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  explanation?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  patientId?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  score?: Resolver<ResolversTypes['Float'], ParentType, ContextType>;
+  severity?: Resolver<ResolversTypes['AnomalySeverity'], ParentType, ContextType>;
+  vitalTypes?: Resolver<Array<ResolversTypes['VitalType']>, ParentType, ContextType>;
+  windowEnd?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  windowStart?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
 };
 
 export type AlertResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Alert'] = ResolversParentTypes['Alert']> = {
@@ -1138,6 +1210,7 @@ export type PageInfoResolvers<ContextType = GraphQLContext, ParentType extends R
 
 export type PatientResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Patient'] = ResolversParentTypes['Patient']> = {
   age?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  aiAnomalies?: Resolver<Array<ResolversTypes['AiAnomaly']>, ParentType, ContextType, RequireFields<PatientAiAnomaliesArgs, 'first'>>;
   alerts?: Resolver<Array<ResolversTypes['Alert']>, ParentType, ContextType, RequireFields<PatientAlertsArgs, 'first'>>;
   birthDate?: Resolver<ResolversTypes['Date'], ParentType, ContextType>;
   cnamIdentifier?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
@@ -1189,6 +1262,7 @@ export type SheetFindingResolvers<ContextType = GraphQLContext, ParentType exten
 
 export type SubscriptionResolvers<ContextType = GraphQLContext, ParentType extends ResolversParentTypes['Subscription'] = ResolversParentTypes['Subscription']> = {
   alertRaised?: SubscriptionResolver<ResolversTypes['Alert'], "alertRaised", ParentType, ContextType, Partial<SubscriptionAlertRaisedArgs>>;
+  anomalyDetected?: SubscriptionResolver<ResolversTypes['AiAnomaly'], "anomalyDetected", ParentType, ContextType, Partial<SubscriptionAnomalyDetectedArgs>>;
   interventionUpdated?: SubscriptionResolver<ResolversTypes['Intervention'], "interventionUpdated", ParentType, ContextType, Partial<SubscriptionInterventionUpdatedArgs>>;
   vitalsUpdated?: SubscriptionResolver<ResolversTypes['VitalsUpdate'], "vitalsUpdated", ParentType, ContextType, RequireFields<SubscriptionVitalsUpdatedArgs, 'patientId'>>;
 };
@@ -1211,6 +1285,7 @@ export type VitalsUpdateResolvers<ContextType = GraphQLContext, ParentType exten
 
 export type Resolvers<ContextType = GraphQLContext> = {
   AcknowledgeInterventionPayload?: AcknowledgeInterventionPayloadResolvers<ContextType>;
+  AiAnomaly?: AiAnomalyResolvers<ContextType>;
   Alert?: AlertResolvers<ContextType>;
   ApciDecision?: ApciDecisionResolvers<ContextType>;
   Appointment?: AppointmentResolvers<ContextType>;
