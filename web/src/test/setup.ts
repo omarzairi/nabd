@@ -20,12 +20,16 @@ vi.stubGlobal('matchMedia', (query: string) => ({
   removeEventListener: () => {},
   dispatchEvent: () => false,
 }));
-Element.prototype.scrollIntoView = () => {};
+// A few suites opt out of jsdom (`@vitest-environment node`): browser-only set-up is skipped for them.
+const inBrowser = 'document' in globalThis;
+if (inBrowser) Element.prototype.scrollIntoView = () => {};
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
-  cleanup();
   server.resetHandlers();
-  sessionStorage.clear();
+  if (inBrowser) {
+    cleanup();
+    sessionStorage.clear();
+  }
 });
 afterAll(() => server.close());

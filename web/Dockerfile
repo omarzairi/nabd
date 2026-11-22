@@ -36,7 +36,8 @@ ENV NABD_GATEWAY_URL=http://localhost:8000 \
     NABD_OIDC_CLIENT_ID=nabd-web \
     NABD_GRAFANA_URL=http://localhost:3000 \
     NABD_TEMPORAL_UI_URL=http://localhost:8233 \
-    NABD_KAFKA_UI_URL=http://localhost:8090
+    NABD_KAFKA_UI_URL=http://localhost:8090 \
+    NABD_DEMO_MODE=false
 
 # The official entrypoint renders /etc/nginx/templates/*.template with envsubst (only defined environment
 # variables are substituted, nginx variables such as $uri are left alone) and runs /docker-entrypoint.d/*.sh.
