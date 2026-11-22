@@ -91,9 +91,11 @@ public sealed class EmergencyCareService(IPortalUnitOfWork unitOfWork, IIdGenera
         {
             var patient = await unitOfWork.FindPatientAsync(command.PatientId, cancellationToken)
                 ?? throw PortalReadService.PatientNotFound(command.PatientId);
+            // The request is valid; the patient's current state (no address on file) is what prevents the dispatch.
             var pickup = command.PickupAddress ?? patient.Contact.Address
-                ?? throw new DomainValidationException(
-                    [new FieldError("pickupAddress", "est obligatoire : aucune adresse n'est enregistrée pour ce patient")]);
+                ?? throw new BusinessRuleException(
+                    DomainErrorCodes.PickupAddressUnknown,
+                    "Aucune adresse n'est enregistrée pour ce patient : précisez pickupAddress.");
 
             var ambulance = FleetPolicy.Select(await unitOfWork.ListAmbulancesAsync(cancellationToken), pickup)
                 ?? throw new BusinessRuleException(DomainErrorCodes.NoAmbulanceAvailable, "Toutes les ambulances sont actuellement engagées.");

@@ -83,6 +83,22 @@ public sealed class EmergencyCareServiceTests
     }
 
     [Fact]
+    public async Task Dispatch_without_pickup_address_for_a_patient_without_address_is_a_state_conflict()
+    {
+        await using var database = await SqliteTestDatabase.CreateAsync();
+        await using var db = database.CreateContext();
+        var patient = await db.Patients.SingleAsync(p => p.Id == SeedIds.Youssef, Ct);
+        patient.UpdateContact(patient.Contact with { Address = null }, database.Clock.UtcNow());
+        await db.SaveChangesAsync(Ct);
+        var alertId = Guid.CreateVersion7();
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => Service(database, db).DispatchAsync(
+            new AmbulanceDispatchCommand(SeedIds.Youssef, alertId, alertId, DispatchPriority.P1, "Chute", null), Ct));
+
+        Assert.Equal(DomainErrorCodes.PickupAddressUnknown, error.Code);
+    }
+
+    [Fact]
     public async Task Dispatch_is_refused_when_the_whole_fleet_is_engaged_and_cancel_frees_an_ambulance()
     {
         await using var database = await SqliteTestDatabase.CreateAsync();

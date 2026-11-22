@@ -65,6 +65,7 @@ public static class Problems
         [DomainErrorCodes.AppointmentNotCancellable] = "Rendez-vous non annulable",
         [DomainErrorCodes.NoAmbulanceAvailable] = "Aucune ambulance disponible",
         [DomainErrorCodes.DispatchNotCancellable] = "Envoi non annulable",
+        [DomainErrorCodes.PickupAddressUnknown] = "Adresse de prise en charge inconnue",
     };
 
     /// <summary>Problem type URI derived from the code: <c>SLOT_UNAVAILABLE</c> → <c>https://nabd.tn/problems/slot-unavailable</c>.</summary>

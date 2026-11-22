@@ -9,6 +9,7 @@ public static class DomainErrorCodes
     public const string AppointmentNotCancellable = "APPOINTMENT_NOT_CANCELLABLE";
     public const string NoAmbulanceAvailable = "NO_AMBULANCE_AVAILABLE";
     public const string DispatchNotCancellable = "DISPATCH_NOT_CANCELLABLE";
+    public const string PickupAddressUnknown = "PICKUP_ADDRESS_UNKNOWN";
 }
 
 /// <summary>A business rule forbids the operation in the current state of the resource (HTTP 409).</summary>
