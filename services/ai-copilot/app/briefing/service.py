@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from app.briefing.context import BriefingContext, build_context, check_traceability
 from app.briefing.models import DISCLAIMER, BriefingRequest, BriefingResponse, BriefingSheet, SourceRef
 from app.llm.port import LlmBriefing, LlmError, LlmProvider, LlmUnavailable
-from app.llm.resilience import CircuitBreaker
+from app.llm.resilience import CircuitBreaker, CircuitState
 from app.llm.rules_adapter import RulesAdapter
 from app.privacy.pseudonymize import Pseudonymizer
 
@@ -44,8 +44,12 @@ class BriefingService:
         self._breaker = breaker
 
     @property
+    def breaker(self) -> CircuitBreaker:
+        return self._breaker
+
+    @property
     def llm_available(self) -> bool:
-        return self._primary is not None and self._breaker.allow()
+        return self._primary is not None and self._breaker.state is not CircuitState.OPEN
 
     async def create(self, request: BriefingRequest) -> BriefingResponse:
         started = time.perf_counter()
