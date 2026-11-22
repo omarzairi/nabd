@@ -23,7 +23,15 @@ export function createGraphQLClient(url: string = endpoints.graphql): Client {
   return new Client({
     url,
     requestPolicy: 'cache-and-network',
+    // Always POST: query text and variables (patient ids, search terms) must not end up in URLs and access logs.
+    preferGetMethod: false,
     fetchOptions: () => ({ headers: { ...session.authorization(), 'Accept-Language': 'fr' } }),
+    // Same rule as the REST clients: a 401 from the gateway ends the session on the client too.
+    fetch: async (input, init) => {
+      const response = await globalThis.fetch(input, init);
+      if (response.status === 401) session.notifyUnauthorized();
+      return response;
+    },
     exchanges: [
       cacheExchange,
       fetchExchange,

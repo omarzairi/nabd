@@ -111,6 +111,8 @@ interface GraphQLErrorLike {
 interface CombinedErrorLike {
   graphQLErrors?: readonly GraphQLErrorLike[];
   networkError?: unknown;
+  /** HTTP response of the failed request, when there was one (urql keeps it on the error). */
+  response?: unknown;
 }
 
 /** Builds an {@link ApiError} from a GraphQL result (urql `CombinedError`). */
@@ -118,6 +120,11 @@ export function errorFromGraphQL(error: CombinedErrorLike): ApiError {
   const first = error.graphQLErrors?.[0];
   if (!first) {
     if (error.networkError instanceof ApiError) return error.networkError;
+    // The gateway answered without a GraphQL body (401 expired token, 429 rate limit, 502 upstream down).
+    const status = asRecord(error.response)?.status;
+    if (typeof status === 'number' && status >= 400) {
+      return new ApiError({ kind: 'http', status, message: `HTTP ${status}` });
+    }
     return new ApiError({ kind: 'network', message: 'GraphQL network error' });
   }
   return new ApiError({
