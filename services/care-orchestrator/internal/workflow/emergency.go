@@ -42,6 +42,11 @@ const (
 	// CoverageMaxAttempts is the number of CheckCoverage attempts before the workflow records
 	// UNKNOWN and goes on (ruling R11).
 	CoverageMaxAttempts = 4
+	// outboxCapacity bounds the event outbox (a full process emits about 25 events).
+	outboxCapacity = 256
+	// outboxDrainTimeout is the longest a closing workflow waits for its events to be published.
+	outboxDrainTimeout = 30 * time.Second
+
 	// PublishSheetMaxAttempts is the number of publication attempts before the step is degraded.
 	PublishSheetMaxAttempts = 6
 )
@@ -104,6 +109,11 @@ type process struct {
 	status         domain.InterventionStatus
 	sequence       int
 
+	// Event outbox (ruling R17): see startOutbox.
+	pubCtx  wf.Context
+	outbox  wf.Channel
+	pending int
+
 	patient       *domain.PatientContext
 	sheet         domain.Sheet
 	compensations []compensation
@@ -134,6 +144,7 @@ func EmergencyCareWorkflow(ctx wf.Context, in Input) (Result, error) {
 	}); err != nil {
 		return Result{}, fmt.Errorf("register query %s: %w", QueryCurrentStep, err)
 	}
+	p.startOutbox()
 	return p.run()
 }
 
@@ -478,11 +489,6 @@ func (p *process) closeAsFalseAlarm(fa FalseAlarm) (Result, error) {
 // stays dispatched; only the physician's falseAlarm decision cancels an ambulance or releases an
 // appointment (see closeAsFalseAlarm).
 func (p *process) fail(cause error) (Result, error) {
-	// A cancelled workflow context cannot run activities: the final events are published from a
-	// disconnected context.
-	if p.ctx.Err() != nil {
-		p.ctx, _ = wf.NewDisconnectedContext(p.ctx)
-	}
 	p.logger.Error("emergency-care process failed", "step", string(p.currentStep), "error", cause)
 	p.result.Outcome = domain.OutcomeFailed
 	p.status = domain.StatusFailed
@@ -529,9 +535,66 @@ func (p *process) compensate(reason string) {
 
 // --- events ------------------------------------------------------------------------------------
 
-// emit publishes `intervention.step.changed`. The step id is the BPMN element id. Publication is
-// retried, but a notification failure never blocks the emergency: it is logged and the process
-// goes on (the workflow history remains the source of truth).
+// outboxItem is one event waiting for publication.
+type outboxItem struct {
+	Step      *domain.StepChanged
+	Completed *domain.Completed
+}
+
+// startOutbox starts the ordered event outbox (ruling R17). Events are appended to a workflow
+// channel and published, one at a time and in emission order, by a single workflow coroutine. The
+// care path NEVER awaits a publication: a slow or failing event bus cannot delay the ambulance.
+// Everything stays deterministic (workflow channel + workflow coroutine, no goroutine).
+//
+// The publisher runs in a disconnected context so that the last events are still delivered when
+// the workflow is cancelled.
+func (p *process) startOutbox() {
+	p.pubCtx, _ = wf.NewDisconnectedContext(p.ctx)
+	p.outbox = wf.NewBufferedChannel(p.pubCtx, outboxCapacity)
+	wf.Go(p.pubCtx, func(ctx wf.Context) {
+		ctx = wf.WithActivityOptions(ctx, eventOptions())
+		for {
+			var item outboxItem
+			if more := p.outbox.Receive(ctx, &item); !more {
+				return
+			}
+			switch {
+			case item.Step != nil:
+				if err := wf.ExecuteActivity(ctx, acts.PublishStepChanged, *item.Step).Get(ctx, nil); err != nil {
+					// The event bus is the failing part: log (the workflow history remains the
+					// source of truth) and move on to the next event.
+					p.logger.Warn("step event not published", "step", string(item.Step.Step),
+						"stepStatus", string(item.Step.StepStatus), "sequence", item.Step.Sequence, "error", err)
+				}
+			case item.Completed != nil:
+				if err := wf.ExecuteActivity(ctx, acts.PublishCompleted, *item.Completed).Get(ctx, nil); err != nil {
+					p.logger.Warn("completion event not published", "outcome", string(item.Completed.Outcome), "error", err)
+				}
+			}
+			p.pending--
+		}
+	})
+}
+
+func (p *process) enqueue(item outboxItem) {
+	if !p.outbox.SendAsync(item) {
+		p.logger.Error("event outbox full, event dropped", "capacity", outboxCapacity)
+		return
+	}
+	p.pending++
+}
+
+// drainOutbox waits until every queued event has been handed to the event bus, for at most
+// outboxDrainTimeout: closing an intervention is never held hostage by the bus.
+func (p *process) drainOutbox() {
+	delivered, err := wf.AwaitWithTimeout(p.pubCtx, outboxDrainTimeout, func() bool { return p.pending == 0 })
+	if err != nil || !delivered {
+		p.logger.Warn("event outbox not fully delivered before completion", "undelivered", p.pending)
+	}
+}
+
+// emit queues `intervention.step.changed` (the step id is the BPMN element id) and returns
+// immediately: publication happens in the outbox coroutine.
 func (p *process) emit(step domain.Step, stepStatus domain.StepStatus, detail string, attrs map[string]any) {
 	event := domain.StepChanged{
 		InterventionID: p.interventionID,
@@ -551,13 +614,11 @@ func (p *process) emit(step domain.Step, stepStatus domain.StepStatus, detail st
 	event.PreviousStep = p.previousStep
 	p.sequence++
 	event.Sequence = p.sequence
-
-	ctx := wf.WithActivityOptions(p.ctx, eventOptions())
-	if err := wf.ExecuteActivity(ctx, acts.PublishStepChanged, event).Get(ctx, nil); err != nil {
-		p.logger.Warn("step event not published", "step", string(step), "stepStatus", string(stepStatus), "error", err)
-	}
+	p.enqueue(outboxItem{Step: &event})
 }
 
+// publishCompleted queues `intervention.completed` after the step events, then waits — for a
+// bounded time — for the outbox to be delivered before the workflow closes.
 func (p *process) publishCompleted() {
 	now := wf.Now(p.ctx)
 	p.sequence++
@@ -580,10 +641,8 @@ func (p *process) publishCompleted() {
 		DurationMs:          now.Sub(p.startedAt).Milliseconds(),
 		Sequence:            p.sequence,
 	}
-	ctx := wf.WithActivityOptions(p.ctx, eventOptions())
-	if err := wf.ExecuteActivity(ctx, acts.PublishCompleted, event).Get(ctx, nil); err != nil {
-		p.logger.Warn("completion event not published", "outcome", string(event.Outcome), "error", err)
-	}
+	p.enqueue(outboxItem{Completed: &event})
+	p.drainOutbox()
 }
 
 // careDate is the civil date of care (date of the alert, UTC).
@@ -630,9 +689,11 @@ func portalOptions() wf.ActivityOptions {
 	}
 }
 
+// eventOptions bound one publication: 3 short attempts. They run in the outbox coroutine, off
+// the care path.
 func eventOptions() wf.ActivityOptions {
 	return wf.ActivityOptions{
 		StartToCloseTimeout: 5 * time.Second,
-		RetryPolicy:         retry(200*time.Millisecond, 2*time.Second, 5),
+		RetryPolicy:         retry(200*time.Millisecond, 2*time.Second, 3),
 	}
 }

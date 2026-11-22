@@ -38,6 +38,8 @@ type harness struct {
 	// Injected failures of the recording activities.
 	eventsErr       error
 	publishSheetErr error
+	// stepCall is the PublishStepChanged mock, so that a test can slow it down (.After).
+	stepCall *testsuite.MockCallWrapper
 }
 
 func newHarness(t *testing.T) *harness {
@@ -48,7 +50,7 @@ func newHarness(t *testing.T) *harness {
 	// In production the consumer starts the workflow with id = alertId.
 	h.env.SetStartWorkflowOptions(client.StartWorkflowOptions{ID: alertID})
 
-	h.env.OnActivity(acts.PublishStepChanged, mock.Anything, mock.Anything).
+	h.stepCall = h.env.OnActivity(acts.PublishStepChanged, mock.Anything, mock.Anything).
 		Return(func(_ context.Context, e domain.StepChanged) error {
 			if h.eventsErr != nil {
 				return h.eventsErr
