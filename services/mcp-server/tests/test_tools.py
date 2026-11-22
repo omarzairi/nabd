@@ -172,10 +172,13 @@ async def test_booking_retries_reuse_the_same_idempotency_key(
     portal_records(platform)
     token = make_token(roles=["patient"], patient_id=AHMED_ID, subject="user-ahmed")
     async with mcp_client(app, token) as client:
-        for _ in range(2):
+        for request_id in ("turn-1", "turn-1", "turn-2"):
+            await client.call_tool("book_appointment", {"slotId": SLOT_ID, "reason": "Suivi", "requestId": request_id})
+        for _ in range(2):  # no request id: a later booking of the same slot (e.g. after a cancellation)
             await client.call_tool("book_appointment", {"slotId": SLOT_ID, "reason": "Suivi"})
-    keys = {r.headers["idempotency-key"] for r in platform.gateway_requests if r.method == "POST"}
-    assert len(keys) == 1
+    keys = [r.headers["idempotency-key"] for r in platform.gateway_requests if r.method == "POST"]
+    assert keys[0] == keys[1], "a retry of the same request is idempotent"
+    assert len(set(keys)) == 4, "a new request never replays an earlier booking"
 
 
 async def test_slot_taken_meanwhile_is_reported_in_french(
