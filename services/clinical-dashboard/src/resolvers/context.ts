@@ -1,5 +1,6 @@
 import type { Principal } from '../auth/principal.js';
 import type { Loaders } from '../loaders/loaders.js';
+import type { CareHistoryService } from '../application/care-history.js';
 import type { InterventionCommands } from '../application/intervention-commands.js';
 import type { PatientDirectoryService } from '../application/patient-directory.js';
 import type {
@@ -24,6 +25,7 @@ export interface DashboardServices {
   staff: StaffDirectory;
   commands: InterventionCommands;
   directory: PatientDirectoryService;
+  careHistory: CareHistoryService;
   pubsub: DashboardPubSub;
   vitalsFeed: VitalsFeed;
   clock: Clock;

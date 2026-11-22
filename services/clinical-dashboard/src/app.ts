@@ -1,4 +1,5 @@
 import type { TokenVerifier } from './auth/jwt.js';
+import { CareHistoryService } from './application/care-history.js';
 import { InterventionCommands } from './application/intervention-commands.js';
 import { PatientDirectoryService } from './application/patient-directory.js';
 import type {
@@ -67,6 +68,7 @@ export function createDashboard(deps: DashboardDependencies): Dashboard {
     vitalsFeed: new VitalsFeed(deps.telemetry, pubsub, deps.clock, deps.options.vitalsNews2RefreshMs, deps.logger),
     commands: new InterventionCommands(deps.repository, deps.publisher, notifier, deps.clock),
     directory: new PatientDirectoryService(deps.repository),
+    careHistory: new CareHistoryService(deps.repository, deps.hub, deps.clock),
   };
   const schema = buildDashboardSchema(deps.options.schemaSdl);
   const yoga = createDashboardYoga(schema, services, deps.verifier, {

@@ -16,6 +16,12 @@ export const Query: QueryResolvers<GraphQLContext> = {
     return connection;
   },
 
+  /** Patients may read their own history; clinicians every history. */
+  careHistory: (_root, { patientId, groupBy, from, to }, ctx) => {
+    assertPatientAccess(ctx.principal, patientId);
+    return ctx.services.careHistory.history(patientId, groupBy, from, to);
+  },
+
   interventions: (_root, { status }, ctx) => {
     assertStaff(ctx.principal);
     return ctx.services.repository.listInterventions(status ?? null);
