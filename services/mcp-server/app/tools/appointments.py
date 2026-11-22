@@ -6,6 +6,7 @@ import asyncio
 import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -39,7 +40,7 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
     )
     async def find_available_slots(
         specialty: Annotated[Specialty | None, Field(description="Spécialité recherchée.")] = None,
-        practitionerId: Annotated[str | None, Field(description="Praticien précis (UUID).")] = None,
+        practitionerId: Annotated[UUID | None, Field(description="Praticien précis (UUID).")] = None,
         fromDate: Annotated[date | None, Field(description="Premier jour (AAAA-MM-JJ) ; défaut : maintenant.")] = None,
         toDate: Annotated[date | None, Field(description="Dernier jour inclus (AAAA-MM-JJ).")] = None,
         mode: Annotated[Mode | None, Field(description="Présentiel ou téléconsultation.")] = None,
@@ -56,7 +57,9 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
             params = {"limit": "50", **({"specialty": specialty} if specialty else {})}
             practitioners = items(await deps.gateway.portal("GET", "/practitioners", token, params=params))
             if practitionerId:
-                practitioners = [p for p in practitioners if p.get("id") == practitionerId] or [{"id": practitionerId}]
+                practitioners = [p for p in practitioners if p.get("id") == str(practitionerId)] or [
+                    {"id": str(practitionerId)}
+                ]
             pages = await asyncio.gather(
                 *(
                     deps.gateway.portal(
@@ -104,10 +107,10 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
         ),
     )
     async def book_appointment(
-        slotId: Annotated[str, Field(description="Identifiant du créneau libre (UUID).")],
+        slotId: Annotated[UUID, Field(description="Identifiant du créneau libre (UUID).")],
         reason: Annotated[str, Field(min_length=1, max_length=500, description="Motif de la consultation.")],
         patientId: Annotated[
-            str | None, Field(description="Patient concerné (UUID) ; implicite pour un patient.")
+            UUID | None, Field(description="Patient concerné (UUID) ; implicite pour un patient.")
         ] = None,
         mode: Annotated[Mode | None, Field(description="Présentiel ou téléconsultation.")] = None,
     ) -> CallToolResult:
@@ -116,7 +119,7 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
         patient_id = resolve_patient(caller, patientId)
         token = await delegated_token(deps, caller)
         idempotency_key = str(uuid.uuid5(_IDEMPOTENCY_NAMESPACE, f"{caller.subject}|{patient_id}|{slotId}"))
-        body = {"slotId": slotId, "reason": reason, **({"mode": mode} if mode else {})}
+        body = {"slotId": str(slotId), "reason": reason, **({"mode": mode} if mode else {})}
         with downstream("La réservation"):
             appointment = await deps.gateway.portal(
                 "POST",

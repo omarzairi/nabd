@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Any
+from uuid import UUID
 
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult
@@ -67,7 +68,7 @@ def _unit(unit: str | None) -> str:
     return UNIT_FR.get(unit or "", f" {unit}" if unit else "")
 
 
-PatientId = Annotated[str, Field(description="Identifiant plateforme du patient (UUID).")]
+PatientId = Annotated[UUID, Field(description="Identifiant plateforme du patient (UUID).")]
 
 
 def register(server: MCPServer, deps: ToolDeps) -> None:
@@ -81,7 +82,7 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
         require_roles(caller, STAFF)
         token = await delegated_token(deps, caller)
         with downstream("La lecture des constantes"):
-            data = await deps.gateway.graphql(LATEST_VITALS, {"id": patientId}, token)
+            data = await deps.gateway.graphql(LATEST_VITALS, {"id": str(patientId)}, token)
         patient = data.get("patient")
         if not patient:
             return result("Aucun patient ne porte cet identifiant.", {"patient": None})
@@ -91,7 +92,7 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
         text = "Dernières constantes : " + (", ".join(parts) if parts else "aucune mesure récente") + "."
         if news2:
             text += f" NEWS2 = {news2.get('total')} (risque {RISK_FR.get(str(news2.get('risk')), 'inconnu')})."
-        return result(text, {"patientId": patientId, "latestVitals": vitals, "news2": news2 or None})
+        return result(text, {"patientId": str(patientId), "latestVitals": vitals, "news2": news2 or None})
 
     @server.tool(
         title="Alertes actives",
@@ -102,7 +103,7 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
         annotations=READ_ONLY,
     )
     async def list_active_alerts(
-        patientId: Annotated[str | None, Field(description="Identifiant du patient (facultatif).")] = None,
+        patientId: Annotated[UUID | None, Field(description="Identifiant du patient (facultatif).")] = None,
     ) -> CallToolResult:
         caller = current_caller()
         require_roles(caller, STAFF)
@@ -110,7 +111,7 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
         alerts: list[dict[str, Any]] = []
         with downstream("La lecture des alertes"):
             if patientId:
-                data = await deps.gateway.graphql(PATIENT_ALERTS, {"id": patientId}, token)
+                data = await deps.gateway.graphql(PATIENT_ALERTS, {"id": str(patientId)}, token)
                 patients = [data["patient"]] if data.get("patient") else []
             else:
                 data = await deps.gateway.graphql(ALL_ALERTS, {"first": 100}, token)
@@ -136,13 +137,13 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
         annotations=READ_ONLY,
     )
     async def get_intervention_status(
-        interventionId: Annotated[str, Field(description="Identifiant de l'intervention (UUID).")],
+        interventionId: Annotated[UUID, Field(description="Identifiant de l'intervention (UUID).")],
     ) -> CallToolResult:
         caller = current_caller()
         require_roles(caller, STAFF)
         token = await delegated_token(deps, caller)
         with downstream("La lecture de l'intervention"):
-            data = await deps.gateway.graphql(INTERVENTION, {"id": interventionId}, token)
+            data = await deps.gateway.graphql(INTERVENTION, {"id": str(interventionId)}, token)
         intervention = data.get("intervention")
         if not intervention:
             return result("Aucune intervention ne porte cet identifiant.", {"intervention": None})
