@@ -227,7 +227,7 @@ une valeur par défaut `${VAR:-…}` peuvent être surchargées dans `deploy/com
 | `ALERT_MAX_AGE` | care-orchestrator | `24h` | âge maximal d'une alerte pour démarrer un processus |
 | `PSEUDONYM_SALT` | care-orchestrator | `${PSEUDONYM_SALT:-nabd-dev-pseudonym-salt}` | sel du pseudonyme patient envoyé à l'IA — **à définir dans `.env` hors démonstration** |
 | `FHIR_VALIDATION_ENABLED` | integration-hub | `${FHIR_VALIDATION_ENABLED:-false}` | validation HAPI des ressources FHIR produites (journalise les écarts) |
-| `GATEWAY_BASE_URL` | ai-copilot, mcp-server | `http://api-gateway:9080` | passerelle interne (nom retenu, pas `GATEWAY_URL`) |
+| `GATEWAY_BASE_URL` | mcp-server | `http://api-gateway:9080` | passerelle interne (nom retenu, pas `GATEWAY_URL`) |
 | `NABD_GATEWAY_URL`, `NABD_OIDC_AUTHORITY`, `NABD_OIDC_CLIENT_ID`, `NABD_GRAFANA_URL`, `NABD_TEMPORAL_UI_URL`, `NABD_KAFKA_UI_URL` | web | URL publiques `localhost` | écrites dans `/config.js` au démarrage du conteneur |
 | `NABD_DEMO_MODE` | web | `${NABD_DEMO_MODE:-true}` | l'écran de connexion liste les comptes fictifs de démonstration ; `false` hors démonstration |
 
