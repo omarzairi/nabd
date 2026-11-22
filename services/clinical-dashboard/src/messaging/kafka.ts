@@ -6,11 +6,11 @@ import {
   ProduceAcks,
   stringDeserializer,
   stringSerializer,
-  type Message,
   type MessagesStream,
 } from '@platformatic/kafka';
 import { withMessageContext } from '../observability/messaging.js';
 import type { OutboundRecord, RawMessage, RecordSender } from './kafka-types.js';
+import { ConsumerLoop, type ConsumedRecord, type RecordStreamSource } from './consumer-loop.js';
 import type { MessageProcessor } from './message-processor.js';
 
 /**
@@ -75,28 +75,30 @@ export interface ConsumerSettings extends KafkaSettings {
   topics: readonly string[];
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
 /**
- * Event-driven consumer of the read-model topics (consumer group `clinical-dashboard`). Records are processed one
- * at a time per stream, which keeps the per-patient order given by the partition key, and committed manually once
- * the processor has projected or dead-lettered them (at-least-once). If even the DLQ is unreachable the record is
- * retried with backoff instead of being skipped.
+ * Event-driven consumer of the read-model topics (consumer group `clinical-dashboard`) on top of the self-healing
+ * `ConsumerLoop`: a dead stream is reopened with a new consumer-group session, and a record is committed manually
+ * only once processed (projected or dead-lettered). Records of one stream are handled one at a time, which keeps
+ * the per-patient order given by the partition key.
  */
-export class KafkaEventConsumer {
+export class KafkaEventConsumer implements RecordStreamSource {
   private consumer: Consumer<string, Buffer, string, string> | null = null;
   private stream: MessagesStream<string, Buffer, string, string> | null = null;
-  private loop: Promise<void> | null = null;
-  private running = false;
-  private stopping = false;
+  private readonly loop: ConsumerLoop;
 
   constructor(
     private readonly settings: ConsumerSettings,
-    private readonly processor: MessageProcessor,
+    processor: MessageProcessor,
     private readonly logger: Logger,
-  ) {}
+  ) {
+    this.loop = new ConsumerLoop(
+      this,
+      (raw) => withMessageContext(raw.headers, raw.topic, settings.groupId, () => processor.process(raw)),
+      { logger },
+    );
+  }
 
-  async start(): Promise<void> {
+  async open(): Promise<AsyncIterable<ConsumedRecord>> {
     this.consumer = new Consumer<string, Buffer, string, string>({
       clientId: `${this.settings.clientId}-consumer`,
       groupId: this.settings.groupId,
@@ -104,14 +106,9 @@ export class KafkaEventConsumer {
       timeout: 10_000,
       retries: 10,
       retryDelay: 1_000,
-      deserializers: {
-        key: stringDeserializer,
-        value: rawValue,
-        headerKey: stringDeserializer,
-        headerValue: stringDeserializer,
-      },
+      deserializers: { key: stringDeserializer, value: rawValue, headerKey: stringDeserializer, headerValue: stringDeserializer },
     });
-    this.stream = await this.consumer.consume({
+    const stream = await this.consumer.consume({
       topics: [...this.settings.topics],
       autocommit: false,
       mode: MessagesStreamModes.COMMITTED,
@@ -119,58 +116,44 @@ export class KafkaEventConsumer {
       sessionTimeout: 30_000,
       heartbeatInterval: 3_000,
     });
-    this.running = true;
-    this.loop = this.run(this.stream);
+    this.stream = stream;
     this.logger.info({ topics: this.settings.topics, groupId: this.settings.groupId }, 'kafka consumer started');
+    return (async function* () {
+      for await (const message of stream) {
+        yield {
+          raw: {
+            topic: message.topic,
+            partition: message.partition,
+            offset: message.offset.toString(),
+            key: message.key ?? null,
+            value: message.value ?? null,
+            headers: Object.fromEntries(message.headers),
+          },
+          commit: async () => {
+            await message.commit();
+          },
+        } satisfies ConsumedRecord;
+      }
+    })();
+  }
+
+  async close(): Promise<void> {
+    const { stream, consumer } = this;
+    this.stream = null;
+    this.consumer = null;
+    await stream?.close().catch(() => undefined);
+    await consumer?.close(true).catch(() => undefined);
+  }
+
+  async start(): Promise<void> {
+    this.loop.start();
   }
 
   isRunning(): boolean {
-    return this.running;
+    return this.loop.isRunning();
   }
 
-  private async run(stream: MessagesStream<string, Buffer, string, string>): Promise<void> {
-    try {
-      for await (const message of stream) {
-        await this.handle(message);
-        if (this.stopping) break;
-      }
-    } catch (error) {
-      if (!this.stopping) this.logger.error({ err: error }, 'kafka consumer stopped on error');
-    } finally {
-      this.running = false;
-    }
-  }
-
-  private async handle(message: Message<string, Buffer, string, string>): Promise<void> {
-    const raw: RawMessage = {
-      topic: message.topic,
-      partition: message.partition,
-      offset: message.offset.toString(),
-      key: message.key ?? null,
-      value: message.value ?? null,
-      headers: Object.fromEntries(message.headers),
-    };
-    for (let delay = 1_000; ; delay = Math.min(delay * 2, 30_000)) {
-      try {
-        await withMessageContext(raw.headers, raw.topic, this.settings.groupId, () => this.processor.process(raw));
-        await message.commit();
-        return;
-      } catch (error) {
-        if (this.stopping) return; // not committed: redelivered after restart
-        this.logger.error(
-          { err: error, topic: raw.topic, partition: raw.partition, offset: raw.offset, retryInMs: delay },
-          'record could not be processed nor dead-lettered; retrying',
-        );
-        await sleep(delay);
-      }
-    }
-  }
-
-  async stop(): Promise<void> {
-    this.stopping = true;
-    await this.stream?.close().catch(() => undefined);
-    await this.loop;
-    await this.consumer?.close().catch(() => undefined);
-    this.running = false;
+  stop(): Promise<void> {
+    return this.loop.stop();
   }
 }
