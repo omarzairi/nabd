@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"time"
@@ -105,6 +106,11 @@ func NewJWKSVerifier(ctx context.Context, jwksURL, issuer, audience string) (*Ve
 		RefreshInterval:   15 * time.Minute,
 		RefreshUnknownKID: rate.NewLimiter(rate.Every(10*time.Second), 1),
 		RateLimitWaitMax:  5 * time.Second,
+		RefreshErrorHandlerFunc: func(u string) func(context.Context, error) {
+			return func(ctx context.Context, err error) {
+				slog.WarnContext(ctx, "JWKS not reachable yet, tokens are rejected until it is", "url", u, "error", err.Error())
+			}
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("jwks: %w", err)
