@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # =====================================================================================================================
-# Nabd — developer helper for the local Docker Compose stack (Linux, macOS, WSL, Git Bash).
+# Nabd — developer helper for the local Docker Compose stack (Linux, WSL, Git Bash; macOS needs bash >= 4, e.g.
+# Homebrew `bash` — the system bash 3.2 lacks `mapfile`).
 # Windows PowerShell twin: scripts/dev.ps1 (same commands).
 #
 #   scripts/dev.sh init                     create deploy/compose/.env with random secrets (once)
@@ -13,6 +14,10 @@
 #   scripts/dev.sh verify                   end-to-end platform checks (issuer, tokens, topics, gateway)
 # =====================================================================================================================
 set -euo pipefail
+if ((BASH_VERSINFO[0] < 4)); then
+  echo "scripts/dev.sh needs bash >= 4 (found ${BASH_VERSION}); on macOS: brew install bash" >&2
+  exit 1
+fi
 # Git Bash (MSYS) would rewrite container paths such as /opt/kafka/... into Windows paths: disable the conversion
 # and give docker.exe native (D:/...) host paths instead (`pwd -W` only exists on MSYS; elsewhere plain `pwd`).
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
