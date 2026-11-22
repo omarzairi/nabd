@@ -27,6 +27,7 @@ export function SoapExplorerPage() {
   const [password, setPassword] = useState('');
   const [passwordType, setPasswordType] = useState<PasswordType>('PasswordDigest');
   const [envelope, setEnvelope] = useState('');
+  const [pretty, setPretty] = useState(false);
 
   const generate = useMutation({
     mutationFn: () => {
@@ -142,7 +143,19 @@ export function SoapExplorerPage() {
             {send.isError ? <ErrorNotice error={send.error} /> : null}
             {!response && !send.isError ? <p className="text-sm text-ink-soft">{t('admin.soap.noResponse')}</p> : null}
             {response ? (
-              <WireBlock label={`HTTP ${response.status} ${response.statusText}`.trim()} meta={response.contentType} content={prettyXml(response.body)} maxHeight="28rem" />
+              <>
+                {/* The body is shown byte for byte as received; indentation is an opt-in view of the same text. */}
+                <label className="mb-3 flex w-fit items-center gap-2 text-sm">
+                  <input type="checkbox" checked={pretty} onChange={(event) => setPretty(event.target.checked)} className="accent-blouse" />
+                  {t('admin.soap.pretty')}
+                </label>
+                <WireBlock
+                  label={`HTTP ${response.status} ${response.statusText}`.trim()}
+                  meta={response.contentType}
+                  content={pretty ? prettyXml(response.body) : response.body}
+                  maxHeight="28rem"
+                />
+              </>
             ) : null}
           </Panel>
         </div>
