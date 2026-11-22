@@ -1,0 +1,12 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Pure core of the hexagon: domain model + application use cases and ports. No infrastructure dependency. -->
+  <PropertyGroup>
+    <RootNamespace>PatientPortal.Domain</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="PatientPortal.Tests" />
+  </ItemGroup>
+
+</Project>
