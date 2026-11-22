@@ -37,8 +37,9 @@ final class UtilisateursWsSecurite implements CallbackHandler {
                 LOG.warn("WS-Security: unknown or disabled user '{}'", motDePasse.getIdentifier());
                 continue;
             }
-            if (WSS4JConstants.PASSWORD_TEXT.equals(motDePasse.getType()) && !utilisateur.plainTextAllowed()) {
-                LOG.warn("WS-Security: PasswordText refused for user '{}' (PasswordDigest required)",
+            // Anything but a digest (PasswordText, a missing or unknown Type) is a clear-text comparison.
+            if (!WSS4JConstants.PASSWORD_DIGEST.equals(motDePasse.getType()) && !utilisateur.plainTextAllowed()) {
+                LOG.warn("WS-Security: non-digest password refused for user '{}' (PasswordDigest required)",
                         motDePasse.getIdentifier());
                 continue;
             }
