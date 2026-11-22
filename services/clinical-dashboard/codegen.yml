@@ -1,0 +1,32 @@
+# GraphQL Code Generator — resolver types generated from the contract SDL (source of truth).
+# Output committed to src/generated/graphql.ts; `npm run check:generated` detects drift.
+overwrite: true
+schema: ../../contracts/graphql/clinical-dashboard.graphql
+generates:
+  src/generated/graphql.ts:
+    plugins:
+      - typescript
+      - typescript-resolvers
+    config:
+      useTypeImports: true
+      enumsAsTypes: true
+      immutableTypes: false
+      contextType: ../resolvers/context.js#GraphQLContext
+      scalars:
+        DateTime: string
+        Date: string
+        Millimes: bigint
+      mappers:
+        Patient: ../domain/model.js#PatientRecord
+        Alert: ../domain/model.js#AlertRecord
+        Intervention: ../domain/model.js#InterventionRecord
+        InterventionSheet: ../domain/model.js#SheetRecord
+        InterventionStepState: ../domain/model.js#StepStateRecord
+        News2Assessment: ../domain/model.js#News2Record
+        VitalObservation: ../domain/model.js#VitalObservationRecord
+        Coverage: ../domain/model.js#CoverageView
+        Device: ../domain/model.js#DeviceView
+        CareHistoryBucket: ../domain/care-history.js#CareHistoryBucketRecord
+        VitalsUpdate: ../domain/model.js#VitalsUpdateEvent
+        PatientConnection: ../domain/model.js#PatientConnectionView
+        PatientEdge: ../domain/model.js#PatientEdgeView
