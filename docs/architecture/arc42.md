@@ -386,7 +386,7 @@ prouvé par des tests locaux et ce qui reste à mesurer en phase conteneurs.
 
 | Caractéristique | Stimulus | Réponse mesurable | Vérification |
 |---|---|---|---|
-| Performance | Une alerte critique est levée | Fiche affichée chez le médecin en < 5 s (p95) ; métrique `nabd.alert_to_sheet.duration` | À mesurer en phase conteneurs |
+| Performance | Une alerte critique est levée | Fiche affichée chez le médecin en < 5 s (p95) ; métrique `nabd.alert_to_sheet.duration` | À mesurer en phase conteneurs (scénario Playwright `cardiac-event` et charge k6 prêts) |
 | Fiabilité — tolérance aux pannes | Le modèle de langage ne répond pas | Fiche de repli par règles, sans nouvelle tentative ; l'urgence n'attend pas | Tests de `ai-copilot` et du workflow |
 | Fiabilité — tolérance aux pannes | La CNAM est injoignable pendant la vérification | 4 tentatives, puis couverture `UNKNOWN` ; les secours sont engagés | Tests du workflow et du hub |
 | Fiabilité — tolérance aux pannes | Le portail refuse ou ne répond pas à l'envoi d'ambulance | Réessais pendant 15 min (30 s au plus entre deux) ; ensuite fiche avec « action manuelle requise » et escalade | Tests du workflow |
@@ -398,7 +398,7 @@ prouvé par des tests locaux et ce qui reste à mesurer en phase conteneurs.
 | Sécurité | Le médecin ne répond pas | Second médecin notifié après 2 min (démonstration) ; l'attente continue | Tests du workflow |
 | Interopérabilité | Un message SOAP est soumis au laboratoire | Rendu en XML, JSON, FHIR JSON et Protobuf | Tests du hub |
 | Compatibilité | Un champ est retiré d'un `.proto` | `buf breaking` échoue | Contrôle de contrat |
-| Maintenabilité — testabilité | Un développeur modifie une règle métier | Tests du service exécutables sans conteneur ni réseau | 1 264 tests locaux au 2026-11-22 (répartition dans le README racine) |
+| Maintenabilité — testabilité | Un développeur modifie une règle métier | Tests du service exécutables sans conteneur ni réseau | 1 294 tests locaux au 2026-11-22 (répartition dans le README racine) ; un workflow d'intégration continue par composant |
 | Efficacité des ressources | Démarrage des profils `core` et `apps` | Somme des limites ≈ 4,9 Go ; `core` mesuré à ≈ 1,1 Go au repos | Limites dans `compose.yaml` ; mesure complète à faire |
 | Utilisabilité — explicabilité | Un soignant demande où en est une intervention | Étape BPMN active surlignée dans le client Web | Tests du client Web |
 
@@ -411,25 +411,32 @@ Liste tirée du registre de réalisation (points mineurs reportés par les revue
 Aucune image n'a été construite et la pile complète n'a pas été lancée de bout en bout (R13). Les tests
 d'intégration (PostgreSQL, Kafka, Keycloak réels) sont écrits et étiquetés, non exécutés. Points à vérifier en
 premier : l'échange de jeton réel de Keycloak (audience et portée émises), le client Kafka du tableau de bord
-(testé jusqu'à Kafka 4.2, demande Node ≥ 22.22), la route JSON→SOAP de la passerelle, la découverte MCP par Claude
-Desktop, l'objectif de 5 s. Les tests de bout en bout, de charge et l'intégration continue sont livrés par la tâche
-d'intégration, menée en parallèle de cette documentation.
+(testé jusqu'à Kafka 4.2 ; l'image utilise Node 24.22, au-delà du minimum 22.22), la route JSON→SOAP de la
+passerelle, la découverte MCP par Claude Desktop, l'objectif de 5 s.
+
+Les tests de bout en bout (Playwright, 3 scénarios dans `tests/e2e/`), de charge (k6, `tests/load/`) et
+l'intégration continue (`.github/workflows/`, un workflow par composant et un workflow `e2e` déclenché à la main)
+sont écrits mais n'ont pas encore tourné : seules leurs vérifications statiques ont été faites (liste des
+scénarios, compilation TypeScript, syntaxe des scripts k6, YAML et épinglage des actions par SHA). Restent à
+confirmer au premier lancement : les sélecteurs Playwright face au vrai client Web, la génération du descripteur
+protobuf (`buf export`) et un client Keycloak à mot de passe direct pour k6, et les contrôles de formatage de la CI,
+qui peuvent échouer au premier passage.
 
 ### 11.2 Dette par composant
 
 | Composant | Dette connue |
 |---|---|
-| Passerelle | `body-transformer` réécrit les corps 400/401/429 générés par APISIX ; validation de requête exécutée avant l'authentification ; rechargement à chaud d'`apisix.yaml` défaillant (variable CORS absente de l'environnement nginx) ; écoute sur `0.0.0.0:8000` ; limitation de débit indexée sur l'adresse distante (globale derrière le NAT Docker) ; métriques Prometheus de la passerelle non collectées |
-| Plateforme | `CONNECT` non retiré sur `template1` ; `kafka-init` atteint 768 Mio en pointe, non documenté ; scripts `dev.sh` / `dev.ps1 verify` fragiles sur certaines erreurs |
+| Passerelle | Limitation de débit indexée sur l'adresse distante (globale derrière le NAT Docker) ; métriques Prometheus de la passerelle non collectées |
+| Plateforme | `kafka-init` atteint 768 Mio en pointe, non documenté |
 | Contrats | Pas de WS-SecurityPolicy dans le WSDL (prose seulement) ; validateurs sans tests négatifs |
 | `cnam-soap` | Le chargement du jeu de données ne supprime jamais les lignes de référence retirées |
-| `patient-portal` | Un message d'outbox « poison » bloque les suivants (pas de plafond de tentatives) ; conflits de concurrence renvoyés en 500 au lieu de 409 ; empreinte d'idempotence non canonique ; pas de clés étrangères ; créneau d'urgence toujours pris chez le premier praticien |
+| `patient-portal` | Pas de clés étrangères ; créneau d'urgence toujours pris chez le premier praticien ; un message d'outbox mis de côté (« poison », après 10 échecs) retient les événements suivants du même patient jusqu'à l'intervention d'un opérateur |
 | `telemetry` | La clôture d'un épisode exige toutes les constantes normales (une SpO2 chronique à 94–95 la bloque) ; confirmation de chute fondée sur les échantillons et non sur l'horloge ; le rôle `service` lit toute la télémétrie |
 | `integration-hub` | Une réponse HTTP 200 invalide n'est pas comptée par le disjoncteur ; délai dépassé de `/translate` en 504 ; « panne technique » détectée en partie par heuristique de texte ; `GET /fhir/Patient` sans identifiant plateforme ; lettres mortes en mémoire seulement |
 | `care-orchestrator` | Pas de résultat `CANCELLED` dans le contrat (publié `FAILED`) ; boîte d'envoi interne limitée à 256 événements ; clés d'idempotence absentes sur les POST d'annulation, de publication GraphQL et d'IA ; une panne du hub retarde l'envoi d'environ 1,5 min (ordre de la spécification) ; une erreur de la boucle de consommation n'arrête pas le processus |
-| `clinical-dashboard` | Liste blanche des documents persistés non activée dans Compose ; diffusion des abonnements limitée à une seule instance ; `ce_id` de commande par défaut si la corrélation manque |
+| `clinical-dashboard` | Liste blanche des documents persistés non activée dans Compose ; diffusion des abonnements limitée à une seule instance |
 | `ai-copilot`, `mcp-server` | Drapeau d'essai du disjoncteur libéré sans condition (une sonde de trop, sans gravité) ; l'assistant n'envoie pas d'identifiant de requête (protégé par le 409 du portail) |
-| `web` | Fusion des alertes comparant l'horloge du serveur à celle du client ; rendu XML « joli » qui perd commentaires et CDATA ; pas de test de fin de session sur `UNAUTHENTICATED` gRPC |
+| `web` | Fusion des alertes comparant l'horloge du serveur à celle du client ; rendu XML « joli » qui perd commentaires et CDATA ; les pré-alertes IA arrivent avec la vue 360°, sans abonnement `anomalyDetected` en direct |
 
 ### 11.3 Limites de conception assumées
 
