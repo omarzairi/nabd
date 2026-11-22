@@ -22,8 +22,9 @@ type vitalKey struct {
 }
 
 type memEvent struct {
-	event     app.OutboxEvent
-	published bool
+	event       app.OutboxEvent
+	published   bool
+	publishedAt time.Time
 }
 
 // Memory is the in-memory adapter. It is safe for concurrent use.
@@ -269,12 +270,31 @@ func (m *Memory) PendingEvents(_ context.Context, limit int) ([]app.OutboxEvent,
 func (m *Memory) MarkEventsPublished(_ context.Context, ids []string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	now := time.Now()
 	for i := range m.outbox {
 		if slices.Contains(ids, m.outbox[i].event.ID) {
 			m.outbox[i].published = true
+			m.outbox[i].publishedAt = now
 		}
 	}
 	return nil
+}
+
+// PurgePublishedEvents implements app.Store.
+func (m *Memory) PurgePublishedEvents(_ context.Context, before time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	kept := m.outbox[:0]
+	var n int64
+	for _, e := range m.outbox {
+		if e.published && e.publishedAt.Before(before) {
+			n++
+			continue
+		}
+		kept = append(kept, e)
+	}
+	m.outbox = kept
+	return n, nil
 }
 
 // Ping implements app.Store.
