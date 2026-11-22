@@ -487,7 +487,9 @@ func (p *process) awaitAcknowledgement() *FalseAlarm {
 		case timedOut:
 			p.result.Escalated = true
 			p.status = domain.StatusEscalated
-			p.emit(domain.StepEscalated, domain.StepStatusCompleted,
+			// Non-interrupting boundary event: the ESCALATED event is published but the active
+			// step (query currentStep) stays AWAITING_ACK — the physician is still awaited.
+			p.notify(domain.StepEscalated, domain.StepStatusCompleted,
 				"Aucun acquittement dans le délai imparti : un second médecin est notifié", map[string]any{
 					"escalationTimeoutSeconds": int(p.in.EscalationTimeout / time.Second),
 				})
@@ -513,6 +515,7 @@ func (p *process) issueCareSheet() {
 	err := wf.ExecuteActivity(ctx, acts.IssueCareSheet, activities.CareSheetInput{
 		InterventionID: p.interventionID, PatientID: p.in.Alert.PatientID,
 		CareDate: p.careDate(), Routing: p.result.RoutingDecision,
+		Coverage: p.result.CoverageStatus, ExpectedBilling: p.result.BillingStatus,
 	}).Get(ctx, &res)
 	if err != nil {
 		if p.cancelled() {
@@ -539,6 +542,7 @@ func (p *process) issueCareSheet() {
 // --- endings -----------------------------------------------------------------------------------
 
 func (p *process) complete() (Result, error) {
+	p.logLateSignals()
 	p.result.Outcome = domain.OutcomeCompleted
 	p.status = domain.StatusCompleted
 	p.emit(domain.StepCompleted, domain.StepStatusCompleted, "Prise en charge terminée", nil)
@@ -553,6 +557,7 @@ func (p *process) closeAsFalseAlarm(fa FalseAlarm) (Result, error) {
 		reason += " : " + fa.Reason
 	}
 	p.compensate(reason)
+	p.logLateSignals()
 	p.result.Outcome = domain.OutcomeFalseAlarm
 	p.status = domain.StatusFalseAlarm
 	p.emit(domain.StepFalseAlarm, domain.StepStatusCompleted, "Fausse alerte confirmée par le médecin", map[string]any{
@@ -560,6 +565,23 @@ func (p *process) closeAsFalseAlarm(fa FalseAlarm) (Result, error) {
 	})
 	p.publishCompleted()
 	return p.result, nil
+}
+
+// logLateSignals reports the signals that arrived after the physician's decision had been taken
+// (e.g. a falseAlarm sent while the care sheet was being issued, or a second acknowledgement).
+// They are not applied — one decision closes an intervention — but they are never dropped
+// silently.
+func (p *process) logLateSignals() {
+	for _, name := range []string{SignalAcknowledge, SignalFalseAlarm} {
+		ch := wf.GetSignalChannel(p.ctx, name)
+		for {
+			var payload map[string]any
+			if !ch.ReceiveAsync(&payload) {
+				break
+			}
+			p.logger.Warn("signal received after the decision was taken, ignored", "signal", name)
+		}
+	}
 }
 
 // abort ends a CANCELLED workflow: the active step is reported FAILED, the closure is announced
@@ -677,9 +699,24 @@ func (p *process) drainOutbox() {
 	}
 }
 
-// emit queues `intervention.step.changed` (the step id is the BPMN element id) and returns
-// immediately: publication happens in the outbox coroutine.
+// emit moves the process to the given step and queues `intervention.step.changed` (the step id
+// is the BPMN element id). It returns immediately: publication happens in the outbox coroutine.
 func (p *process) emit(step domain.Step, stepStatus domain.StepStatus, detail string, attrs map[string]any) {
+	if step != p.currentStep {
+		p.previousStep = p.currentStep
+		p.currentStep = step
+	}
+	p.queueStepEvent(step, p.previousStep, stepStatus, detail, attrs)
+}
+
+// notify queues a step event WITHOUT moving the active step. It is used for the escalation, a
+// non-interrupting boundary event of AWAITING_ACK: the `currentStep` query keeps reporting the
+// step the process is really waiting on.
+func (p *process) notify(step domain.Step, stepStatus domain.StepStatus, detail string, attrs map[string]any) {
+	p.queueStepEvent(step, p.currentStep, stepStatus, detail, attrs)
+}
+
+func (p *process) queueStepEvent(step, previous domain.Step, stepStatus domain.StepStatus, detail string, attrs map[string]any) {
 	event := domain.StepChanged{
 		InterventionID: p.interventionID,
 		AlertID:        p.in.Alert.AlertID,
@@ -691,11 +728,7 @@ func (p *process) emit(step domain.Step, stepStatus domain.StepStatus, detail st
 		Attributes:     attrs,
 		OccurredAt:     wf.Now(p.ctx),
 	}
-	if step != p.currentStep {
-		p.previousStep = p.currentStep
-		p.currentStep = step
-	}
-	event.PreviousStep = p.previousStep
+	event.PreviousStep = previous
 	p.sequence++
 	event.Sequence = p.sequence
 	p.enqueue(outboxItem{Step: &event})
