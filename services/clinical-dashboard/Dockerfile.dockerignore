@@ -1,0 +1,10 @@
+# BuildKit reads `<Dockerfile>.dockerignore` before the root .dockerignore: only what the image needs is sent.
+**
+!services/clinical-dashboard/package.json
+!services/clinical-dashboard/package-lock.json
+!services/clinical-dashboard/tsconfig.json
+!services/clinical-dashboard/tsconfig.build.json
+!services/clinical-dashboard/src/**
+!contracts/graphql/clinical-dashboard.graphql
+!contracts/seed/seed-data.yaml
+!contracts/jsonschema/*.schema.json
