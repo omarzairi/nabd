@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { DomainError } from '../domain/errors.js';
 import {
   applySheetPublished,
@@ -12,9 +13,13 @@ import type { ChangeNotifier, Clock, CommandPublisher, ReadModelRepository } fro
 
 type WarnLogger = { warn(details: Record<string, unknown>, message: string): void };
 
-/** Request id (x-correlation-id, reused by a client retry) completing the command idempotency key. */
+/**
+ * Request id (x-correlation-id, reused by a client retry) completing the command idempotency key. The HTTP server
+ * always sets one; outside a request context a fresh UUID is used — never a constant, which would make two distinct
+ * commands of one physician on one intervention share a `ce_id` and the second be dropped as a duplicate.
+ */
 const requestKey = (interventionId: string, command: string, actor: string) =>
-  `${interventionId}|${command}|${actor}|${correlationId() ?? 'no-request-id'}`;
+  `${interventionId}|${command}|${actor}|${correlationId() ?? randomUUID()}`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_TEXT = 1000;

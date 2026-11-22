@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from '../support/app.js';
 import { issueToken, tokens } from '../support/tokens.js';
 import { AHMED, FATMA, alertRecord, interventionRecord } from '../fixtures.js';
+import { withCorrelation } from '../../src/observability/context.js';
 
 const INTERVENTION = '0190a000-0000-7000-8005-000000000001';
 
@@ -230,6 +231,25 @@ describe('physicians’ commands — acknowledge and false alarm', () => {
         },
       },
     ]);
+  });
+
+  it('keys the command on the request correlation id', async () => {
+    const token = await tokens.medecin();
+
+    await withCorrelation('req-42', () => app.gql(ACK, { token, variables: { id: INTERVENTION, note: 'Vu.' } }));
+
+    expect(app.publisher.published[0]?.idempotencyKey).toMatch(new RegExp(`^${INTERVENTION}\\|acknowledge\\|[^|]+\\|req-42$`));
+  });
+
+  it('never falls back to a constant request id when the command runs outside a request context', async () => {
+    const token = await tokens.medecin();
+
+    const { body } = await app.gql(ACK, { token, variables: { id: INTERVENTION, note: 'Vu.' } });
+
+    expect(body.errors).toBeUndefined();
+    const key = app.publisher.published[0]?.idempotencyKey ?? '';
+    expect(key).not.toContain('no-request-id');
+    expect(key).toMatch(/\|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   });
 
   it('publishes the false-alarm command and requires a reason', async () => {
