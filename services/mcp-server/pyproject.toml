@@ -1,0 +1,66 @@
+[project]
+name = "nabd-mcp-server"
+version = "1.0.0"
+description = "Nabd S8 — serveur MCP (spécification 2026-07-28, Streamable HTTP sans état) exposant la plateforme aux agents IA."
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "cryptography==50.0.2",
+    "httpx2==2.16.2",
+    "mcp==2.3.0",
+    "mcp-types==2.3.0",
+    "opentelemetry-exporter-otlp-proto-grpc==1.45.2",
+    "opentelemetry-instrumentation-asgi==0.66b2",
+    "opentelemetry-sdk==1.45.2",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.3",
+    "pyjwt==2.15.1",
+    "pyyaml==6.0.4",
+    "starlette==1.10.0",
+    "uvicorn==0.54.0",
+]
+
+[dependency-groups]
+dev = [
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.6",
+    "types-pyyaml==6.0.12.20261122",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = [
+    "integration: needs a real Keycloak / gateway — run in the container phase",
+]
+addopts = "-m 'not integration'"
+
+[tool.ruff]
+line-length = 120
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF", "SIM", "PT"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106", "S107"]
+# Setting names contain "token" (token URL, token exchange audience): not secrets.
+"app/config.py" = ["S105"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+plugins = ["pydantic.mypy"]
+
+# `MCPServer.custom_route` is an untyped decorator of the SDK.
+[[tool.mypy.overrides]]
+module = ["app.server"]
+disallow_untyped_decorators = false
