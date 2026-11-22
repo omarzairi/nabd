@@ -10,6 +10,7 @@ dependencies = [
     "cryptography==50.0.2",
     "fastapi==0.165.0",
     "httpx2==2.16.2",
+    "jsonschema==4.26.0",
     "mcp==2.3.0",
     "opentelemetry-exporter-otlp-proto-grpc==1.45.2",
     "opentelemetry-instrumentation-fastapi==0.66b2",
@@ -20,12 +21,12 @@ dependencies = [
     "pyjwt==2.15.1",
     "pyyaml==6.0.4",
     "river==0.27.0",
+    "starlette==1.10.0",
     "uvicorn==0.54.0",
 ]
 
 [dependency-groups]
 dev = [
-    "jsonschema==4.26.0",
     "mypy==2.4.1",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
