@@ -162,6 +162,29 @@ class HttpSurfaceTest {
     }
 
     @Test
+    void enveloppe_avec_DOCTYPE_rejetee_sans_resolution_d_entite_externe(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path dossier) throws Exception {
+        java.nio.file.Path secret = Files.writeString(dossier.resolve("secret.txt"), "XXE-SECRET-1987654301");
+        String enveloppe = """
+                <?xml version="1.0"?>
+                <!DOCTYPE soapenv:Envelope [<!ENTITY xxe SYSTEM "%s">]>
+                <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/">
+                  <soapenv:Body>
+                    <verifierDroitsCNAM xmlns="http://nabd.tn/cnam/v1"><identifiantUnique>&xxe;</identifiantUnique>
+                      <qualite>ASSURE_SOCIAL</qualite><rang>0</rang><dateSoins>2026-11-17</dateSoins>
+                      <codeConventionnel>CNV-ETB-0001</codeConventionnel><typePrestation>CONSULTATION</typePrestation>
+                    </verifierDroitsCNAM>
+                  </soapenv:Body>
+                </soapenv:Envelope>""".formatted(secret.toUri());
+        HttpResponse<String> reponse = http.send(HttpRequest.newBuilder(URI.create(url("/ws/cnam")))
+                        .header("Content-Type", "text/xml; charset=utf-8")
+                        .POST(HttpRequest.BodyPublishers.ofString(enveloppe)).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(reponse.statusCode()).isNotEqualTo(200);
+        assertThat(reponse.body()).doesNotContain("XXE-SECRET");
+    }
+
+    @Test
     void sondes_de_sante_et_identifiant_de_correlation_genere() throws Exception {
         for (String sonde : new String[] {"/health/live", "/health/ready"}) {
             HttpResponse<String> reponse = http.send(HttpRequest.newBuilder(URI.create(url(sonde))).build(),
