@@ -21,7 +21,7 @@ COPY web/ ./
 # falls back to its placeholder diagram. API types are generated code committed to the repository, so the
 # build needs no access to the Buf Schema Registry.
 RUN --mount=type=bind,source=docs/architecture,target=/repo/docs/architecture,readonly \
-    npm run build
+    npm run build && rm -f dist/config.js
 
 
 FROM nginxinc/nginx-unprivileged:1.30.6-alpine3.24 AS runtime
