@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ReadModelRepository } from '../../src/application/ports.js';
-import { AHMED, FATMA, MOHAMED, alertRecord, interventionRecord, patientRecord } from '../fixtures.js';
+import { AHMED, FATMA, MOHAMED, alertRecord, anomalyRecord, interventionRecord, patientRecord } from '../fixtures.js';
 
 /**
  * Behavioural contract of every `ReadModelRepository` adapter. Run against the in-memory adapter in the default
@@ -81,6 +81,25 @@ export function repositoryContract(name: string, create: () => Promise<ReadModel
 
       const ranged = await repo.listAlertsForPatient(AHMED, { from: '2026-11-17T08:30:00Z', to: '2026-11-17T12:00:00Z' });
       expect(ranged.map((a) => a.id)).toEqual(['a3', 'a2']);
+    });
+
+    it('lists the AI pre-alerts of several patients in one call, newest first and limited (R21)', async () => {
+      await repo.transaction(async (tx) => {
+        await tx.saveAnomaly(anomalyRecord({ id: 'n1', patientId: AHMED, detectedAt: '2026-11-17T08:00:00Z' }));
+        await tx.saveAnomaly(anomalyRecord({ id: 'n2', patientId: AHMED, detectedAt: '2026-11-17T10:00:00Z' }));
+        await tx.saveAnomaly(anomalyRecord({ id: 'n3', patientId: AHMED, detectedAt: '2026-11-17T09:00:00Z' }));
+        await tx.saveAnomaly(anomalyRecord({ id: 'm1', patientId: FATMA, detectedAt: '2026-11-17T07:00:00Z' }));
+      });
+
+      const [ahmed, fatma, mohamed] = await repo.listAnomaliesForPatients([AHMED, FATMA, MOHAMED], { first: 2 });
+      expect(ahmed?.map((a) => a.id)).toEqual(['n2', 'n3']);
+      expect(fatma).toEqual([anomalyRecord({ id: 'm1', patientId: FATMA, detectedAt: '2026-11-17T07:00:00Z' })]);
+      expect(mohamed).toEqual([]);
+
+      const [none] = await repo.listAnomaliesForPatients([AHMED], { first: 0 });
+      expect(none).toEqual([]);
+      expect(await repo.transaction((tx) => tx.getAnomaly('n1'))).toMatchObject({ id: 'n1', patientId: AHMED });
+      expect(await repo.transaction((tx) => tx.getAnomaly('unknown'))).toBeNull();
     });
 
     it('finds interventions by id, by alert and by status', async () => {

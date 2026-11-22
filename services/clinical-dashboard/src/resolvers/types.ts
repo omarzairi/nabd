@@ -2,7 +2,12 @@ import { canAccessPatient } from '../auth/policies.js';
 import { monitoringFrequency, NEWS2_PARAMETER_OF } from '../domain/clinical.js';
 import { DomainError } from '../domain/errors.js';
 import type { News2Record, PatientRecord } from '../domain/model.js';
-import type { AlertResolvers, InterventionResolvers, News2AssessmentResolvers } from '../generated/graphql.js';
+import type {
+  AiAnomalyResolvers,
+  AlertResolvers,
+  InterventionResolvers,
+  News2AssessmentResolvers,
+} from '../generated/graphql.js';
 import type { GraphQLContext } from './context.js';
 
 /**
@@ -42,4 +47,9 @@ export const Intervention: InterventionResolvers<GraphQLContext> = {
 
 export const News2Assessment: News2AssessmentResolvers<GraphQLContext> = {
   monitoringFrequency: (score) => monitoringFrequency(score.risk, score.total),
+};
+
+/** AI pre-alert (ruling R21): the read model stores no decisional flag because a pre-alert is never decisional. */
+export const AiAnomaly: AiAnomalyResolvers<GraphQLContext> = {
+  decisional: () => false,
 };

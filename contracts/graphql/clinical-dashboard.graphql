@@ -305,6 +305,14 @@ enum BriefingSource {
   RULES
 }
 
+"Sévérité d'une pré-alerte IA (mêmes valeurs que l'événement `tn.nabd.ai.anomaly.detected.v1`)."
+enum AnomalySeverity {
+  "Écart léger par rapport au profil habituel du patient."
+  INFO
+  "Écart à surveiller."
+  WATCH
+}
+
 "Granularité d'agrégation de l'historique de soins."
 enum CareHistoryGranularity {
   DAY
@@ -352,6 +360,39 @@ type Patient {
   upcomingAppointments(first: Int = 5): [Appointment!]!
   "Capteurs appariés au patient."
   devices: [Device!]!
+  """
+  Pré-alertes IA récentes (détection d'anomalies en flux), de la plus récente à la plus ancienne. Signal faible
+  affiché à titre indicatif, jamais décisionnel. `first` est limité à 50.
+  """
+  aiAnomalies(first: Int = 5): [AiAnomaly!]!
+}
+
+"""
+Pré-alerte IA (événement `tn.nabd.ai.anomaly.detected.v1`) : signal faible issu de la détection d'anomalies en flux
+(apprentissage non supervisé). Affichée sur le tableau de bord, elle n'est **jamais décisionnelle** : elle ne lève
+aucune alerte et ne déclenche aucune intervention.
+"""
+type AiAnomaly {
+  id: ID!
+  patientId: ID!
+  "Capteur d'origine, le cas échéant."
+  deviceId: String
+  "Nom et version du détecteur, ex. `half-space-trees/1`."
+  detector: String!
+  "Score d'anomalie normalisé de 0 à 1 (1 = très anormal)."
+  score: Float!
+  severity: AnomalySeverity!
+  "Constantes impliquées dans l'anomalie."
+  vitalTypes: [VitalType!]!
+  "Début de la fenêtre d'observation analysée."
+  windowStart: DateTime!
+  "Fin de la fenêtre d'observation analysée."
+  windowEnd: DateTime!
+  "Explication lisible en français."
+  explanation: String
+  "Toujours faux : une pré-alerte IA n'est jamais décisionnelle."
+  decisional: Boolean!
+  detectedAt: DateTime!
 }
 
 "Pathologie ou antécédent (FHIR Condition)."
@@ -723,4 +764,6 @@ type Subscription {
   interventionUpdated(id: ID): Intervention!
   "Constantes d'un patient en temps réel."
   vitalsUpdated(patientId: ID!): VitalsUpdate!
+  "Pré-alertes IA (non décisionnelles) en temps réel ; toutes, ou celles d'un patient."
+  anomalyDetected(patientId: ID): AiAnomaly!
 }

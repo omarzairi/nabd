@@ -2,6 +2,7 @@ import DataLoader from 'dataloader';
 import type {
   AlertRecord,
   AlertStatus,
+  AnomalyRecord,
   AppointmentView,
   CoverageCheck,
   InterventionRecord,
@@ -37,6 +38,7 @@ export interface Loaders {
   intervention: DataLoader<string, InterventionRecord | null>;
   interventionByAlert: DataLoader<string, InterventionRecord | null>;
   interventionsByPatient: DataLoader<{ patientId: string; status: InterventionStatus | null }, InterventionRecord[], string>;
+  anomaliesByPatient: DataLoader<{ patientId: string; first: number }, AnomalyRecord[], string>;
 }
 
 export interface LoaderSources {
@@ -125,6 +127,15 @@ export function createLoaders(sources: LoaderSources): Loaders {
             ),
         ),
       { cacheKeyFn: (k) => `${k.patientId}|${k.status ?? '*'}` },
+    ),
+    anomaliesByPatient: new DataLoader(
+      (keys) =>
+        groupedBy(
+          keys,
+          (k) => String(k.first),
+          (group) => repository.listAnomaliesForPatients(group.map((k) => k.patientId), { first: group[0]?.first ?? 5 }),
+        ),
+      { cacheKeyFn: (k) => `${k.patientId}|${k.first}` },
     ),
   };
 }

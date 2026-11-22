@@ -104,6 +104,8 @@ export class PostgresReadModelRepository implements ReadModelRepository {
           [d.id, d.patientId, d.interventionId, d],
         );
       },
+      getAnomaly: async (id) =>
+        (await records<AnomalyRecord>(db, 'SELECT record FROM anomalies WHERE id = $1 FOR UPDATE', [id]))[0] ?? null,
       saveAnomaly: async (a: AnomalyRecord) => {
         await db.query(
           `INSERT INTO anomalies (id, patient_id, detected_at, record) VALUES ($1, $2, $3, $4)
@@ -205,6 +207,20 @@ export class PostgresReadModelRepository implements ReadModelRepository {
        ) ranked
        WHERE rank <= $3 ORDER BY raised_at DESC, id`,
       [[...patientIds], options.status, Math.max(0, options.first)],
+    );
+    return groupBy(patientIds, rows, (a) => a.patientId);
+  }
+
+  async listAnomaliesForPatients(patientIds: readonly string[], options: { first: number }): Promise<AnomalyRecord[][]> {
+    const rows = await records<AnomalyRecord>(
+      this.pool,
+      `SELECT record FROM (
+         SELECT record, detected_at, id,
+                row_number() OVER (PARTITION BY patient_id ORDER BY detected_at DESC, id) AS rank
+         FROM anomalies WHERE patient_id = ANY($1)
+       ) ranked
+       WHERE rank <= $2 ORDER BY detected_at DESC, id`,
+      [[...patientIds], Math.max(0, options.first)],
     );
     return groupBy(patientIds, rows, (a) => a.patientId);
   }

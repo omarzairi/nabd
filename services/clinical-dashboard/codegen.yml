@@ -19,6 +19,7 @@ generates:
       mappers:
         Patient: ../domain/model.js#PatientRecord
         Alert: ../domain/model.js#AlertRecord
+        AiAnomaly: ../domain/model.js#AnomalyRecord
         Intervention: ../domain/model.js#InterventionRecord
         InterventionSheet: ../domain/model.js#SheetRecord
         InterventionStepState: ../domain/model.js#StepStateRecord

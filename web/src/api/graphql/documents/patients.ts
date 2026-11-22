@@ -111,6 +111,15 @@ export const Patient360Query = graphql(`
       alerts(first: 8) {
         ...AlertFields
       }
+      aiAnomalies(first: 5) {
+        id
+        severity
+        score
+        vitalTypes
+        explanation
+        decisional
+        detectedAt
+      }
       currentTreatment {
         codePct
         brandName

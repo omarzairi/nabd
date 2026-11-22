@@ -12,20 +12,32 @@ export function DebouncedField({ label, placeholder, value, onCommit, icon = fal
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  // Our last commit the URL has not reflected yet. When the URL catches up with it, that is not a navigation:
+  // the newer text being typed and its pending commit are kept.
+  const [awaited, setAwaited] = useState<string | null>(null);
   // The URL is the source of truth: when it changes without us (back / forward, a link), the field follows.
   const [seen, setSeen] = useState(value);
+  const [navigations, setNavigations] = useState(0);
   if (seen !== value) {
     setSeen(value);
-    if (draft.trim() !== value) setDraft(value);
+    setAwaited(null);
+    if (value !== awaited) {
+      setNavigations((count) => count + 1);
+      if (draft.trim() !== value) setDraft(value);
+    }
   }
   // A keystroke still waiting to be committed must not overwrite the URL the person just navigated to.
-  useEffect(() => clearTimeout(timer.current), [value]);
+  useEffect(() => clearTimeout(timer.current), [navigations]);
 
   // The URL (and so the GraphQL query) follows the text 300 ms after the last keystroke.
   const onChange = (next: string): void => {
     setDraft(next);
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => onCommit(next.trim()), 300);
+    timer.current = setTimeout(() => {
+      const text = next.trim();
+      setAwaited(text);
+      onCommit(text);
+    }, 300);
   };
   return (
     <Field label={label}>

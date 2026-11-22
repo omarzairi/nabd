@@ -50,6 +50,8 @@ const expected = {
     alertRaised: ['patientId'],
     interventionUpdated: ['id'],
     vitalsUpdated: ['patientId'],
+    // Pré-alertes IA (§8.2, décision R21) : affichées, jamais décisionnelles.
+    anomalyDetected: ['patientId'],
   },
 };
 
