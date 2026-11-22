@@ -29,6 +29,9 @@ nginx_config:
   envs:
     # Read at request time by the JSON→SOAP template (WS-Security password of the `svc-gateway` user).
     - CNAM_WS_PASSWORD_GATEWAY
+    # Read when apisix.yaml is (re)loaded: without it the `${{CORS_ALLOWED_ORIGINS}}` substitution fails on a hot
+    # reload of the standalone file (only the first load sees the container environment).
+    - CORS_ALLOWED_ORIGINS
   http:
     # The access log is JSON so it can be shipped to Loki like the services' logs (spec §11).
     # request_id = X-Request-Id set by the request-id plugin (also returned to the client); trace_parent = the W3C
