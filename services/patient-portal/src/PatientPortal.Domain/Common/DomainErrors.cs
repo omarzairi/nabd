@@ -17,6 +17,9 @@ public sealed class BusinessRuleException : Exception
     public BusinessRuleException(string code, string message)
         : base(message) => Code = code;
 
+    public BusinessRuleException(string code, string message, Exception innerException)
+        : base(message, innerException) => Code = code;
+
     public BusinessRuleException()
     {
         Code = string.Empty;

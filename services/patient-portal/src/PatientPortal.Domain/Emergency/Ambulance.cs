@@ -2,8 +2,6 @@ using PatientPortal.Domain.Common;
 
 namespace PatientPortal.Domain.Emergency;
 
-#pragma warning disable CA1716 // "Base" is the business term of the seed data (station of the ambulance).
-
 /// <summary>Ambulance of the fleet (seed <c>ambulances</c>). Versioned: two dispatches cannot engage it concurrently.</summary>
 public sealed class Ambulance : AggregateRoot
 {
