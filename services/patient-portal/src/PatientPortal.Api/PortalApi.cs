@@ -4,6 +4,7 @@ using PatientPortal.Api.Endpoints;
 using PatientPortal.Api.Http;
 using PatientPortal.Api.Security;
 using PatientPortal.Domain.Application;
+using PatientPortal.Infrastructure.Messaging;
 using PatientPortal.Infrastructure.Persistence;
 using PatientPortal.Infrastructure.Seed;
 using PatientPortal.Infrastructure.Serialization;
@@ -40,6 +41,7 @@ public static class PortalApi
 
         // Core use cases and driven adapters.
         services.AddPortalPersistence();
+        services.AddPortalMessaging();
         services.AddSingleton(sp =>
         {
             var options = new EmergencyOptions();
