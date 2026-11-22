@@ -47,21 +47,21 @@ transactional outbox publishing CloudEvents to Kafka.
 
 ## 3. Steps (TDD: failing test → implementation → passing test → commit)
 
-- [ ] **1. Plan** — this file. Commit `docs(patient-portal): add implementation plan`.
-- [ ] **2. Scaffold** — solution, CPM, lock files, empty projects, test project that runs. Commit `chore(patient-portal): scaffold solution`.
-- [ ] **3. Domain model** (RED/GREEN) — slot booking/release rules, appointment lifecycle (book, reschedule, cancel idempotent, completed → conflict), dispatch lifecycle, fleet selection, contact validation. Commit `feat(patient-portal): add domain model`.
-- [ ] **4. Persistence + seed** (RED/GREEN on SQLite) — DbContext, mappings, partial unique index, version tokens, domain events → outbox rows in the same transaction, seed loader (insert-if-absent, `dayOffset` relative to load date, medicines joined into prescription lines), PostgreSQL migration. Commit `feat(patient-portal): add persistence and seed loading`.
-- [ ] **5. HTTP foundations** — problem+json factory and handlers (400/401/403/404/405/500), strict parameter parsing, cursor, ETag/If-Match, merge patch, contract schema validator. Commit per concern.
-- [ ] **6. Auth** (RED/GREEN) — JWT (JWKS/Testing key), role policies from `x-required-roles`, BOLA guard. Commit `feat(patient-portal): add JWT authentication and authorization`.
-- [ ] **7. Read endpoints** — patient, practitioners, slots, appointments (list/get), prescriptions, with `Link` pagination. Commit.
-- [ ] **8. Booking + idempotency** (RED/GREEN, Review Focus) — free slot → 201 + `Location` + `ETag`; concurrent booking of one slot → exactly one 201 and one 409; replayed key → identical 201, one row; different body → 422; missing key → 400. Commit(s).
-- [ ] **9. BOLA + PATCH** (RED/GREEN, Review Focus) — patient 1 on patient 2 → 403; medecin → 200; PATCH stale `If-Match` → 412, missing → 428, merge-patch semantics. Commit.
-- [ ] **10. PUT / DELETE appointments** — reschedule frees the old slot in the same transaction; cancel idempotent (204), completed → 409, `appointment.cancelled`. Commit.
-- [ ] **11. Emergency endpoints** (RED/GREEN) — restricted to `svc-orchestrator`; emergency appointment (reserved slot / on-the-fly slot); ambulance dispatch, get, cancel (idempotent, 409 when completed / no ambulance). Commit per resource.
-- [ ] **12. Outbox publisher** (RED/GREEN with a fake publisher) — ordering, headers, back-off, mark published; Kafka adapter; Testcontainers Kafka test tagged `Category=Integration`. Commit.
-- [ ] **13. Contract conformance** — test loads the YAML and asserts every path + method is mapped with its documented success status, and no undocumented `/api/v1` route exists; responses validated against contract schemas in API tests; Schemathesis run (`uvx schemathesis`) against the app in `Testing` (SQLite, test key, no Kafka) when practical. Commit.
-- [ ] **14. Operability** — health checks, JSON logs, OpenTelemetry, graceful shutdown, OpenAPI file + Scalar UI, mission simulator and emergency-slot replenisher. Commit per concern.
-- [ ] **15. Container + docs** — Dockerfile, `.dockerignore`, README (French), ADRs (French, MADR 4), PostgreSQL integration tests (tagged). Commit per concern.
+- [x] **1. Plan** — this file. Commit `docs(patient-portal): add implementation plan`.
+- [x] **2. Scaffold** — solution, CPM, lock files, empty projects, test project that runs. Commit `chore(patient-portal): scaffold solution`.
+- [x] **3. Domain model** (RED/GREEN) — slot booking/release rules, appointment lifecycle (book, reschedule, cancel idempotent, completed → conflict), dispatch lifecycle, fleet selection, contact validation. Commit `feat(patient-portal): add domain model`.
+- [x] **4. Persistence + seed** (RED/GREEN on SQLite) — DbContext, mappings, partial unique index, version tokens, domain events → outbox rows in the same transaction, seed loader (insert-if-absent, `dayOffset` relative to load date, medicines joined into prescription lines), PostgreSQL migration. Commit `feat(patient-portal): add persistence and seed loading`.
+- [x] **5. HTTP foundations** — problem+json factory and handlers (400/401/403/404/405/500), strict parameter parsing, cursor, ETag/If-Match, merge patch, contract schema validator. Commit per concern.
+- [x] **6. Auth** (RED/GREEN) — JWT (JWKS/Testing key), role policies from `x-required-roles`, BOLA guard. Commit `feat(patient-portal): add JWT authentication and authorization`.
+- [x] **7. Read endpoints** — patient, practitioners, slots, appointments (list/get), prescriptions, with `Link` pagination. Commit.
+- [x] **8. Booking + idempotency** (RED/GREEN, Review Focus) — free slot → 201 + `Location` + `ETag`; concurrent booking of one slot → exactly one 201 and one 409; replayed key → identical 201, one row; different body → 422; missing key → 400. Commit(s).
+- [x] **9. BOLA + PATCH** (RED/GREEN, Review Focus) — patient 1 on patient 2 → 403; medecin → 200; PATCH stale `If-Match` → 412, missing → 428, merge-patch semantics. Commit.
+- [x] **10. PUT / DELETE appointments** — reschedule frees the old slot in the same transaction; cancel idempotent (204), completed → 409, `appointment.cancelled`. Commit.
+- [x] **11. Emergency endpoints** (RED/GREEN) — restricted to `svc-orchestrator`; emergency appointment (reserved slot / on-the-fly slot); ambulance dispatch, get, cancel (idempotent, 409 when completed / no ambulance). Commit per resource.
+- [x] **12. Outbox publisher** (RED/GREEN with a fake publisher) — ordering, headers, back-off, mark published; Kafka adapter; Testcontainers Kafka test tagged `Category=Integration`. Commit.
+- [x] **13. Contract conformance** — test loads the YAML and asserts every path + method is mapped with its documented success status, and no undocumented `/api/v1` route exists; responses validated against contract schemas in API tests; Schemathesis run (`uvx schemathesis`) against the app in `Testing` (SQLite, test key, no Kafka) when practical. Commit.
+- [x] **14. Operability** — health checks, JSON logs, OpenTelemetry, graceful shutdown, OpenAPI file + Scalar UI, mission simulator and idempotency janitor. Commit per concern. (Emergency-slot replenisher dropped: the on-the-fly emergency slot already guarantees that an emergency is never refused.)
+- [x] **15. Container + docs** — Dockerfile, `.dockerignore`, README (French), ADRs (French, MADR 4), PostgreSQL integration tests (tagged). Commit per concern.
 
 ## 4. Verification
 
