@@ -200,7 +200,7 @@ const specTopics = {
   'nabd.telemetry.vitals.v1': ['tn.nabd.telemetry.vitals.batch.v1'],
   'nabd.telemetry.alerts.v1': ['tn.nabd.telemetry.alert.raised.v1', 'tn.nabd.telemetry.alert.acknowledged.v1'],
   'nabd.ai.anomalies.v1': ['tn.nabd.ai.anomaly.detected.v1'],
-  'nabd.portal.appointments.v1': ['tn.nabd.portal.appointment.booked.v1', 'tn.nabd.portal.appointment.cancelled.v1'],
+  'nabd.portal.appointments.v1': ['tn.nabd.portal.appointment.booked.v1', 'tn.nabd.portal.appointment.rescheduled.v1', 'tn.nabd.portal.appointment.cancelled.v1'],
   'nabd.portal.dispatches.v1': ['tn.nabd.portal.ambulance.dispatched.v1', 'tn.nabd.portal.ambulance.cancelled.v1'],
   'nabd.care.interventions.v1': ['tn.nabd.care.intervention.step.changed.v1', 'tn.nabd.care.intervention.completed.v1'],
   'nabd.care.commands.v1': ['tn.nabd.care.intervention.acknowledge.v1', 'tn.nabd.care.intervention.false-alarm.v1'],

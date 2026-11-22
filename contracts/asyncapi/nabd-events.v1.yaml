@@ -110,10 +110,12 @@ channels:
   portalAppointments:
     address: nabd.portal.appointments.v1
     title: Rendez-vous
-    description: Rendez-vous réservés et annulés sur le portail patient.
+    description: Rendez-vous réservés, déplacés et annulés sur le portail patient.
     messages:
       appointmentBooked:
         $ref: '#/components/messages/AppointmentBooked'
+      appointmentRescheduled:
+        $ref: '#/components/messages/AppointmentRescheduled'
       appointmentCancelled:
         $ref: '#/components/messages/AppointmentCancelled'
     bindings:
@@ -318,12 +320,13 @@ operations:
     action: send
     channel:
       $ref: '#/channels/portalAppointments'
-    summary: patient-portal publie les rendez-vous réservés et annulés (outbox transactionnelle).
+    summary: patient-portal publie les rendez-vous réservés, déplacés et annulés (outbox transactionnelle).
     x-nabd-service: patient-portal
     tags:
       - name: portal
     messages:
       - $ref: '#/channels/portalAppointments/messages/appointmentBooked'
+      - $ref: '#/channels/portalAppointments/messages/appointmentRescheduled'
       - $ref: '#/channels/portalAppointments/messages/appointmentCancelled'
   clinicalDashboardConsumesAppointments:
     action: receive
@@ -339,6 +342,7 @@ operations:
         bindingVersion: '0.5.0'
     messages:
       - $ref: '#/channels/portalAppointments/messages/appointmentBooked'
+      - $ref: '#/channels/portalAppointments/messages/appointmentRescheduled'
       - $ref: '#/channels/portalAppointments/messages/appointmentCancelled'
 
   # --- nabd.portal.dispatches.v1 -------------------------------------------------------------------------
@@ -718,6 +722,57 @@ components:
             alertId: 0190a000-0000-7000-8005-000000000004
             interventionId: 0190a000-0000-7000-8005-000000000004
             bookedAt: '2026-11-17T10:21:07Z'
+
+    AppointmentRescheduled:
+      name: tn.nabd.portal.appointment.rescheduled.v1
+      title: Rendez-vous déplacé
+      summary: Un rendez-vous a été déplacé vers un autre créneau (ancien créneau libéré, nouveau réservé).
+      description: |
+        Publié uniquement quand un PUT updateAppointment change le créneau (slotId). Un PUT qui ne modifie que le
+        motif ou le mode ne produit aucun événement. Événement dérivé : il reprend le correlationid de la réservation.
+      contentType: application/json
+      traits:
+        - $ref: '#/components/messageTraits/CloudEventsBinary'
+      headers:
+        type: object
+        properties:
+          ce_type:
+            type: string
+            const: tn.nabd.portal.appointment.rescheduled.v1
+          ce_source:
+            type: string
+            const: /nabd/patient-portal
+      payload:
+        $ref: '../jsonschema/portal.appointment.rescheduled.v1.schema.json'
+      examples:
+        - name: deplacementParLePatient
+          summary: Ahmed Ben Salah décale sa consultation de suivi d'une demi-heure
+          headers:
+            ce_specversion: '1.0'
+            ce_id: 0190a000-0000-7000-8009-000000000010
+            ce_source: /nabd/patient-portal
+            ce_type: tn.nabd.portal.appointment.rescheduled.v1
+            ce_time: '2026-11-17T09:12:00Z'
+            ce_subject: 0190a000-0000-7000-8000-000000000001
+            content-type: application/json
+            traceparent: 00-3c1f4a2b9d8e4f6a8b7c6d5e4f3a2b1c-6a5b4c3d2e1f0a9b-01
+            correlationid: 0190a000-0000-7000-8009-000000000010
+          payload:
+            appointmentId: 0190a000-0000-7000-8003-000000000001
+            patientId: 0190a000-0000-7000-8000-000000000001
+            practitionerId: 0190a000-0000-7000-8001-000000000001
+            slotId: 0190a000-0000-7000-8002-000000000002
+            start: '2026-11-18T08:30:00Z'
+            end: '2026-11-18T09:00:00Z'
+            previousPractitionerId: 0190a000-0000-7000-8001-000000000001
+            previousSlotId: 0190a000-0000-7000-8002-000000000001
+            previousStart: '2026-11-18T08:00:00Z'
+            previousEnd: '2026-11-18T08:30:00Z'
+            type: ROUTINE
+            mode: IN_PERSON
+            reason: Consultation de suivi — insuffisance cardiaque
+            rescheduledBy: patient
+            rescheduledAt: '2026-11-17T09:12:00Z'
 
     AppointmentCancelled:
       name: tn.nabd.portal.appointment.cancelled.v1
