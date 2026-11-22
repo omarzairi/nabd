@@ -50,7 +50,20 @@ class CanonicalFhirCodec(private val clock: Clock = Clock.systemUTC()) {
 
     fun fromCanonical(message: CanonicalMessage): BusinessMessage = fromCanonical(message.type, message.resource)
 
-    fun fromCanonical(type: MessageType, resource: Resource): BusinessMessage = when (type) {
+    /**
+     * Decodes a canonical resource. A resource that is valid FHIR but that the mappers cannot make sense of
+     * (fractional box count, missing mandatory date, non-numeric APCI code…) is reported as untranslatable,
+     * never as an unexpected error.
+     */
+    fun fromCanonical(type: MessageType, resource: Resource): BusinessMessage = try {
+        decode(type, resource)
+    } catch (e: tn.nabd.hub.domain.HubException) {
+        throw e
+    } catch (e: RuntimeException) {
+        throw UntranslatableMessageException("Ressource FHIR ${resource.fhirType()} intraduisible pour $type (${e.javaClass.simpleName}).", e)
+    }
+
+    private fun decode(type: MessageType, resource: Resource): BusinessMessage = when (type) {
         MessageType.CHECK_COVERAGE_REQUEST -> EligibilityFhirMapper.fromFhir(expect<CoverageEligibilityRequest>(resource), clock.instant())
         MessageType.CHECK_COVERAGE_RESPONSE -> EligibilityFhirMapper.fromFhir(expect<CoverageEligibilityResponse>(resource))
         MessageType.ISSUE_CARE_SHEET_REQUEST -> ClaimFhirMapper.fromFhir(expect<Claim>(resource))
