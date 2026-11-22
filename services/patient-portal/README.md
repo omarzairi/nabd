@@ -81,7 +81,7 @@ autre corps, et `400` pour un curseur opaque fabriqué (ST202).
 |---|---|---|
 | `ASPNETCORE_URLS` | `http://+:8083` | Adresse d'écoute (compose : `http://+:8083`). |
 | `ConnectionStrings__Portal` | `Host=localhost;Port=5432;Database=portal;Username=portal` | Base PostgreSQL (compose : mot de passe `PORTAL_DB_PASSWORD`). |
-| `Database__Provider` | `Postgres` | `Postgres` ou `Sqlite` (tests / environnement `Testing`). |
+| `Database__Provider` | `Postgres` | `Postgres` ou `Sqlite` — `Sqlite` est refusé au démarrage hors de l'environnement `Testing`. |
 | `KAFKA_BOOTSTRAP` | `localhost:9094` | Courtier Kafka (compose : `kafka:9092`). |
 | `KEYCLOAK_ISSUER` | `http://localhost:8000/auth/realms/nabd` | Émetteur attendu des jetons. |
 | `KEYCLOAK_JWKS_URL` | `http://localhost:8000/auth/realms/nabd/protocol/openid-connect/certs` | Clés de signature (compose : réseau interne). |
