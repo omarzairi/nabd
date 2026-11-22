@@ -51,13 +51,23 @@ impl Problem {
     }
 
     fn unauthenticated() -> Self {
-        Self::new(StatusCode::UNAUTHORIZED, "unauthenticated", "Authentification requise", "UNAUTHENTICATED",
-            "Le jeton d'accès est absent, expiré ou invalide.")
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "unauthenticated",
+            "Authentification requise",
+            "UNAUTHENTICATED",
+            "Le jeton d'accès est absent, expiré ou invalide.",
+        )
     }
 
     fn forbidden() -> Self {
-        Self::new(StatusCode::FORBIDDEN, "forbidden", "Accès refusé", "FORBIDDEN",
-            "Le rôle admin est requis pour piloter le simulateur.")
+        Self::new(
+            StatusCode::FORBIDDEN,
+            "forbidden",
+            "Accès refusé",
+            "FORBIDDEN",
+            "Le rôle admin est requis pour piloter le simulateur.",
+        )
     }
 
     fn validation(detail: impl Into<String>) -> Self {
@@ -65,13 +75,23 @@ impl Problem {
     }
 
     fn not_found() -> Self {
-        Self::new(StatusCode::NOT_FOUND, "not-found", "Ressource introuvable", "NOT_FOUND",
-            "Aucun capteur n'est simulé pour ce patient.")
+        Self::new(
+            StatusCode::NOT_FOUND,
+            "not-found",
+            "Ressource introuvable",
+            "NOT_FOUND",
+            "Aucun capteur n'est simulé pour ce patient.",
+        )
     }
 
     fn not_ready() -> Self {
-        Self::new(StatusCode::SERVICE_UNAVAILABLE, "not-ready", "Service non prêt", "NOT_READY",
-            "Le service de télémétrie est injoignable.")
+        Self::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "not-ready",
+            "Service non prêt",
+            "NOT_READY",
+            "Le service de télémétrie est injoignable.",
+        )
     }
 }
 
@@ -152,8 +172,10 @@ async fn start_scenario(State(state): State<AppState>, Path(patient_id): Path<St
         return Problem::validation("patientId doit être un UUID.").into_response();
     }
     let Ok(request) = serde_json::from_slice::<ScenarioRequest>(&body) else {
-        return Problem::validation("Le scénario doit valoir CARDIAC_EVENT, RESPIRATORY_DISTRESS, TACHYCARDIA, FALL ou NORMAL.")
-            .into_response();
+        return Problem::validation(
+            "Le scénario doit valoir CARDIAC_EVENT, RESPIRATORY_DISTRESS, TACHYCARDIA, FALL ou NORMAL.",
+        )
+        .into_response();
     };
     let Some(device) = state.fleet.by_patient(&patient_id) else {
         return Problem::not_found().into_response();
@@ -184,17 +206,30 @@ mod tests {
         let profiles = Profiles::load_dir(&root.join("scenarios")).unwrap();
         AppState {
             fleet: Arc::new(Fleet::new(specs, profiles, Utc::now())),
-            verifier: Arc::new(Verifier::with_keys(&testkeys::jwks(), testkeys::ISSUER.into(), testkeys::AUDIENCE.into())),
+            verifier: Arc::new(Verifier::with_keys(
+                &testkeys::jwks(),
+                testkeys::ISSUER.into(),
+                testkeys::AUDIENCE.into(),
+            )),
             clock: Utc::now,
         }
     }
 
-    async fn call(app: &Router, method: Method, uri: &str, token: Option<&str>, body: Option<&str>) -> (StatusCode, String, serde_json::Value) {
+    async fn call(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        token: Option<&str>,
+        body: Option<&str>,
+    ) -> (StatusCode, String, serde_json::Value) {
         let mut req = axum::http::Request::builder().method(method).uri(uri);
         if let Some(t) = token {
             req = req.header(header::AUTHORIZATION, format!("Bearer {t}"));
         }
-        let req = req.header(header::CONTENT_TYPE, "application/json").body(Body::from(body.unwrap_or("").to_string())).unwrap();
+        let req = req
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.unwrap_or("").to_string()))
+            .unwrap();
         let resp = app.clone().oneshot(req).await.unwrap();
         let status = resp.status();
         let ctype = resp.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
@@ -209,7 +244,10 @@ mod tests {
         let (status, _, body) = call(&app, Method::GET, "/health/live", None, None).await;
         assert_eq!((status, body["status"].as_str()), (StatusCode::OK, Some("UP")));
         let (status, ctype, body) = call(&app, Method::GET, "/health/ready", None, None).await;
-        assert_eq!((status, ctype.as_str(), body["code"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, "application/problem+json", Some("NOT_READY")));
+        assert_eq!(
+            (status, ctype.as_str(), body["code"].as_str()),
+            (StatusCode::SERVICE_UNAVAILABLE, "application/problem+json", Some("NOT_READY"))
+        );
         for d in &st.fleet.devices {
             d.set_connected(true);
         }
@@ -221,9 +259,13 @@ mod tests {
     async fn the_admin_role_is_required() {
         let app = router(state());
         let (status, ctype, body) = call(&app, Method::GET, "/devices", None, None).await;
-        assert_eq!((status, ctype.as_str(), body["code"].as_str()), (StatusCode::UNAUTHORIZED, "application/problem+json", Some("UNAUTHENTICATED")));
+        assert_eq!(
+            (status, ctype.as_str(), body["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, "application/problem+json", Some("UNAUTHENTICATED"))
+        );
         let doctor = testkeys::token("dr.belhadj", &["medecin"]);
-        let (status, _, body) = call(&app, Method::POST, &format!("/scenarios/{P1}"), Some(&doctor), Some(r#"{"scenario":"FALL"}"#)).await;
+        let (status, _, body) =
+            call(&app, Method::POST, &format!("/scenarios/{P1}"), Some(&doctor), Some(r#"{"scenario":"FALL"}"#)).await;
         assert_eq!((status, body["code"].as_str()), (StatusCode::FORBIDDEN, Some("FORBIDDEN")));
         assert_eq!(body["type"], "https://nabd.tn/problems/forbidden");
     }
@@ -248,7 +290,9 @@ mod tests {
         assert!(items[2]["capabilities"].as_array().unwrap().iter().any(|c| c == "BLOOD_GLUCOSE"));
         let (status, _, body) = call(&app, Method::GET, "/scenarios", Some(&admin), None).await;
         assert_eq!(status, StatusCode::OK);
-        assert!(body["items"].as_array().unwrap().iter().all(|s| s["scenario"] == "NORMAL" && s["startedAt"].is_string()));
+        assert!(
+            body["items"].as_array().unwrap().iter().all(|s| s["scenario"] == "NORMAL" && s["startedAt"].is_string())
+        );
     }
 
     #[tokio::test]
@@ -256,10 +300,15 @@ mod tests {
         let app = router(state());
         let admin = testkeys::token("admin.nabd", &["admin"]);
         let uri = format!("/scenarios/{P1}");
-        let (status, _, first) = call(&app, Method::POST, &uri, Some(&admin), Some(r#"{"scenario":"CARDIAC_EVENT"}"#)).await;
+        let (status, _, first) =
+            call(&app, Method::POST, &uri, Some(&admin), Some(r#"{"scenario":"CARDIAC_EVENT"}"#)).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!((first["patientId"].as_str(), first["deviceId"].as_str(), first["scenario"].as_str()), (Some(P1), Some("NBD-DEV-0001"), Some("CARDIAC_EVENT")));
-        let (status, _, again) = call(&app, Method::POST, &uri, Some(&admin), Some(r#"{"scenario":"CARDIAC_EVENT"}"#)).await;
+        assert_eq!(
+            (first["patientId"].as_str(), first["deviceId"].as_str(), first["scenario"].as_str()),
+            (Some(P1), Some("NBD-DEV-0001"), Some("CARDIAC_EVENT"))
+        );
+        let (status, _, again) =
+            call(&app, Method::POST, &uri, Some(&admin), Some(r#"{"scenario":"CARDIAC_EVENT"}"#)).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(first["startedAt"], again["startedAt"], "the scenario in progress is not restarted");
         let (_, _, list) = call(&app, Method::GET, "/scenarios", Some(&admin), None).await;
@@ -274,11 +323,23 @@ mod tests {
         let uri = format!("/scenarios/{P1}");
         for body in [r#"{"scenario":"STROKE"}"#, r#"{"scenario":"FALL","extra":1}"#, r#"{}"#, "not json"] {
             let (status, ctype, problem) = call(&app, Method::POST, &uri, Some(&admin), Some(body)).await;
-            assert_eq!((status, ctype.as_str(), problem["code"].as_str()), (StatusCode::BAD_REQUEST, "application/problem+json", Some("VALIDATION_ERROR")), "{body}");
+            assert_eq!(
+                (status, ctype.as_str(), problem["code"].as_str()),
+                (StatusCode::BAD_REQUEST, "application/problem+json", Some("VALIDATION_ERROR")),
+                "{body}"
+            );
         }
-        let (status, _, problem) = call(&app, Method::POST, "/scenarios/0190a000-0000-7000-8000-000000000099", Some(&admin), Some(r#"{"scenario":"FALL"}"#)).await;
+        let (status, _, problem) = call(
+            &app,
+            Method::POST,
+            "/scenarios/0190a000-0000-7000-8000-000000000099",
+            Some(&admin),
+            Some(r#"{"scenario":"FALL"}"#),
+        )
+        .await;
         assert_eq!((status, problem["code"].as_str()), (StatusCode::NOT_FOUND, Some("NOT_FOUND")));
-        let (status, _, _) = call(&app, Method::POST, "/scenarios/not-a-uuid", Some(&admin), Some(r#"{"scenario":"FALL"}"#)).await;
+        let (status, _, _) =
+            call(&app, Method::POST, "/scenarios/not-a-uuid", Some(&admin), Some(r#"{"scenario":"FALL"}"#)).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 }

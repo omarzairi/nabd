@@ -47,7 +47,8 @@ pub struct Profiles(HashMap<Scenario, ScenarioProfile>);
 impl Profiles {
     /// Loads every `*.yaml` of a directory; all five scenarios must be defined.
     pub fn load_dir(dir: &Path) -> Result<Self, ProfileError> {
-        let entries = std::fs::read_dir(dir).map_err(|e| ProfileError::Read { path: dir.display().to_string(), source: e })?;
+        let entries =
+            std::fs::read_dir(dir).map_err(|e| ProfileError::Read { path: dir.display().to_string(), source: e })?;
         let mut map = HashMap::new();
         for entry in entries.flatten() {
             let path = entry.path();

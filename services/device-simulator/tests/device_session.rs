@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use chrono::Utc;
@@ -50,7 +50,10 @@ struct Fake {
 impl DeviceGateway for Fake {
     type ConnectStream = ReceiverStream<Result<ServerMessage, Status>>;
 
-    async fn connect(&self, request: Request<Streaming<DeviceMessage>>) -> Result<Response<Self::ConnectStream>, Status> {
+    async fn connect(
+        &self,
+        request: Request<Streaming<DeviceMessage>>,
+    ) -> Result<Response<Self::ConnectStream>, Status> {
         let session = self.sessions.fetch_add(1, Ordering::SeqCst);
         let authorization = request.metadata().get("authorization").and_then(|v| v.to_str().ok()).map(String::from);
         let _ = self.events.send(Event::Connected { session, authorization });
@@ -78,13 +81,17 @@ impl DeviceGateway for Fake {
                         let _ = tx.send(Ok(ack(v.sequence))).await;
                         if !commanded {
                             commanded = true;
-                            let _ = tx.send(Ok(command(Command::IncreaseSamplingRate(IncreaseSamplingRate {
-                                sampling_interval_ms: 150,
-                                duration: Some(prost_types::Duration { seconds: 60, nanos: 0 }),
-                            })))).await;
-                            let _ = tx.send(Ok(command(Command::RequestConsciousnessCheck(RequestConsciousnessCheck {
-                                timeout: Some(prost_types::Duration { seconds: 60, nanos: 0 }),
-                            })))).await;
+                            let _ = tx
+                                .send(Ok(command(Command::IncreaseSamplingRate(IncreaseSamplingRate {
+                                    sampling_interval_ms: 150,
+                                    duration: Some(prost_types::Duration { seconds: 60, nanos: 0 }),
+                                }))))
+                                .await;
+                            let _ = tx
+                                .send(Ok(command(Command::RequestConsciousnessCheck(RequestConsciousnessCheck {
+                                    timeout: Some(prost_types::Duration { seconds: 60, nanos: 0 }),
+                                }))))
+                                .await;
                         }
                     }
                 }
@@ -136,7 +143,15 @@ fn device() -> Arc<DeviceHandle> {
         capabilities: vec![VitalKind::HeartRate, VitalKind::Spo2],
         spo2_scale: Spo2Scale::Scale1,
         on_supplemental_oxygen: false,
-        baseline: Vitals { heart_rate: 74.0, respiratory_rate: 16.0, spo2: 97.0, systolic_bp: 132.0, diastolic_bp: 82.0, temperature: 36.8, blood_glucose: None },
+        baseline: Vitals {
+            heart_rate: 74.0,
+            respiratory_rate: 16.0,
+            spo2: 97.0,
+            systolic_bp: 132.0,
+            diastolic_bp: 82.0,
+            temperature: 36.8,
+            blood_glucose: None,
+        },
         targets: HashMap::new(),
     };
     let profiles = Profiles::load_dir(&Path::new(env!("CARGO_MANIFEST_DIR")).join("scenarios")).unwrap();
@@ -189,7 +204,8 @@ async fn device_sends_hello_vitals_and_applies_server_commands() {
     let (url, mut rx) = start_fake(vec![Script::AckAndCommand]).await;
     let handle = device();
     let (stop, shutdown) = watch::channel(false);
-    let task = tokio::spawn(device::run(handle.clone(), Arc::new(StaticToken("test-token".into())), config(url), shutdown));
+    let task =
+        tokio::spawn(device::run(handle.clone(), Arc::new(StaticToken("test-token".into())), config(url), shutdown));
 
     let events = collect(&mut rx, |ev| {
         messages(ev, 0).iter().filter(|m| matches!(m.payload, Some(Payload::CommandResult(_)))).count() >= 2
@@ -197,8 +213,13 @@ async fn device_sends_hello_vitals_and_applies_server_commands() {
     .await;
     assert!(matches!(&events[0], Event::Connected { session: 0, authorization: Some(a) } if a == "Bearer test-token"));
     let msgs = messages(&events, 0);
-    let Some(Payload::Hello(hello)) = &msgs[0].payload else { panic!("first message must be DeviceHello: {:?}", msgs[0]) };
-    assert_eq!((hello.device_id.as_str(), hello.sampling_interval_ms, hello.capabilities.len()), ("NBD-DEV-0001", 200, 2));
+    let Some(Payload::Hello(hello)) = &msgs[0].payload else {
+        panic!("first message must be DeviceHello: {:?}", msgs[0])
+    };
+    assert_eq!(
+        (hello.device_id.as_str(), hello.sampling_interval_ms, hello.capabilities.len()),
+        ("NBD-DEV-0001", 200, 2)
+    );
     let results: Vec<_> = msgs
         .iter()
         .filter_map(|m| match &m.payload {
@@ -224,7 +245,8 @@ async fn device_reconnects_with_backoff_and_resends_unacknowledged_samples() {
     let (url, mut rx) = start_fake(vec![Script::AckFirstTickThenClose { close_after: 6 }, Script::AckAndCommand]).await;
     let handle = device();
     let (stop, shutdown) = watch::channel(false);
-    let task = tokio::spawn(device::run(handle.clone(), Arc::new(StaticToken("test-token".into())), config(url), shutdown));
+    let task =
+        tokio::spawn(device::run(handle.clone(), Arc::new(StaticToken("test-token".into())), config(url), shutdown));
 
     let events = collect(&mut rx, |ev| vital_sequences(&messages(ev, 1)).len() >= 8).await;
     let first = vital_sequences(&messages(&events, 0));
@@ -234,8 +256,11 @@ async fn device_reconnects_with_backoff_and_resends_unacknowledged_samples() {
     let resent: Vec<u64> = vital_sequences(&second).into_iter().take_while(|s| first.contains(s)).collect();
     let unacked: Vec<u64> = first.iter().copied().filter(|s| *s > acked).collect();
     assert!(!unacked.is_empty());
-    assert_eq!(&resent[..unacked.len().min(resent.len())], &unacked[..unacked.len().min(resent.len())],
-        "unacknowledged samples are re-sent first, in order");
+    assert_eq!(
+        &resent[..unacked.len().min(resent.len())],
+        &unacked[..unacked.len().min(resent.len())],
+        "unacknowledged samples are re-sent first, in order"
+    );
     assert!(resent.len() >= unacked.len(), "every unacknowledged sample is re-sent: {resent:?} vs {unacked:?}");
     assert!(resent.iter().all(|s| *s > acked), "acknowledged samples are never re-sent");
 

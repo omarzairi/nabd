@@ -210,7 +210,9 @@ fn resolve(spec: &DeviceSpec, profiles: &Profiles, scenario: Scenario, from: Vit
         trajectory: Trajectory { from, target, onset_s: profile.onset_seconds },
         fall: seed.and_then(|t| t.fall).or(profile.fall),
         consciousness: seed.and_then(|t| t.consciousness).unwrap_or(profile.consciousness),
-        on_oxygen: seed.and_then(|t| t.on_supplemental_oxygen).unwrap_or(profile.on_supplemental_oxygen || spec.on_supplemental_oxygen),
+        on_oxygen: seed
+            .and_then(|t| t.on_supplemental_oxygen)
+            .unwrap_or(profile.on_supplemental_oxygen || spec.on_supplemental_oxygen),
     }
 }
 
@@ -250,8 +252,8 @@ mod tests {
     use chrono::{Duration, TimeZone};
 
     use super::*;
-    use crate::scenario::bands;
     use crate::scenario::Spo2Scale;
+    use crate::scenario::bands;
 
     fn fleet() -> Fleet {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -266,9 +268,20 @@ mod tests {
 
     /// Independent NEWS2 oracle (RCP chart 1) for the contract expectations.
     fn news2(v: &Vitals, scale: Spo2Scale, oxygen: bool) -> u32 {
-        let rr = match v.respiratory_rate { r if r <= 8.0 => 3, r if r <= 11.0 => 1, r if r <= 20.0 => 0, r if r <= 24.0 => 2, _ => 3 };
+        let rr = match v.respiratory_rate {
+            r if r <= 8.0 => 3,
+            r if r <= 11.0 => 1,
+            r if r <= 20.0 => 0,
+            r if r <= 24.0 => 2,
+            _ => 3,
+        };
         let spo2 = match scale {
-            Spo2Scale::Scale1 => match v.spo2 { s if s <= 91.0 => 3, s if s <= 93.0 => 2, s if s <= 95.0 => 1, _ => 0 },
+            Spo2Scale::Scale1 => match v.spo2 {
+                s if s <= 91.0 => 3,
+                s if s <= 93.0 => 2,
+                s if s <= 95.0 => 1,
+                _ => 0,
+            },
             Spo2Scale::Scale2 => match v.spo2 {
                 s if s <= 83.0 => 3,
                 s if s <= 85.0 => 2,
@@ -280,9 +293,28 @@ mod tests {
             },
         };
         let o2 = if oxygen { 2 } else { 0 };
-        let sbp = match v.systolic_bp { s if s <= 90.0 => 3, s if s <= 100.0 => 2, s if s <= 110.0 => 1, s if s <= 219.0 => 0, _ => 3 };
-        let pulse = match v.heart_rate { p if p <= 40.0 => 3, p if p <= 50.0 => 1, p if p <= 90.0 => 0, p if p <= 110.0 => 1, p if p <= 130.0 => 2, _ => 3 };
-        let temp = match v.temperature { t if t <= 35.0 => 3, t if t <= 36.0 => 1, t if t <= 38.0 => 0, t if t <= 39.0 => 1, _ => 2 };
+        let sbp = match v.systolic_bp {
+            s if s <= 90.0 => 3,
+            s if s <= 100.0 => 2,
+            s if s <= 110.0 => 1,
+            s if s <= 219.0 => 0,
+            _ => 3,
+        };
+        let pulse = match v.heart_rate {
+            p if p <= 40.0 => 3,
+            p if p <= 50.0 => 1,
+            p if p <= 90.0 => 0,
+            p if p <= 110.0 => 1,
+            p if p <= 130.0 => 2,
+            _ => 3,
+        };
+        let temp = match v.temperature {
+            t if t <= 35.0 => 3,
+            t if t <= 36.0 => 1,
+            t if t <= 38.0 => 0,
+            t if t <= 39.0 => 1,
+            _ => 2,
+        };
         rr + spo2 + o2 + sbp + pulse + temp
     }
 
@@ -298,15 +330,28 @@ mod tests {
                 for i in 0..200 {
                     let r = device.read_vitals(start + Duration::seconds(21 + i));
                     if let Some(expected) = target.expected_news2_total {
-                        assert_eq!(news2(&r.vitals, device.spec.spo2_scale, r.on_oxygen), expected,
-                            "{}: held vitals {:?}", target.id, r.vitals);
+                        assert_eq!(
+                            news2(&r.vitals, device.spec.spo2_scale, r.on_oxygen),
+                            expected,
+                            "{}: held vitals {:?}",
+                            target.id,
+                            r.vitals
+                        );
                     }
                     let v = r.vitals;
                     match target.expected_alert_type.as_deref() {
-                        Some("SUSPECTED_CARDIAC_EVENT") => assert!(v.heart_rate > 100.0 && v.systolic_bp <= 100.0 && v.spo2 <= 95.0),
+                        Some("SUSPECTED_CARDIAC_EVENT") => {
+                            assert!(v.heart_rate > 100.0 && v.systolic_bp <= 100.0 && v.spo2 <= 95.0)
+                        }
                         Some("RESPIRATORY_DISTRESS") => assert!(v.respiratory_rate >= 25.0 && v.systolic_bp > 100.0),
-                        Some("TACHYCARDIA") => assert!(v.heart_rate > 100.0 && v.respiratory_rate < 25.0 && v.systolic_bp > 100.0),
-                        _ => assert!(v.heart_rate >= 60.0 && v.heart_rate <= 100.0 && v.respiratory_rate < 25.0, "{}: {v:?}", target.id),
+                        Some("TACHYCARDIA") => {
+                            assert!(v.heart_rate > 100.0 && v.respiratory_rate < 25.0 && v.systolic_bp > 100.0)
+                        }
+                        _ => assert!(
+                            v.heart_rate >= 60.0 && v.heart_rate <= 100.0 && v.respiratory_rate < 25.0,
+                            "{}: {v:?}",
+                            target.id
+                        ),
                     }
                 }
                 checked += 1;

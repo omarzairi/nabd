@@ -70,7 +70,9 @@ mod tests {
 
     #[test]
     fn jitter_spreads_the_devices() {
-        let delays: Vec<Duration> = (0..6).map(|seed| Backoff::new(Duration::from_secs(1), Duration::from_secs(30), seed).next_delay()).collect();
+        let delays: Vec<Duration> = (0..6)
+            .map(|seed| Backoff::new(Duration::from_secs(1), Duration::from_secs(30), seed).next_delay())
+            .collect();
         let first = delays[0];
         assert!(delays.iter().any(|d| *d != first), "devices must not reconnect in lockstep: {delays:?}");
     }

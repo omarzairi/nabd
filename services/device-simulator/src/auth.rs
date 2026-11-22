@@ -90,7 +90,14 @@ impl Verifier {
     /// Verifier downloading the keys from the realm JWKS endpoint (lazily: Keycloak may start after us).
     pub fn new(jwks_url: String, issuer: String, audience: String) -> Self {
         let http = reqwest::Client::builder().timeout(Duration::from_secs(5)).build().unwrap_or_default();
-        Self { issuer, audience, jwks_url: Some(jwks_url), http, keys: RwLock::new(HashMap::new()), last_fetch: Mutex::new(None) }
+        Self {
+            issuer,
+            audience,
+            jwks_url: Some(jwks_url),
+            http,
+            keys: RwLock::new(HashMap::new()),
+            last_fetch: Mutex::new(None),
+        }
     }
 
     /// Verifier with a fixed key set (tests).
@@ -238,7 +245,10 @@ mod tests {
             ("empty", String::new()),
             ("garbage", "a.b.c".to_string()),
             ("expired", sign(serde_json::json!({"iss": ISSUER, "aud": AUDIENCE, "exp": now - 3600}))),
-            ("wrong issuer", sign(serde_json::json!({"iss": "http://evil/realms/nabd", "aud": AUDIENCE, "exp": now + 300}))),
+            (
+                "wrong issuer",
+                sign(serde_json::json!({"iss": "http://evil/realms/nabd", "aud": AUDIENCE, "exp": now + 300})),
+            ),
             ("wrong audience", sign(serde_json::json!({"iss": ISSUER, "aud": "account", "exp": now + 300}))),
             ("unsigned", "eyJhbGciOiJub25lIn0.eyJpc3MiOiJ4In0.".to_string()),
         ];

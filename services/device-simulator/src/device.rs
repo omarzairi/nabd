@@ -122,8 +122,14 @@ fn initial_sequence() -> u64 {
 }
 
 /// Runs the device until `shutdown` turns true.
-pub async fn run<T: TokenSource>(handle: Arc<DeviceHandle>, tokens: Arc<T>, cfg: SessionConfig, mut shutdown: watch::Receiver<bool>) {
-    let outbox = Arc::new(Mutex::new(Outbox { next_seq: initial_sequence(), limit: cfg.buffer_limit, ..Outbox::default() }));
+pub async fn run<T: TokenSource>(
+    handle: Arc<DeviceHandle>,
+    tokens: Arc<T>,
+    cfg: SessionConfig,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    let outbox =
+        Arc::new(Mutex::new(Outbox { next_seq: initial_sequence(), limit: cfg.buffer_limit, ..Outbox::default() }));
     let seed = handle.spec.device_id.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
     let mut backoff = Backoff::new(cfg.backoff_base, cfg.backoff_max, seed ^ initial_sequence());
     let device_id = handle.spec.device_id.clone();
@@ -187,7 +193,8 @@ async fn session<T: TokenSource>(
     };
     tx.send(hello).await?;
     tx.send(consciousness_report(handle, now)).await?;
-    let backlog: Vec<DeviceMessage> = outbox.lock().unwrap_or_else(|e| e.into_inner()).pending.iter().map(|(_, m)| m.clone()).collect();
+    let backlog: Vec<DeviceMessage> =
+        outbox.lock().unwrap_or_else(|e| e.into_inner()).pending.iter().map(|(_, m)| m.clone()).collect();
     for msg in backlog {
         tx.send(msg).await?;
     }
@@ -250,7 +257,10 @@ pub fn apply_command(handle: &DeviceHandle, cmd: DeviceCommand, now: DateTime<Ut
     let mut out = Vec::new();
     let (applied, detail) = match cmd.command {
         Some(ServerCommand::IncreaseSamplingRate(inc)) => {
-            let duration = inc.duration.map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32)).unwrap_or(Duration::from_secs(1800));
+            let duration = inc
+                .duration
+                .map(|d| Duration::new(d.seconds.max(0) as u64, d.nanos.max(0) as u32))
+                .unwrap_or(Duration::from_secs(1800));
             let until = now + chrono::Duration::from_std(duration).unwrap_or(chrono::Duration::minutes(30));
             handle.boost(inc.sampling_interval_ms.clamp(100, 60_000), until);
             tracing::info!(device_id = %handle.spec.device_id, interval_ms = inc.sampling_interval_ms, reason = %cmd.reason, "sampling rate increased");
@@ -274,7 +284,11 @@ pub fn apply_command(handle: &DeviceHandle, cmd: DeviceCommand, now: DateTime<Ut
 }
 
 /// Builds the vital samples of one tick (every capability, same effective time).
-pub fn tick_messages(handle: &DeviceHandle, now: DateTime<Utc>, mut next_seq: impl FnMut() -> u64) -> Vec<(u64, DeviceMessage)> {
+pub fn tick_messages(
+    handle: &DeviceHandle,
+    now: DateTime<Utc>,
+    mut next_seq: impl FnMut() -> u64,
+) -> Vec<(u64, DeviceMessage)> {
     let reading = handle.read_vitals(now);
     let spec = &handle.spec;
     spec.capabilities
@@ -300,14 +314,21 @@ pub fn tick_messages(handle: &DeviceHandle, now: DateTime<Utc>, mut next_seq: im
         .collect()
 }
 
-async fn writer(handle: Arc<DeviceHandle>, tx: mpsc::Sender<DeviceMessage>, outbox: Arc<Mutex<Outbox>>, cfg: SessionConfig, wake: Arc<Notify>) {
+async fn writer(
+    handle: Arc<DeviceHandle>,
+    tx: mpsc::Sender<DeviceMessage>,
+    outbox: Arc<Mutex<Outbox>>,
+    cfg: SessionConfig,
+    wake: Arc<Notify>,
+) {
     let spec = handle.spec.clone();
     let mut last_tick = Instant::now();
     let mut next_tick = Instant::now();
     let mut motion = tokio::time::interval(cfg.motion_period);
     motion.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut heartbeat = tokio::time::interval(cfg.heartbeat_period);
-    let mut consciousness = tokio::time::interval_at(Instant::now() + cfg.consciousness_period, cfg.consciousness_period);
+    let mut consciousness =
+        tokio::time::interval_at(Instant::now() + cfg.consciousness_period, cfg.consciousness_period);
     let mut battery: f64 = 100.0;
     let push = |msgs: Vec<(u64, DeviceMessage)>| {
         let mut ob = outbox.lock().unwrap_or_else(|e| e.into_inner());
