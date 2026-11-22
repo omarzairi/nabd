@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # =====================================================================================================================
-# Nabd — developer helper for the local Docker Compose stack (Linux, macOS, WSL, Git Bash).
+# Nabd — developer helper for the local Docker Compose stack (Linux, WSL, Git Bash; macOS needs bash >= 4, e.g.
+# Homebrew `bash` — the system bash 3.2 lacks `mapfile`).
 # Windows PowerShell twin: scripts/dev.ps1 (same commands).
 #
 #   scripts/dev.sh init                     create deploy/compose/.env with random secrets (once)
@@ -13,6 +14,10 @@
 #   scripts/dev.sh verify                   end-to-end platform checks (issuer, tokens, topics, gateway)
 # =====================================================================================================================
 set -euo pipefail
+if ((BASH_VERSINFO[0] < 4)); then
+  echo "scripts/dev.sh needs bash >= 4 (found ${BASH_VERSION}); on macOS: brew install bash" >&2
+  exit 1
+fi
 # Git Bash (MSYS) would rewrite container paths such as /opt/kafka/... into Windows paths: disable the conversion
 # and give docker.exe native (D:/...) host paths instead (`pwd -W` only exists on MSYS; elsewhere plain `pwd`).
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
@@ -141,7 +146,7 @@ jwt_claims() {
 }
 
 access_token() { # access_token <curl args...>
-  curl -s "$@" "${TOKEN_URL}" | sed -nE 's/.*"access_token":"([^"]+)".*/\1/p'
+  { curl -s "$@" "${TOKEN_URL}" || true; } | sed -nE 's/.*"access_token":"([^"]+)".*/\1/p'
 }
 
 password_token() { # password_token <username> <password> [scope]
@@ -152,7 +157,8 @@ password_token() { # password_token <username> <password> [scope]
 # No `-o /dev/null` (curl.exe on Windows does not know it). 60 s: a route whose service is not running answers 503
 # only after Docker Desktop's DNS gives up (~20 s).
 http_status() { # http_status <curl args...>
-  curl -s --max-time 60 -w '\n%{http_code}' "$@" | tail -n 1
+  # A connection failure still prints 000 through -w; `|| true` keeps `set -e` from aborting the whole verify run.
+  { curl -s --max-time 60 -w '\n%{http_code}' "$@" || true; } | tail -n 1
 }
 
 has_issuer() { grep -q "\"iss\":\"${ISSUER}\"" <<<"$1"; }
@@ -210,7 +216,7 @@ cmd_verify() {
 
   echo "== Keycloak through the gateway"
   local discovery
-  discovery="$(curl -s "${GATEWAY}/auth/realms/nabd/.well-known/openid-configuration")"
+  discovery="$(curl -s "${GATEWAY}/auth/realms/nabd/.well-known/openid-configuration" || true)"
   check "discovery issuer = ${ISSUER}" grep -q "\"issuer\":\"${ISSUER}\"" <<<"${discovery}"
 
   local token claims
@@ -273,7 +279,7 @@ cmd_verify() {
   local expected actual
   expected="$(expected_topics)"
   actual="$(compose run --rm --no-deps -T --entrypoint /opt/kafka/bin/kafka-topics.sh kafka-init \
-    --bootstrap-server kafka:9092 --list 2>/dev/null | tr -d '\r' | grep -v '^__' | sort -u)"
+    --bootstrap-server kafka:9092 --list 2>/dev/null | tr -d '\r' | grep -v '^__' | sort -u || true)"
   check "broker topics = AsyncAPI channels + DLQs ($(wc -l <<<"${expected}") expected)" is "${actual}" "${expected}"
   if [[ "${actual}" != "${expected}" ]]; then
     diff <(echo "${expected}") <(echo "${actual}") | sed 's/^/        /' || true

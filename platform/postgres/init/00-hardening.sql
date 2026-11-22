@@ -13,3 +13,7 @@
 
 -- The maintenance database is reserved for the superuser (health checks, administration).
 REVOKE ALL ON DATABASE postgres FROM PUBLIC;
+
+-- template1 is the template every CREATE DATABASE copies: no service role needs to connect to it (least privilege,
+-- same as `postgres`). Database ACLs are not copied, so the service databases created next keep their own grants.
+REVOKE ALL ON DATABASE template1 FROM PUBLIC;
