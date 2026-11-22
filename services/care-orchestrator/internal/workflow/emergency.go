@@ -2,7 +2,8 @@
 // "prise en charge automatisée d'une urgence à domicile" (design spec §7), modelled in BPMN 2.0 in
 // docs/architecture/diagrams/emergency-care.bpmn.
 //
-// Patterns: Process Manager / orchestrated Saga [MS-SAGA] with compensations in reverse order,
+// Patterns: Process Manager / orchestrated Saga [MS-SAGA] with compensations in reverse order —
+// triggered only by an explicit clinical decision (falseAlarm), never by a technical failure —,
 // human-in-the-loop with an escalation timer, graceful degradation (AI fallback, coverage UNKNOWN).
 //
 // The workflow code is deterministic: every side effect goes through an activity, time comes from
@@ -41,6 +42,8 @@ const (
 	// CoverageMaxAttempts is the number of CheckCoverage attempts before the workflow records
 	// UNKNOWN and goes on (ruling R11).
 	CoverageMaxAttempts = 4
+	// PublishSheetMaxAttempts is the number of publication attempts before the step is degraded.
+	PublishSheetMaxAttempts = 6
 )
 
 // Input starts an emergency-care process.
@@ -147,9 +150,7 @@ func (p *process) run() (Result, error) {
 		return p.fail(err)
 	}
 	p.generateBriefing()
-	if err := p.publishSheet(); err != nil {
-		return p.fail(err)
-	}
+	p.publishSheet()
 
 	falseAlarm, err := p.awaitAcknowledgement()
 	if err != nil {
@@ -322,12 +323,17 @@ func (p *process) generateBriefing() {
 }
 
 // publishSheet — step SHEET_PUBLISHED (GraphQL mutation publishInterventionSheet).
-func (p *process) publishSheet() error {
+//
+// Ruling R14 (patient safety): publication is a NON-care step. When it still fails after its
+// retries the step is reported as degraded and the process goes on — the ambulance or the
+// appointment already organised is never undone for a technical reason, and the physician can
+// still acknowledge (or the escalation timer still fires).
+func (p *process) publishSheet() {
 	step := domain.StepSheetPublished
 	p.emit(step, domain.StepStatusStarted, "", nil)
 	ctx := wf.WithActivityOptions(p.ctx, wf.ActivityOptions{
 		StartToCloseTimeout: 5 * time.Second,
-		RetryPolicy:         retry(500*time.Millisecond, 5*time.Second, 6),
+		RetryPolicy:         retry(500*time.Millisecond, 5*time.Second, PublishSheetMaxAttempts),
 	})
 	err := wf.ExecuteActivity(ctx, acts.PublishSheet, activities.PublishSheetInput{
 		InterventionID: p.interventionID, AlertID: p.in.Alert.AlertID, PatientID: p.in.Alert.PatientID,
@@ -335,12 +341,15 @@ func (p *process) publishSheet() error {
 		DispatchID: p.result.AmbulanceDispatchID, AppointmentID: p.result.AppointmentID, Sheet: p.sheet,
 	}).Get(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("%s: %w", step, err)
+		p.logger.Error("intervention sheet not published, continuing in degraded mode (care is never undone)", "error", err)
+		p.emit(step, domain.StepStatusFailed,
+			"Fiche non publiée sur le tableau de bord : prise en charge maintenue, acquittement toujours attendu",
+			map[string]any{"degraded": true, "briefingSource": string(p.sheet.Source)})
+		return
 	}
 	p.emit(step, domain.StepStatusCompleted, "Fiche publiée sur le tableau de bord", map[string]any{
 		"briefingSource": string(p.sheet.Source),
 	})
-	return nil
 }
 
 // awaitAcknowledgement — step AWAITING_ACK (human in the loop). It waits for the `acknowledge`
@@ -462,25 +471,29 @@ func (p *process) closeAsFalseAlarm(fa FalseAlarm) (Result, error) {
 	return p.result, nil
 }
 
-// fail marks the active step FAILED, compensates what was booked (reverse order) and fails the
-// workflow (design spec §7: "échec d'une étape après réservation → compensation dans l'ordre inverse").
+// fail marks the active step FAILED and fails the workflow. It is reached only when no care could
+// be organised (dispatch / booking impossible) or when the workflow is cancelled.
+//
+// Ruling R14 (patient safety): a failure NEVER triggers compensations. Care that was dispatched
+// stays dispatched; only the physician's falseAlarm decision cancels an ambulance or releases an
+// appointment (see closeAsFalseAlarm).
 func (p *process) fail(cause error) (Result, error) {
-	// A cancelled workflow context cannot run activities: compensations and final events run in a
-	// disconnected context so that the saga always unwinds.
+	// A cancelled workflow context cannot run activities: the final events are published from a
+	// disconnected context.
 	if p.ctx.Err() != nil {
 		p.ctx, _ = wf.NewDisconnectedContext(p.ctx)
 	}
-	p.logger.Error("emergency-care process failed, compensating", "step", string(p.currentStep), "error", cause)
+	p.logger.Error("emergency-care process failed", "step", string(p.currentStep), "error", cause)
 	p.result.Outcome = domain.OutcomeFailed
 	p.status = domain.StatusFailed
 	p.emit(p.currentStep, domain.StepStatusFailed, "Étape en échec : processus de prise en charge interrompu", nil)
-	p.compensate("Échec du processus de prise en charge")
 	p.publishCompleted()
 	return p.result, temporal.NewApplicationErrorWithCause("emergency-care process failed", "ProcessFailed", cause)
 }
 
-// compensate undoes the registered bookings in REVERSE order (saga). A compensation that still
-// fails after its retries is reported and does not prevent the others from running.
+// compensate undoes the registered bookings in REVERSE order (saga). It is called ONLY on the
+// physician's falseAlarm decision (ruling R14). A compensation that still fails after its retries
+// is reported and does not prevent the others from running.
 func (p *process) compensate(reason string) {
 	if len(p.compensations) == 0 {
 		return
