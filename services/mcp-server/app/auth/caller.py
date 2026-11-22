@@ -54,13 +54,24 @@ def require_roles(caller: Caller, roles: Iterable[str]) -> None:
 
 def resolve_patient(caller: Caller, patient_id: UUID | str | None) -> str:
     """A patient only ever acts on their own record (OWASP API1 BOLA); staff must name the patient."""
-    patient_id = str(patient_id) if patient_id else None
+    requested = _canonical(patient_id)
     if caller.is_patient:
-        if caller.patient_id is None:
+        own = _canonical(caller.patient_id)
+        if own is None:
             raise ToolError("Accès refusé : le jeton ne désigne aucun patient.")
-        if patient_id not in (None, "", caller.patient_id):
+        if requested not in (None, own):  # both sides canonical: case or braces cannot bypass or block the check
             raise ToolError("Accès refusé : un patient ne peut consulter ou réserver que pour lui-même.")
-        return caller.patient_id
-    if not patient_id:
+        return own
+    if requested is None:
         raise ToolError("Le paramètre patientId est obligatoire.")
-    return patient_id
+    return requested
+
+
+def _canonical(value: UUID | str | None) -> str | None:
+    """Canonical lower-case UUID text, or None when absent; anything else is refused."""
+    if value is None or value == "":
+        return None
+    try:
+        return str(value if isinstance(value, UUID) else UUID(str(value)))
+    except ValueError as error:
+        raise ToolError("Identifiant de patient invalide.") from error
