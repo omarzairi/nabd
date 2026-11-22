@@ -125,7 +125,7 @@ requête sont validés par les schémas du contrat lui-même.</p>
 lecture</strong> alimenté par Kafka [MS-CQRS], ce qui lui permet de répondre en une requête sans appeler quatre services.
 Abonnements sur SSE, pagination <em>Relay Cursor Connections</em> [GQL-CONN], DataLoader, limites de profondeur et de
 coût.</p>
-<figure class="excerpt"><figcaption><code>contracts/graphql/clinical-dashboard.graphql</code>, lignes 682 à 695</figcaption><pre class="lang-graphql"><code>type Query {
+<figure class="excerpt"><figcaption><code>contracts/graphql/clinical-dashboard.graphql</code>, lignes 723 à 736</figcaption><pre class="lang-graphql"><code>type Query {
   "Vue 360° d'un patient en une seule requête ; `null` si inconnu."
   patient(id: ID!): Patient
   """

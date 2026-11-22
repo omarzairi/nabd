@@ -89,9 +89,15 @@ body.cover-page { background: var(--accent); }
 <p>Aucune image n&#39;a été construite et la pile complète n&#39;a pas été lancée de bout en bout (R13). Les tests
 d&#39;intégration (PostgreSQL, Kafka, Keycloak réels) sont écrits et étiquetés, non exécutés. Points à vérifier en
 premier : l&#39;échange de jeton réel de Keycloak (audience et portée émises), le client Kafka du tableau de bord
-(testé jusqu&#39;à Kafka 4.2, demande Node ≥ 22.22), la route JSON→SOAP de la passerelle, la découverte MCP par Claude
-Desktop, l&#39;objectif de 5 s. Les tests de bout en bout, de charge et l&#39;intégration continue sont livrés par la tâche
-d&#39;intégration, menée en parallèle de cette documentation.</p>
+(testé jusqu&#39;à Kafka 4.2 ; l&#39;image utilise Node 24.22, au-delà du minimum 22.22), la route JSON→SOAP de la
+passerelle, la découverte MCP par Claude Desktop, l&#39;objectif de 5 s.</p>
+<p>Les tests de bout en bout (Playwright, 3 scénarios dans <code>tests/e2e/</code>), de charge (k6, <code>tests/load/</code>) et
+l&#39;intégration continue (<code>.github/workflows/</code>, un workflow par composant et un workflow <code>e2e</code> déclenché à la main)
+sont écrits mais n&#39;ont pas encore tourné : seules leurs vérifications statiques ont été faites (liste des
+scénarios, compilation TypeScript, syntaxe des scripts k6, YAML et épinglage des actions par SHA). Restent à
+confirmer au premier lancement : les sélecteurs Playwright face au vrai client Web, la génération du descripteur
+protobuf (<code>buf export</code>) et un client Keycloak à mot de passe direct pour k6, et les contrôles de formatage de la CI,
+qui peuvent échouer au premier passage.</p>
 <h2>Dette par composant</h2>
 <table class="grid">
 <thead>
@@ -102,11 +108,11 @@ d&#39;intégration, menée en parallèle de cette documentation.</p>
 </thead>
 <tbody><tr>
 <td>Passerelle</td>
-<td><code>body-transformer</code> réécrit les corps 400/401/429 générés par APISIX ; validation de requête exécutée avant l&#39;authentification ; rechargement à chaud d&#39;<code>apisix.yaml</code> défaillant (variable CORS absente de l&#39;environnement nginx) ; écoute sur <code>0.0.0.0:8000</code> ; limitation de débit indexée sur l&#39;adresse distante (globale derrière le NAT Docker) ; métriques Prometheus de la passerelle non collectées</td>
+<td>Limitation de débit indexée sur l&#39;adresse distante (globale derrière le NAT Docker) ; métriques Prometheus de la passerelle non collectées</td>
 </tr>
 <tr>
 <td>Plateforme</td>
-<td><code>CONNECT</code> non retiré sur <code>template1</code> ; <code>kafka-init</code> atteint 768 Mio en pointe, non documenté ; scripts <code>dev.sh</code> / <code>dev.ps1 verify</code> fragiles sur certaines erreurs</td>
+<td><code>kafka-init</code> atteint 768 Mio en pointe, non documenté</td>
 </tr>
 <tr>
 <td>Contrats</td>
@@ -118,7 +124,7 @@ d&#39;intégration, menée en parallèle de cette documentation.</p>
 </tr>
 <tr>
 <td><code>patient-portal</code></td>
-<td>Un message d&#39;outbox « poison » bloque les suivants (pas de plafond de tentatives) ; conflits de concurrence renvoyés en 500 au lieu de 409 ; empreinte d&#39;idempotence non canonique ; pas de clés étrangères ; créneau d&#39;urgence toujours pris chez le premier praticien</td>
+<td>Pas de clés étrangères ; créneau d&#39;urgence toujours pris chez le premier praticien ; un message d&#39;outbox mis de côté (« poison », après 10 échecs) retient les événements suivants du même patient jusqu&#39;à l&#39;intervention d&#39;un opérateur</td>
 </tr>
 <tr>
 <td><code>telemetry</code></td>
@@ -134,7 +140,7 @@ d&#39;intégration, menée en parallèle de cette documentation.</p>
 </tr>
 <tr>
 <td><code>clinical-dashboard</code></td>
-<td>Liste blanche des documents persistés non activée dans Compose ; diffusion des abonnements limitée à une seule instance ; <code>ce_id</code> de commande par défaut si la corrélation manque</td>
+<td>Liste blanche des documents persistés non activée dans Compose ; diffusion des abonnements limitée à une seule instance</td>
 </tr>
 <tr>
 <td><code>ai-copilot</code>, <code>mcp-server</code></td>
@@ -142,7 +148,7 @@ d&#39;intégration, menée en parallèle de cette documentation.</p>
 </tr>
 <tr>
 <td><code>web</code></td>
-<td>Fusion des alertes comparant l&#39;horloge du serveur à celle du client ; rendu XML « joli » qui perd commentaires et CDATA ; pas de test de fin de session sur <code>UNAUTHENTICATED</code> gRPC</td>
+<td>Fusion des alertes comparant l&#39;horloge du serveur à celle du client ; rendu XML « joli » qui perd commentaires et CDATA ; les pré-alertes IA arrivent avec la vue 360°, sans abonnement <code>anomalyDetected</code> en direct</td>
 </tr>
 </tbody></table>
 <h2>Limites de conception assumées</h2>
