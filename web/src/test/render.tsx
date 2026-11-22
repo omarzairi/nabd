@@ -15,6 +15,7 @@ interface Options {
   status?: AuthStatus;
   patientId?: string;
   username?: string;
+  scopes?: string[];
 }
 
 export interface Rendered extends RenderResult {
@@ -25,8 +26,8 @@ export interface Rendered extends RenderResult {
 
 /** Renders a component inside the providers it needs, signed in with the given realm roles. */
 export function renderWithProviders(ui: ReactElement, options: Options = {}): Rendered {
-  const { roles = ['patient'], status = 'authenticated', patientId = PATIENT_ID, username = 'fatma.trabelsi' } = options;
-  const token = fakeAccessToken({ realm_access: { roles }, patient_id: patientId, preferred_username: username });
+  const { roles = ['patient'], status = 'authenticated', patientId = PATIENT_ID, username = 'fatma.trabelsi', scopes = ['openid'] } = options;
+  const token = fakeAccessToken({ realm_access: { roles }, patient_id: patientId, preferred_username: username, scope: scopes.join(' ') });
   session.bind(
     () => (status === 'authenticated' ? token : null),
     () => {},
@@ -34,7 +35,7 @@ export function renderWithProviders(ui: ReactElement, options: Options = {}): Re
 
   const auth: AuthContextValue = {
     status,
-    claims: status === 'authenticated' ? { roles, patientId: roles.includes('patient') ? patientId : undefined, username } : { roles: [] },
+    claims: status === 'authenticated' ? { roles, patientId: roles.includes('patient') ? patientId : undefined, username, scopes } : { roles: [] },
     signIn: vi.fn(),
     signOut: vi.fn(),
   };

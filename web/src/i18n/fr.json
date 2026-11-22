@@ -28,10 +28,6 @@
     "signInFailedDetail": "Le fournisseur d’identité n’a pas pu vous authentifier. Réessayez ; si le problème persiste, vérifiez que la passerelle est démarrée.",
     "sessionExpired": "Votre session a expiré. Reconnectez-vous pour continuer.",
     "demoAccounts": "Comptes de démonstration",
-    "demoPatient": "Patient",
-    "demoPhysician": "Médecin",
-    "demoNurse": "Infirmière",
-    "demoAdmin": "Administrateur",
     "forbiddenTitle": "Cet espace ne vous est pas ouvert",
     "forbiddenDetail": "Votre compte ({username}) n’a pas le rôle requis pour l’espace {space}.",
     "forbiddenNoRole": "Votre compte n’a aucun rôle reconnu par Nabd. Contactez l’administrateur de la plateforme.",
@@ -292,6 +288,7 @@
       "invalidEmail": "Cette adresse électronique n’est pas valide.",
       "invalidPostalCode": "Le code postal compte quatre chiffres.",
       "addressPair": "L’adresse et la ville vont ensemble : renseignez les deux ou aucune.",
+      "cannotClear": "Ce champ ne peut pas être vidé seul : saisissez une nouvelle valeur.",
       "emergencyPair": "Indiquez le nom et le téléphone de la personne à prévenir."
     },
     "appointments": {
@@ -382,6 +379,8 @@
       "title": "Assistant",
       "lead": "Posez vos questions sur vos rendez-vous et vos ordonnances, ou demandez un rendez-vous en langage courant.",
       "conversation": "Conversation avec l’assistant",
+      "activationLead": "Pour répondre, l’assistant consulte votre dossier et peut prendre un rendez-vous en votre nom. Vous l’y autorisez en l’activant ; l’autorisation prend fin avec votre session.",
+      "activate": "Activer l’assistant",
       "tryAsking": "Par exemple :",
       "suggestion1": "Quand est mon prochain rendez-vous ?",
       "suggestion2": "Trouve-moi un créneau en cardiologie la semaine prochaine.",
@@ -648,6 +647,7 @@
       "sending": "Envoi…",
       "response": "Réponse",
       "fault": "Faute SOAP",
+      "pretty": "Indenter le XML (la réponse brute reste inchangée)",
       "noResponse": "La réponse du service s’affichera ici."
     },
     "edge": {
