@@ -21,6 +21,7 @@ public final class FeuilleBuilder {
     private LocalDate soins = LocalDate.parse("2026-11-17");
     private LocalDate depot;
     private boolean urgence;
+    private Beneficiaire beneficiaire = Beneficiaire.ASSURE;
     private boolean oriente;
     private String decisionApci;
     private final List<LigneActe> actes = new ArrayList<>();
@@ -66,6 +67,11 @@ public final class FeuilleBuilder {
 
     public FeuilleBuilder deposeApres(int jours) {
         this.depot = soins.plusDays(jours);
+        return this;
+    }
+
+    public FeuilleBuilder beneficiaire(tn.nabd.cnam.domain.model.Qualite qualite, int rang) {
+        this.beneficiaire = new Beneficiaire(qualite, rang);
         return this;
     }
 
@@ -125,7 +131,7 @@ public final class FeuilleBuilder {
     }
 
     public FeuilleDeSoins build() {
-        return new FeuilleDeSoins(reference, identifiant, Beneficiaire.ASSURE, prestataire, mode, soins,
+        return new FeuilleDeSoins(reference, identifiant, beneficiaire, prestataire, mode, soins,
                 depot == null ? soins : depot, urgence, oriente, decisionApci, actes, medicaments);
     }
 

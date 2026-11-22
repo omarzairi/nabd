@@ -84,6 +84,13 @@ public final class Liquidateur {
                             + " il n'est pas accessible en filière publique."), montantFacture);
         }
 
+        if (!assure.beneficiaireConnu(feuille.beneficiaire())) {
+            return Liquidation.rejetee(new Rejet(CodeErreur.ASSURE_INCONNU,
+                    "Aucun bénéficiaire de qualité " + feuille.beneficiaire().qualite() + " et de rang "
+                            + feuille.beneficiaire().rang() + " n'est rattaché à l'assuré " + assure.identifiantUnique()
+                            + "."), montantFacture);
+        }
+
         boolean aRegulariser = false;
         if (!assure.carteSoins().valideLe(feuille.dateSoins())) {
             if (!feuille.urgence()) {

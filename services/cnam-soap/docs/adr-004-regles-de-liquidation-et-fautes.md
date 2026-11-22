@@ -44,7 +44,9 @@ Le moteur de liquidation (`domain.liquidation.Liquidateur`, Java pur) applique, 
 Fautes : `verifierDroitsCNAM` renvoie les droits fermés **dans la réponse** (`droitsOuverts = false`,
 `motifFermeture`) comme l'exigent le WSDL, `DroitsAssurance` et `contracts/README.md` ; la faute `DROITS_FERMES` est
 levée par `emettreFeuilleDeSoins` hors urgence (exemple `fault-droits-fermes.soap11.xml`, Salma Jaziri). Un
-bénéficiaire à rang incohérent avec sa qualité, ou un ayant droit d'un assuré sans ayant droit, donne `ASSURE_INCONNU`.
+bénéficiaire à rang incohérent avec sa qualité, ou un ayant droit d'un assuré sans ayant droit, donne `ASSURE_INCONNU`
+— dans `verifierDroitsCNAM` comme dans `emettreFeuilleDeSoins` (contrôle juste après celui du prestataire, y compris
+en urgence : la personne n'est pas un bénéficiaire connu).
 Les rejets ne sont pas persistés (faute renvoyée, aucun numéro BS consommé).
 
 ### Conséquences

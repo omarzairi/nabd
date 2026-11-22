@@ -10,7 +10,6 @@ import tn.nabd.cnam.domain.model.Assure;
 import tn.nabd.cnam.domain.model.Beneficiaire;
 import tn.nabd.cnam.domain.model.EtatPlafond;
 import tn.nabd.cnam.domain.model.Prestataire;
-import tn.nabd.cnam.domain.model.Qualite;
 import tn.nabd.cnam.domain.model.TypePrestation;
 import tn.nabd.cnam.domain.referentiel.Referentiel;
 
@@ -40,8 +39,7 @@ public final class VerificateurDroits {
             throw new CnamBusinessException(CodeErreur.PRESTATAIRE_NON_CONVENTIONNE,
                     "Le prestataire " + codeConventionnel + " n'est pas conventionné par la CNAM.", identifiant);
         }
-        if (!beneficiaire.rangCoherent()
-                || (beneficiaire.qualite() != Qualite.ASSURE_SOCIAL && assure.ayantsDroit() == 0)) {
+        if (!assure.beneficiaireConnu(beneficiaire)) {
             throw new CnamBusinessException(CodeErreur.ASSURE_INCONNU,
                     "Aucun bénéficiaire de qualité " + beneficiaire.qualite() + " et de rang " + beneficiaire.rang()
                             + " n'est rattaché à l'assuré " + identifiant + ".", identifiant);
