@@ -436,3 +436,14 @@ func TestSnapshotsWithoutTheTriggerVitalDoNotCountTowardsPersistence(t *testing.
 		t.Fatalf("one SpO2 sample counted several times: %+v", h.raised)
 	}
 }
+
+func TestHighDebouncedRiskIsNotDeferredForAMoreSpecificLabel(t *testing.T) {
+	febrileTachycardia := vitals{125, 22, 95, 124, 78, 39.5} // NEWS2 7: HIGH, tachycardia finding
+	h := newHarness(t, domain.Spo2Scale1)
+	h.feed(tachycardieBase, 3)
+	h.feed(febrileTachycardia, 2)
+	h.feed(with(febrileTachycardia, 91), 1) // third tachycardia tick; hypoxaemia only starts confirming
+	if len(h.raised) != 1 || h.raised[0].Type != domain.AlertTachycardia || h.raised[0].Risk != domain.RiskHigh {
+		t.Fatalf("got %+v, want TACHYCARDIA/HIGH raised at once: a HIGH alert never waits for a better label", h.raised)
+	}
+}

@@ -246,8 +246,10 @@ func (e *Engine) Evaluate(s Snapshot) Decision {
 		case !persistent:
 			e.deferred = 0
 		// A more specific finding, or a higher risk, is being confirmed right now: wait for it (at most N−1
-		// snapshots) rather than labelling the alert from a value that may be a spike.
-		case (e.moreSpecificPending(best, findings) || instant > debounced) && e.deferred < e.cfg.PersistenceSamples-1:
+		// snapshots) rather than labelling the alert from a value that may be a spike. A HIGH debounced risk never
+		// waits: a better label is not worth delaying an urgent-response alert (patient safety over labelling).
+		case debounced < domain.RiskHigh && (e.moreSpecificPending(best, findings) || instant > debounced) &&
+			e.deferred < e.cfg.PersistenceSamples-1:
 			if newTick {
 				e.deferred++
 			}
