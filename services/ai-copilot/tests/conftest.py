@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import subprocess
 import sys
 import time
@@ -28,6 +29,9 @@ def pytest_configure(config: pytest.Config) -> None:
     """Generate the protobuf modules from the contracts once, when missing (they are never committed)."""
     if not (SERVICE_DIR / "gen" / "nabd" / "events" / "v1" / "vitals_event_pb2.py").exists():
         subprocess.run([sys.executable, str(SERVICE_DIR / "tools" / "gen_proto.py")], check=True)  # noqa: S603
+        # `gen/` did not exist when the import system first scanned `sys.path` (pythonpath = [".", "gen"]): drop the
+        # cached negative lookup so that the freshly generated `nabd` package is importable (fresh clone, CI).
+        importlib.invalidate_caches()
 
 
 @pytest.fixture(scope="session")
