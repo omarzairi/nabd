@@ -1,0 +1,12 @@
+# Build context = repository root. BuildKit reads this file for web/Dockerfile only.
+# Send only what the web image needs: web/ sources and the architecture diagrams.
+*
+!web/
+!docs/architecture/
+
+web/node_modules/
+web/dist/
+web/coverage/
+web/public/emergency-care.bpmn
+**/*.tsbuildinfo
+web/nginx/*.test.ts

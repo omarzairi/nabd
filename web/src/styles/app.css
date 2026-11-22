@@ -1,0 +1,198 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource-variable/atkinson-hyperlegible-next';
+@import '@fontsource-variable/atkinson-hyperlegible-mono';
+
+/*
+ * Design tokens (docs/plans/2026-11-17-web.md §2).
+ * Colour comes from two clinical artefacts: the paper NEWS2 chart (score bands 0–3) and the bedside monitor.
+ * The NEWS2 colours encode clinical risk only; teal ("blouse") is reserved for actions.
+ */
+@theme {
+  --font-display: 'Bricolage Grotesque Variable', 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --font-sans: 'Atkinson Hyperlegible Next Variable', system-ui, sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono Variable', ui-monospace, 'Cascadia Mono', monospace;
+
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1.0625rem;
+  --text-lg: 1.375rem;
+  --text-xl: 1.875rem;
+  --text-2xl: 2.75rem;
+
+  --color-paper: #f3f6f5;
+  --color-surface: #ffffff;
+  --color-ink: #13262b;
+  --color-ink-soft: #4a5f63;
+  --color-line: #d3dddb;
+  --color-line-strong: #9fb1ae;
+  --color-blouse: #0b6e69;
+  --color-blouse-deep: #07504c;
+  --color-blouse-wash: #e1efed;
+
+  --color-news-0: #ffffff;
+  --color-news-1: #f6d55c;
+  --color-news-2: #ef8d32;
+  --color-news-3: #d2362b;
+  --color-news-3-wash: #fbe9e7;
+  --color-ok: #1d7a4c;
+
+  --color-monitor: #0a191d;
+  --color-monitor-grid: #1c3238;
+  --color-monitor-text: #b8cdd0;
+  --color-trace-hr: #62e08a;
+  --color-trace-spo2: #5cd3f2;
+  --color-trace-rr: #f5d85a;
+  --color-trace-bp: #ff8a7a;
+  --color-trace-temp: #d9b3ff;
+
+  --radius-control: 6px;
+
+  --animate-step-pulse: step-pulse 1.6s ease-in-out infinite;
+  --animate-feed-in: feed-in 240ms ease-out;
+}
+
+@keyframes step-pulse {
+  0%,
+  100% {
+    stroke-opacity: 1;
+  }
+  50% {
+    stroke-opacity: 0.35;
+  }
+}
+
+@keyframes feed-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 100%;
+    color: var(--color-ink);
+    background: var(--color-paper);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+    font-size: var(--text-sm);
+    line-height: 1.5;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 620;
+    letter-spacing: -0.015em;
+    line-height: 1.12;
+    text-wrap: balance;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-blouse);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+
+  ::selection {
+    background: var(--color-blouse);
+    color: #fff;
+  }
+}
+
+@layer components {
+  /* Digits that must not jump when values change (vitals, amounts, timestamps). */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .skip-link {
+    position: absolute;
+    left: 0.75rem;
+    top: -4rem;
+    z-index: 50;
+    padding: 0.5rem 0.875rem;
+    background: var(--color-ink);
+    color: #fff;
+    border-radius: var(--radius-control);
+  }
+
+  .skip-link:focus {
+    top: 0.75rem;
+  }
+
+  /* Wire payloads (SOAP, JSON, FHIR, Protobuf): genuinely code, so monospace and horizontally scrollable. */
+  .wire {
+    font-family: var(--font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.55;
+    white-space: pre;
+    overflow: auto;
+    tab-size: 2;
+  }
+}
+
+/* --- bpmn-js: step state markers (class names set by components/bpmn/highlight.ts) ----------------------------- */
+.bpmn-host .djs-container {
+  font-family: var(--font-sans);
+}
+
+.bpmn-host .step-done:not(.djs-connection) .djs-visual > :first-child {
+  fill: var(--color-blouse-wash) !important;
+  stroke: var(--color-blouse) !important;
+}
+
+.bpmn-host .step-active:not(.djs-connection) .djs-visual > :first-child {
+  fill: var(--color-news-1) !important;
+  stroke: var(--color-ink) !important;
+  stroke-width: 3px !important;
+  animation: var(--animate-step-pulse);
+}
+
+.bpmn-host .step-failed:not(.djs-connection) .djs-visual > :first-child {
+  fill: var(--color-news-3-wash) !important;
+  stroke: var(--color-news-3) !important;
+}
+
+.bpmn-host .step-compensated:not(.djs-connection) .djs-visual > :first-child {
+  fill: #fff !important;
+  stroke: var(--color-news-2) !important;
+  stroke-dasharray: 5 3;
+}
+
+.bpmn-host .step-skipped:not(.djs-connection) .djs-visual > :first-child {
+  stroke: var(--color-line-strong) !important;
+  stroke-dasharray: 2 4;
+}
+
+.bpmn-host .bjs-powered-by {
+  opacity: 0.55;
+}
+
+/* --- uPlot on the dark monitor panel ---------------------------------------------------------------------------- */
+.monitor .uplot,
+.monitor .u-wrap {
+  font-family: var(--font-mono);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
