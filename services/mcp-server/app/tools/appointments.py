@@ -20,8 +20,7 @@ from app.tools.patients import READ_ONLY
 Specialty = Literal["CARDIOLOGY", "PNEUMOLOGY", "FAMILY_MEDICINE", "NURSING"]
 Mode = Literal["IN_PERSON", "TELECONSULTATION"]
 BOOKING_ROLES = ("patient", *STAFF)
-# Namespace of the deterministic Idempotency-Key: the same caller booking the same slot for the same patient twice
-# (model retry, network replay) is one reservation.
+# Namespace of the Idempotency-Key, derived from caller, patient, slot and request id (see book_appointment).
 _IDEMPOTENCY_NAMESPACE = uuid.UUID("0190a000-0000-7000-800b-000000000000")
 
 
@@ -113,12 +112,23 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
             UUID | None, Field(description="Patient concerné (UUID) ; implicite pour un patient.")
         ] = None,
         mode: Annotated[Mode | None, Field(description="Présentiel ou téléconsultation.")] = None,
+        requestId: Annotated[
+            str | None,
+            Field(
+                max_length=128,
+                description="Identifiant de la demande (ex. tour de conversation) : une relance avec le même "
+                "identifiant ne crée pas de second rendez-vous.",
+            ),
+        ] = None,
     ) -> CallToolResult:
         caller = current_caller()
         require_roles(caller, BOOKING_ROLES)
         patient_id = resolve_patient(caller, patientId)
         token = await delegated_token(deps, caller)
-        idempotency_key = str(uuid.uuid5(_IDEMPOTENCY_NAMESPACE, f"{caller.subject}|{patient_id}|{slotId}"))
+        # Same request id → same key (retry-safe); no request id → a fresh key, so booking the same slot again later
+        # (e.g. after a cancellation) can never replay the earlier reservation.
+        nonce = requestId or uuid.uuid4().hex
+        idempotency_key = str(uuid.uuid5(_IDEMPOTENCY_NAMESPACE, f"{caller.subject}|{patient_id}|{slotId}|{nonce}"))
         body = {"slotId": str(slotId), "reason": reason, **({"mode": mode} if mode else {})}
         with downstream("La réservation"):
             appointment = await deps.gateway.portal(
