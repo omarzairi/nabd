@@ -60,7 +60,13 @@ class FhirController(
         val check = fromFhir<CoverageEligibilityRequest>(MessageType.CHECK_COVERAGE_REQUEST, body) as CoverageCheckRequest
         // A patient id unknown to the platform is a 404; an insured unknown to the CNAM is a 200 (outcome = error).
         requireKnownPatient(check.patient)
-        return fhir(codec.toCanonical(mediator.checkCoverage(check)).resource)
+        val coverage = try {
+            mediator.checkCoverage(check)
+        } catch (e: tn.nabd.hub.domain.CnamTimeoutException) {
+            // Emergency path: for `$check` a timeout is, like any technical failure, a retryable 503 (mapping-cnam §3).
+            throw tn.nabd.hub.domain.CnamUnavailableException(e.message ?: "La CNAM n'a pas répondu dans le délai imparti.", e)
+        }
+        return fhir(codec.toCanonical(coverage).resource)
     }
 
     @GetMapping("/fhir/ExplanationOfBenefit", produces = [HttpErrors.FHIR_JSON_VALUE])
