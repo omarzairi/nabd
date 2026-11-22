@@ -27,7 +27,7 @@ Sans les scripts : `cp deploy/compose/.env.example deploy/compose/.env` (puis re
 | `observability` | `otel-lgtm` (collecteur OTel, Prometheus, Tempo, Loki, Pyroscope, Grafana) | 2 Go |
 | `tools` | `kafka-ui` (Kafbat) | 384 Mo |
 | `ai-local` | `ollama` (adaptateur LLM local, optionnel) | 4 Go |
-| `apps` | `cnam-soap`, `integration-hub` 512 Mo · `patient-portal`, `clinical-dashboard`, `ai-copilot`, `mcp-server` 256 Mo · `telemetry`, `care-orchestrator` 128 Mo · `device-simulator`, `web` 64 Mo | ≈ 2,5 Go |
+| `apps` | `cnam-soap`, `integration-hub` 512 Mo · `ai-copilot` 320 Mo · `patient-portal`, `clinical-dashboard`, `mcp-server` 256 Mo · `telemetry`, `care-orchestrator` 128 Mo · `device-simulator`, `web` 64 Mo | ≈ 2,5 Go |
 
 ## 3. Points d'accès
 
@@ -208,6 +208,28 @@ Chaque service est déjà déclaré ; la tâche qui l'implémente n'ajoute que s
 - ports internes de la spécification §4 : cnam-soap 8081 · integration-hub 8082/9082 · patient-portal 8083 ·
   telemetry 9090 (+8084 santé) · care-orchestrator 8085 · ai-copilot 8086 · mcp-server 8087 ·
   device-simulator 8088 · clinical-dashboard 4000 · web 8080.
+
+### Variables ajoutées à l'intégration (Tâche 11)
+
+Variables demandées par les services (README de chaque service) et câblées dans `compose.yaml`. Celles qui portent
+une valeur par défaut `${VAR:-…}` peuvent être surchargées dans `deploy/compose/.env` sans être obligatoires (les
+`.env` existants restent valides) :
+
+| Variable | Services | Valeur compose | Rôle |
+|---|---|---|---|
+| `SEED_DATA_PATH` | tous sauf `web` | chemin du jeu de données copié dans l'image | jeu de données de référence (`contracts/seed/seed-data.yaml`) |
+| `LOG_LEVEL` | clinical-dashboard, telemetry, care-orchestrator, device-simulator | `${LOG_LEVEL:-info}` | niveau des journaux JSON |
+| `AI_BRIEFING_TIMEOUT` | care-orchestrator | `10s` | délai maximal de la fiche IA avant repli |
+| `ALERT_MAX_AGE` | care-orchestrator | `24h` | âge maximal d'une alerte pour démarrer un processus |
+| `PSEUDONYM_SALT` | care-orchestrator | `${PSEUDONYM_SALT:-nabd-dev-pseudonym-salt}` | sel du pseudonyme patient envoyé à l'IA — **à définir dans `.env` hors démonstration** |
+| `FHIR_VALIDATION_ENABLED` | integration-hub | `${FHIR_VALIDATION_ENABLED:-false}` | validation HAPI des ressources FHIR produites (journalise les écarts) |
+| `GATEWAY_BASE_URL` | ai-copilot, mcp-server | `http://api-gateway:9080` | passerelle interne (nom retenu, pas `GATEWAY_URL`) |
+| `NABD_GATEWAY_URL`, `NABD_OIDC_AUTHORITY`, `NABD_OIDC_CLIENT_ID`, `NABD_GRAFANA_URL`, `NABD_TEMPORAL_UI_URL`, `NABD_KAFKA_UI_URL` | web | URL publiques `localhost` | écrites dans `/config.js` au démarrage du conteneur |
+| `NABD_DEMO_MODE` | web | `${NABD_DEMO_MODE:-true}` | l'écran de connexion liste les comptes fictifs de démonstration ; `false` hors démonstration |
+
+Autres réglages : limite mémoire d'`ai-copilot` portée à **320M** (budget du profil `apps` : +64 Mo) ; l'image de
+`clinical-dashboard` est construite avec `NODE_IMAGE=node:24.22.3-alpine3.24` (argument de build), car le client
+Kafka `@platformatic/kafka` exige Node ≥ 22.22.
 
 ## 12. Images épinglées (vérifiées sur les registres le 2026-11-17)
 
