@@ -94,12 +94,10 @@ export function BpmnProcess({ steps, currentStep }: BpmnProcessProps) {
 
   return (
     <div>
-      <div
-        ref={host}
-        role="img"
-        aria-label={t('clinician.intervention.diagramLabel', { step: tEnum('enums.step', currentStep) })}
-        className="bpmn-host h-[22rem] w-full bg-surface"
-      />
+      {/* The label lives on a wrapper: bpmn-js fills the canvas with unlabelled SVG that assistive technologies skip. */}
+      <div role="img" aria-label={t('clinician.intervention.diagramLabel', { step: tEnum('enums.step', currentStep) })}>
+        <div ref={host} aria-hidden className="bpmn-host h-[22rem] w-full bg-surface" />
+      </div>
       {!diagram && !failed ? <Spinner className="px-5 py-3" label={t('clinician.intervention.diagramLoading')} /> : null}
       {failed ? <p className="px-5 py-3 text-sm text-ink-soft">{t('clinician.intervention.diagramFailed')}</p> : null}
       <ul className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line px-5 py-2.5 text-xs text-ink-soft" aria-hidden>
