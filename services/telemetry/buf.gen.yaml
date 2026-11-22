@@ -1,0 +1,23 @@
+# Code generation for telemetry (Go) from the contract module in contracts/proto.
+# Run from services/telemetry:
+#   npx --yes @bufbuild/buf generate ../../contracts/proto --template buf.gen.yaml \
+#       --path ../../contracts/proto/nabd/telemetry --path ../../contracts/proto/nabd/events
+# The output (gen/) is committed so that `go build` needs neither Buf nor network access.
+version: v2
+clean: true
+managed:
+  enabled: true
+  disable:
+    # The protovalidate module keeps its own go_package (buf.build/gen/go/bufbuild/protovalidate/...),
+    # provided by the buf.build/go/protovalidate dependency.
+    - module: buf.build/bufbuild/protovalidate
+  override:
+    - file_option: go_package_prefix
+      value: github.com/nabd/platform/services/telemetry/gen
+plugins:
+  - remote: buf.build/protocolbuffers/go:v1.36.11
+    out: gen
+    opt: paths=source_relative
+  - remote: buf.build/grpc/go:v1.6.0
+    out: gen
+    opt: paths=source_relative
