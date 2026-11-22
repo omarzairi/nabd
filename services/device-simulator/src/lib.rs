@@ -1,0 +1,5 @@
+//! Nabd S9 — virtual IoT wearables. Each device of the seed opens a bidirectional gRPC stream
+//! `nabd.telemetry.v1.DeviceGateway/Connect` to telemetry and streams vital signs and accelerometer samples that
+//! follow a clinical scenario; a small admin REST API switches scenarios during the demonstration.
+
+pub mod proto;
