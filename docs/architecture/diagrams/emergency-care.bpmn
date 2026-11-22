@@ -55,13 +55,13 @@
     </bpmn:exclusiveGateway>
 
     <bpmn:serviceTask id="AMBULANCE_DISPATCH" name="Dépêcher une ambulance">
-      <bpmn:documentation>REST patient-portal POST /emergency/ambulance-dispatches, Idempotency-Key = {interventionId}:ambulance-dispatch.</bpmn:documentation>
+      <bpmn:documentation>REST patient-portal POST /emergency/ambulance-dispatches, Idempotency-Key = {interventionId}:ambulance-dispatch. Réessais durables pendant 15 min (décision R16) ; si l'envoi reste impossible, le processus continue, marqué « prise en charge non organisée — action manuelle requise ».</bpmn:documentation>
       <bpmn:incoming>Flow_Gateway_AmbulanceDispatch</bpmn:incoming>
       <bpmn:outgoing>Flow_AmbulanceDispatch_Join</bpmn:outgoing>
     </bpmn:serviceTask>
 
     <bpmn:serviceTask id="EMERGENCY_APPOINTMENT" name="Réserver une téléconsultation d'urgence">
-      <bpmn:documentation>REST patient-portal POST /emergency/appointments, Idempotency-Key = {interventionId}:emergency-appointment.</bpmn:documentation>
+      <bpmn:documentation>REST patient-portal POST /emergency/appointments, Idempotency-Key = {interventionId}:emergency-appointment. Réessais durables pendant 15 min (décision R16) ; si la réservation reste impossible, le processus continue, marqué « prise en charge non organisée — action manuelle requise ».</bpmn:documentation>
       <bpmn:incoming>Flow_Gateway_EmergencyAppointment</bpmn:incoming>
       <bpmn:outgoing>Flow_EmergencyAppointment_Join</bpmn:outgoing>
     </bpmn:serviceTask>
