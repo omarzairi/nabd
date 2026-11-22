@@ -161,25 +161,37 @@ func (p *process) run() (Result, error) {
 		"alertType": string(alert.Type), "risk": string(alert.Risk),
 	})
 
-	p.readPatientContext()
-	p.checkCoverage()
-	p.decideRouting()
-	if err := p.route(); err != nil {
-		return p.fail(err)
+	// Every step degrades gracefully on a technical failure and never stops the emergency
+	// (rulings R11, R14, R16). The only thing that stops the process is its cancellation, checked
+	// after each step: a cancellation is never mistaken for a degradable failure.
+	steps := []func(){
+		p.readPatientContext, p.checkCoverage, p.decideRouting, p.route, p.generateBriefing, p.publishSheet,
 	}
-	p.generateBriefing()
-	p.publishSheet()
+	for _, step := range steps {
+		step()
+		if p.cancelled() {
+			return p.abort()
+		}
+	}
 
-	falseAlarm, err := p.awaitAcknowledgement()
-	if err != nil {
-		return p.fail(err)
+	falseAlarm := p.awaitAcknowledgement()
+	if p.cancelled() {
+		return p.abort()
 	}
 	if falseAlarm != nil {
 		return p.closeAsFalseAlarm(*falseAlarm)
 	}
 
 	p.issueCareSheet()
+	if p.cancelled() {
+		return p.abort()
+	}
 	return p.complete()
+}
+
+// cancelled tells whether the workflow has been cancelled.
+func (p *process) cancelled() bool {
+	return p.ctx.Err() != nil
 }
 
 // --- steps -------------------------------------------------------------------------------------
@@ -192,6 +204,9 @@ func (p *process) readPatientContext() {
 	var patient *domain.PatientContext
 	err := wf.ExecuteActivity(ctx, acts.GetPatientContext, activities.PatientContextInput{PatientID: p.in.Alert.PatientID}).Get(ctx, &patient)
 	if err != nil {
+		if p.cancelled() {
+			return
+		}
 		p.logger.Warn("patient record unavailable, continuing without clinical context", "error", err)
 		p.emit(domain.StepPatientContext, domain.StepStatusFailed, "Dossier patient certifié indisponible : poursuite sans contexte clinique", nil)
 		return
@@ -210,6 +225,10 @@ func (p *process) checkCoverage() {
 	err := wf.ExecuteActivity(ctx, acts.CheckCoverage, activities.CoverageInput{
 		PatientID: p.in.Alert.PatientID, CareDate: p.careDate(),
 	}).Get(ctx, &res)
+
+	if err != nil && p.cancelled() {
+		return
+	}
 
 	stepStatus, detail := domain.StepStatusCompleted, "Droits CNAM ouverts"
 	switch {
@@ -257,7 +276,7 @@ func (p *process) decideRouting() {
 // refusal by the portal — the emergency is NOT abandoned: the process goes on, flagged "prise en
 // charge non organisée — action manuelle requise", so that the physician is informed through the
 // sheet and the escalation timer still runs.
-func (p *process) route() error {
+func (p *process) route() {
 	alert := p.in.Alert
 	ctx := wf.WithActivityOptions(p.ctx, portalOptions())
 
@@ -271,8 +290,11 @@ func (p *process) route() error {
 			IdempotencyKey: domain.IdempotencyKey(p.interventionID, step),
 		}).Get(ctx, &res)
 		if err != nil {
+			if p.cancelled() {
+				return
+			}
 			p.careNotOrganised(step, err)
-			return nil
+			return
 		}
 		p.result.AmbulanceDispatchID = res.DispatchID
 		p.compensations = append(p.compensations, compensation{
@@ -288,7 +310,7 @@ func (p *process) route() error {
 				"routingDecision": string(domain.RoutingAmbulance), "dispatchId": res.DispatchID,
 				"ambulanceId": res.AmbulanceID, "etaMinutes": res.ETAMinutes,
 			})
-		return nil
+		return
 	}
 
 	step := domain.StepEmergencyAppointment
@@ -300,8 +322,11 @@ func (p *process) route() error {
 		IdempotencyKey: domain.IdempotencyKey(p.interventionID, step),
 	}).Get(ctx, &res)
 	if err != nil {
+		if p.cancelled() {
+			return
+		}
 		p.careNotOrganised(step, err)
-		return nil
+		return
 	}
 	p.result.AppointmentID = res.AppointmentID
 	p.compensations = append(p.compensations, compensation{
@@ -314,7 +339,6 @@ func (p *process) route() error {
 	p.emit(step, domain.StepStatusCompleted, "Téléconsultation d'urgence réservée", map[string]any{
 		"routingDecision": string(domain.RoutingEmergencyAppointment), "appointmentId": res.AppointmentID,
 	})
-	return nil
 }
 
 // careNotOrganised records that the care step could not be completed automatically and flags the
@@ -354,6 +378,9 @@ func (p *process) generateBriefing() {
 
 	detail := "Fiche d'intervention générée par l'IA"
 	if err != nil {
+		if p.cancelled() {
+			return
+		}
 		p.logger.Warn("AI briefing unavailable, using the deterministic fallback sheet", "error", err)
 		sheet = domain.FallbackSheet(p.in.Alert, p.patient, p.result.CoverageStatus, p.result.RoutingDecision, wf.Now(p.ctx))
 		detail = "IA indisponible : fiche de repli déterministe (règles)"
@@ -394,6 +421,9 @@ func (p *process) publishSheet() {
 		DispatchID: p.result.AmbulanceDispatchID, AppointmentID: p.result.AppointmentID, Sheet: p.sheet,
 	}).Get(ctx, nil)
 	if err != nil {
+		if p.cancelled() {
+			return
+		}
 		p.logger.Error("intervention sheet not published, continuing in degraded mode (care is never undone)", "error", err)
 		p.emit(step, domain.StepStatusFailed,
 			"Fiche non publiée sur le tableau de bord : prise en charge maintenue, acquittement toujours attendu",
@@ -408,7 +438,7 @@ func (p *process) publishSheet() {
 // awaitAcknowledgement — step AWAITING_ACK (human in the loop). It waits for the `acknowledge`
 // signal; a NON-interrupting escalation timer publishes ESCALATED and the wait goes on; the
 // `falseAlarm` signal interrupts the wait and is returned to the caller.
-func (p *process) awaitAcknowledgement() (*FalseAlarm, error) {
+func (p *process) awaitAcknowledgement() *FalseAlarm {
 	p.status = domain.StatusAwaitingAck
 	p.emit(domain.StepAwaitingAck, domain.StepStatusStarted, "En attente de l'acquittement médical", map[string]any{
 		"escalationTimeoutSeconds": int(p.in.EscalationTimeout / time.Second),
@@ -444,16 +474,16 @@ func (p *process) awaitAcknowledgement() (*FalseAlarm, error) {
 
 		switch {
 		case cancelled:
-			return nil, fmt.Errorf("%s: %w", domain.StepAwaitingAck, p.ctx.Err())
+			return nil
 		case falseAlarm != nil:
-			return falseAlarm, nil
+			return falseAlarm
 		case ack != nil:
 			p.result.AcknowledgedBy = ack.AcknowledgedBy
 			p.status = domain.StatusInProgress
 			p.emit(domain.StepAwaitingAck, domain.StepStatusCompleted, "Intervention acquittée par le médecin", map[string]any{
 				"acknowledgedBy": ack.AcknowledgedBy,
 			})
-			return nil, nil
+			return nil
 		case timedOut:
 			p.result.Escalated = true
 			p.status = domain.StatusEscalated
@@ -485,6 +515,9 @@ func (p *process) issueCareSheet() {
 		CareDate: p.careDate(), Routing: p.result.RoutingDecision,
 	}).Get(ctx, &res)
 	if err != nil {
+		if p.cancelled() {
+			return
+		}
 		p.logger.Error("care sheet could not be issued, closing the intervention to regularise", "error", err)
 		p.result.BillingStatus = domain.BillingToRegularize
 		p.emit(step, domain.StepStatusFailed, "Feuille de soins non émise : facturation à régulariser manuellement", map[string]any{
@@ -529,19 +562,21 @@ func (p *process) closeAsFalseAlarm(fa FalseAlarm) (Result, error) {
 	return p.result, nil
 }
 
-// fail marks the active step FAILED and fails the workflow. It is reached only when no care could
-// be organised (dispatch / booking impossible) or when the workflow is cancelled.
+// abort ends a CANCELLED workflow: the active step is reported FAILED, the closure is announced
+// (outcome FAILED — the event contract has no "cancelled" outcome) and the workflow returns the
+// cancellation error, so that Temporal records it as Canceled, not Failed.
 //
-// Ruling R14 (patient safety): a failure NEVER triggers compensations. Care that was dispatched
-// stays dispatched; only the physician's falseAlarm decision cancels an ambulance or releases an
-// appointment (see closeAsFalseAlarm).
-func (p *process) fail(cause error) (Result, error) {
-	p.logger.Error("emergency-care process failed", "step", string(p.currentStep), "error", cause)
+// Ruling R14 (patient safety): a cancellation NEVER triggers compensations. Care that was
+// dispatched stays dispatched; only the physician's falseAlarm decision cancels an ambulance or
+// releases an appointment (see closeAsFalseAlarm).
+func (p *process) abort() (Result, error) {
+	cause := p.ctx.Err()
+	p.logger.Warn("emergency-care process cancelled", "step", string(p.currentStep))
 	p.result.Outcome = domain.OutcomeFailed
 	p.status = domain.StatusFailed
-	p.emit(p.currentStep, domain.StepStatusFailed, "Étape en échec : processus de prise en charge interrompu", nil)
+	p.emit(p.currentStep, domain.StepStatusFailed, "Processus de prise en charge annulé", map[string]any{"cancelled": true})
 	p.publishCompleted()
-	return p.result, temporal.NewApplicationErrorWithCause("emergency-care process failed", "ProcessFailed", cause)
+	return p.result, cause
 }
 
 // compensate undoes the registered bookings in REVERSE order (saga). It is called ONLY on the
@@ -552,7 +587,9 @@ func (p *process) compensate(reason string) {
 		return
 	}
 	p.emit(domain.StepCompensating, domain.StepStatusStarted, reason, nil)
-	ctx := wf.WithActivityOptions(p.ctx, wf.ActivityOptions{
+	// A false alarm is a clinical decision already taken: its compensations run in the
+	// disconnected context, so that a cancellation arriving meanwhile cannot interrupt them.
+	ctx := wf.WithActivityOptions(p.pubCtx, wf.ActivityOptions{
 		StartToCloseTimeout: 10 * time.Second,
 		RetryPolicy:         retryPermanentAware(time.Second, 30*time.Second, 10),
 	})
