@@ -488,6 +488,48 @@ func TestPatientsOnlyReadTheirOwnData(t *testing.T) {
 	}
 }
 
+// Review fix 2: a patient token lacking the patient_id claim gets PERMISSION_DENIED everywhere (fail closed).
+func TestPatientTokenWithoutPatientIDIsDenied(t *testing.T) {
+	e := newEnv(t)
+	d := e.connect(e.issuer.Device(t), hello(device1, patient1, 5000), consciousness(device1, patient1, e.at))
+	for range 3 {
+		d.send(e.tick(device1, patient1, 74, 16, 85, 132)...)
+	}
+	eventually(t, "alert", func() bool { return len(e.store.Alerts()) == 1 })
+
+	orphan := withToken(context.Background(), e.issuer.Sign(t, authtest.Claims{Username: "ghost", ClientID: "nabd-web", Roles: []string{"patient"}}))
+	mon := telemetryv1.NewMonitoringServiceClient(e.conn)
+	alerts := telemetryv1.NewAlertServiceClient(e.conn)
+
+	if resp, err := alerts.ListAlerts(orphan, &telemetryv1.ListAlertsRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("ListAlerts: got %d alerts, err %v; want PERMISSION_DENIED", len(resp.GetAlerts()), err)
+	}
+	if _, err := mon.GetVitalsWindow(orphan, &telemetryv1.GetVitalsWindowRequest{PatientId: patient1, Window: durationpb.New(time.Hour)}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetVitalsWindow: got %v", err)
+	}
+	for name, open := range map[string]func(context.Context) (interface{ RecvMsg(any) error }, error){
+		"SubscribeAlerts": func(ctx context.Context) (interface{ RecvMsg(any) error }, error) {
+			return alerts.SubscribeAlerts(ctx, &telemetryv1.AlertFilter{})
+		},
+		"WatchVitals": func(ctx context.Context) (interface{ RecvMsg(any) error }, error) {
+			return mon.WatchVitals(ctx, &telemetryv1.WatchVitalsRequest{PatientId: patient1})
+		},
+	} {
+		ctx, cancel := context.WithTimeout(orphan, 2*time.Second)
+		s, err := open(ctx)
+		if err == nil {
+			err = s.RecvMsg(new(telemetryv1.Alert))
+			if name == "WatchVitals" {
+				err = s.RecvMsg(new(telemetryv1.VitalSample))
+			}
+		}
+		cancel()
+		if status.Code(err) != codes.PermissionDenied {
+			t.Errorf("%s: got %v, want PERMISSION_DENIED", name, err)
+		}
+	}
+}
+
 func TestAcknowledgeAlert(t *testing.T) {
 	e := newEnv(t)
 	d := e.connect(e.issuer.Device(t), hello(device1, patient1, 5000), consciousness(device1, patient1, e.at))

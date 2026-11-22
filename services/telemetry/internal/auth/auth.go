@@ -64,9 +64,10 @@ func (p Principal) CanReadPatient(patientID string) bool {
 	return p.HasRole(RolePatient) && p.PatientID != "" && p.PatientID == patientID
 }
 
-// CanReadTelemetry reports whether the principal may call MonitoringService / AlertService at all.
+// CanReadTelemetry reports whether the principal may call MonitoringService / AlertService at all. A patient
+// token without the patient_id claim fails closed: it could otherwise be scoped to « every patient ».
 func (p Principal) CanReadTelemetry() bool {
-	return p.IsStaff() || p.IsService() || p.HasRole(RolePatient)
+	return p.IsStaff() || p.IsService() || (p.HasRole(RolePatient) && p.PatientID != "")
 }
 
 // CanAcknowledge reports whether the principal may acknowledge alerts (care staff, administrators, services).

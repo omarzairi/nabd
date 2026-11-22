@@ -28,7 +28,8 @@ func forbidden() error {
 }
 
 // patientScope resolves the patient filter of a request: a patient is implicitly limited to their own data and
-// may not name another patient (OWASP API1 BOLA).
+// may not name another patient (OWASP API1 BOLA). An empty scope means « every patient », so it is only ever
+// returned to staff and services: anyone else without a patient_id fails closed.
 func patientScope(p auth.Principal, requested *string) (string, error) {
 	switch {
 	case p.IsStaff() || p.IsService():
@@ -36,6 +37,8 @@ func patientScope(p auth.Principal, requested *string) (string, error) {
 			return "", nil
 		}
 		return *requested, nil
+	case p.PatientID == "":
+		return "", forbidden()
 	case requested == nil:
 		return p.PatientID, nil
 	case p.CanReadPatient(*requested):

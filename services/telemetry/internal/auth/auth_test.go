@@ -66,6 +66,17 @@ func TestResourceLevelAuthorization(t *testing.T) {
 	}
 }
 
+// Review fix 2: a patient token without patient_id must fail closed (never "all patients").
+func TestPatientWithoutPatientIDClaimReadsNothing(t *testing.T) {
+	orphan := auth.Principal{Roles: []string{auth.RolePatient}}
+	if orphan.CanReadTelemetry() {
+		t.Error("a patient without patient_id must not reach the telemetry APIs")
+	}
+	if orphan.CanReadPatient("") || orphan.CanReadPatient("0190a000-0000-7000-8000-000000000001") {
+		t.Error("a patient without patient_id reads no patient")
+	}
+}
+
 func TestBearerToken(t *testing.T) {
 	if got := auth.BearerToken("Bearer abc.def"); got != "abc.def" {
 		t.Errorf("got %q", got)
