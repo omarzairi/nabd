@@ -4,9 +4,11 @@
 
 pub mod auth;
 pub mod backoff;
+pub mod config;
 pub mod control;
 pub mod device;
 pub mod fleet;
+pub mod observability;
 pub mod proto;
 pub mod scenario;
 pub mod seed;
