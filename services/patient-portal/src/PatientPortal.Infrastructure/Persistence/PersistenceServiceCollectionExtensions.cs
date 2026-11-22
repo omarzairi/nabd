@@ -73,6 +73,7 @@ public static class PersistenceServiceCollectionExtensions
         });
         services.AddScoped<IPortalUnitOfWork, EfPortalUnitOfWork>();
         services.AddScoped<IPortalQueries, EfPortalQueries>();
+        services.AddScoped<Idempotency.IIdempotencyStore, Idempotency.EfIdempotencyStore>();
         services.AddSingleton<IIdGenerator, UuidV7Generator>();
         return services;
     }
