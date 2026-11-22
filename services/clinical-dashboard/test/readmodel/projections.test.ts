@@ -188,4 +188,94 @@ describe('ReadModelProjector — Idempotent Consumer on ce_id', () => {
     expect(appointments).toHaveLength(1);
     expect(appointments[0]).toMatchObject({ status: 'BOOKED', type: 'EMERGENCY' });
   });
+
+  describe('appointment.rescheduled (ruling R20)', () => {
+    const APPOINTMENT = '0190a000-0000-7000-8003-000000000001';
+    const booked: InboundEvent = {
+      id: '0190a000-0000-7000-8009-0000000000b1',
+      type: 'tn.nabd.portal.appointment.booked.v1',
+      source: '/nabd/patient-portal',
+      subject: AHMED,
+      time: '2026-11-17T09:00:00Z',
+      data: {
+        appointmentId: APPOINTMENT,
+        patientId: AHMED,
+        practitionerId: '0190a000-0000-7000-8001-000000000001',
+        slotId: '0190a000-0000-7000-8002-000000000001',
+        start: '2026-11-18T08:00:00Z',
+        end: '2026-11-18T08:30:00Z',
+        type: 'ROUTINE',
+        mode: 'IN_PERSON',
+        reason: 'Consultation de suivi',
+        bookedAt: '2026-11-17T09:00:00Z',
+      },
+    };
+    const rescheduled = (ceId: string): InboundEvent => ({
+      id: ceId,
+      type: 'tn.nabd.portal.appointment.rescheduled.v1',
+      source: '/nabd/patient-portal',
+      subject: AHMED,
+      time: '2026-11-17T09:12:00Z',
+      data: {
+        appointmentId: APPOINTMENT,
+        patientId: AHMED,
+        practitionerId: '0190a000-0000-7000-8001-000000000002',
+        slotId: '0190a000-0000-7000-8002-000000000006',
+        start: '2026-11-19T09:30:00Z',
+        end: '2026-11-19T10:00:00Z',
+        previousPractitionerId: '0190a000-0000-7000-8001-000000000001',
+        previousSlotId: '0190a000-0000-7000-8002-000000000001',
+        previousStart: '2026-11-18T08:00:00Z',
+        previousEnd: '2026-11-18T08:30:00Z',
+        type: 'ROUTINE',
+        mode: 'TELECONSULTATION',
+        reason: 'Contrôle à distance',
+        rescheduledBy: 'patient',
+        rescheduledAt: '2026-11-17T09:12:00Z',
+      },
+    });
+
+    it('moves the projected appointment to the new slot, practitioner and mode', async () => {
+      await projector.project(booked);
+
+      expect(await projector.project(rescheduled('0190a000-0000-7000-8009-0000000000b2'))).toBe('applied');
+
+      const [appointment] = await repository.listAppointmentsForPatient(AHMED);
+      expect(appointment).toMatchObject({
+        id: APPOINTMENT,
+        status: 'BOOKED',
+        practitionerId: '0190a000-0000-7000-8001-000000000002',
+        start: '2026-11-19T09:30:00Z',
+        end: '2026-11-19T10:00:00Z',
+        mode: 'TELECONSULTATION',
+        reason: 'Contrôle à distance',
+      });
+    });
+
+    it('keeps a cancelled appointment cancelled and creates the appointment when the booking was never seen', async () => {
+      expect(await projector.project(rescheduled('0190a000-0000-7000-8009-0000000000b3'))).toBe('applied');
+      const [created] = await repository.listAppointmentsForPatient(AHMED);
+      expect(created).toMatchObject({ id: APPOINTMENT, status: 'BOOKED', start: '2026-11-19T09:30:00Z' });
+
+      await projector.project({
+        id: '0190a000-0000-7000-8009-0000000000b4',
+        type: 'tn.nabd.portal.appointment.cancelled.v1',
+        source: '/nabd/patient-portal',
+        subject: AHMED,
+        time: '2026-11-17T09:20:00Z',
+        data: {
+          appointmentId: APPOINTMENT,
+          patientId: AHMED,
+          practitionerId: '0190a000-0000-7000-8001-000000000002',
+          slotId: '0190a000-0000-7000-8002-000000000006',
+          type: 'ROUTINE',
+          cancelledAt: '2026-11-17T09:20:00Z',
+        },
+      });
+      await projector.project(rescheduled('0190a000-0000-7000-8009-0000000000b5'));
+
+      const [after] = await repository.listAppointmentsForPatient(AHMED);
+      expect(after?.status).toBe('CANCELLED');
+    });
+  });
 });
