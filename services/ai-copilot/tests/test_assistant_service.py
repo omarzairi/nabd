@@ -117,6 +117,18 @@ async def test_llm_books_the_slot_it_was_offered_with_the_real_id(pseudonymizer:
     ]
 
 
+async def test_a_completed_booking_is_confirmed_even_if_the_llm_then_fails(pseudonymizer: Pseudonymizer) -> None:
+    llm = SlotReusingLlm(then=[LlmError("surcharge après la réservation")])
+    mcp = FakeNabdMcp()
+    service, _, _ = build(pseudonymizer, llm, mcp)
+    response = await service.reply(principal(), ask("Un rendez-vous en cardiologie jeudi"))
+    assert response.generated_by == "RULES"
+    assert "confirmé" in response.reply.content
+    assert "jeudi 19 novembre à 10 h 00" in response.reply.content
+    assert [name for name, _ in mcp.calls] == ["find_available_slots", "book_appointment"]
+    assert response.tool_calls[-1].tool == "book_appointment"
+
+
 def principal(patient_id: str = AHMED_ID, token: str = "raw-patient-token") -> Principal:
     return Principal(
         subject="user-1",
