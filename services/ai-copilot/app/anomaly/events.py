@@ -31,7 +31,7 @@ class OutboundEvent:
     topic: str
     key: str
     value: bytes
-    headers: list[tuple[str, bytes]]
+    headers: list[tuple[str, str | bytes | None]]
 
 
 def iso_utc(moment: datetime) -> str:

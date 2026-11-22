@@ -8,6 +8,14 @@ from typing import TYPE_CHECKING, Protocol
 
 from fastapi import APIRouter
 
+from app.anomaly.detector import DetectorConfig
+from app.anomaly.kafka_adapter import (
+    KafkaAnomalyPublisher,
+    VitalsConsumerWorker,
+    consumer_config,
+    producer_config,
+)
+from app.anomaly.service import AnomalyDetectionService
 from app.api import briefings
 from app.api.health import HealthCheck
 from app.briefing.service import BriefingService
@@ -97,7 +105,7 @@ def build_container(settings: Settings) -> Container:
         deadline_seconds=settings.llm_timeout_seconds,
         breaker=CircuitBreaker(failure_threshold=3, reset_after_seconds=30.0),
     )
-    return Container(
+    container = Container(
         settings=settings,
         jwt_validator=validator,
         llm_label=primary.name if primary else "rules",
@@ -105,4 +113,24 @@ def build_container(settings: Settings) -> Container:
         routers=[briefings.router],
         briefing_service=briefing_service,
         closers=[primary.aclose] if primary else [],
+    )
+    if settings.anomaly_enabled:
+        worker = build_anomaly_worker(settings)
+        container.background_workers.append(worker)
+        container.health_checks.insert(0, worker)
+    return container
+
+
+def build_anomaly_worker(settings: Settings) -> VitalsConsumerWorker:
+    """Kafka wiring of the streaming anomaly detection (confluent-kafka, see docs/adr-001-kafka-client.md)."""
+    from confluent_kafka import Consumer, Producer
+
+    producer = Producer(producer_config(settings.kafka_bootstrap))
+    service = AnomalyDetectionService(KafkaAnomalyPublisher(producer), DetectorConfig())
+    return VitalsConsumerWorker(
+        consumer_factory=lambda on_error: Consumer(
+            consumer_config(settings.kafka_bootstrap, settings.kafka_group_id, on_error)
+        ),
+        producer=producer,
+        service=service,
     )
