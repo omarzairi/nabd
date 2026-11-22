@@ -127,7 +127,7 @@ services:
     cap_drop:
       - ALL
     environment:
-      CLUSTER_ID: TmFiZEthZmthQ2x1c3RlcjA
+      CLUSTER_ID: TmFiZEthZmthQ2x1c3Rlcg      # base64url of the 16 bytes "NabdKafkaCluster" (a KRaft UUID)
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
