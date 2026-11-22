@@ -40,10 +40,13 @@ export function isStaff(principal: Principal): boolean {
  * Object-level authorisation (OWASP API1 — BOLA): clinicians see every patient; a patient account sees only the
  * patient designated by its `patient_id` claim; anybody else is refused.
  */
+export function canAccessPatient(principal: Principal, patientId: string): boolean {
+  if (isStaff(principal)) return true;
+  return principal.roles.has('patient') && principal.patientId !== null && principal.patientId === patientId;
+}
+
 export function assertPatientAccess(principal: Principal, patientId: string): void {
-  if (isStaff(principal)) return;
-  if (principal.roles.has('patient') && principal.patientId !== null && principal.patientId === patientId) return;
-  throw forbidden('Accès refusé : ce dossier patient ne vous appartient pas.');
+  if (!canAccessPatient(principal, patientId)) throw forbidden('Accès refusé : ce dossier patient ne vous appartient pas.');
 }
 
 /** `publishInterventionSheet`: role `service` (`@auth(roles: [SERVICE])`) and caller `svc-orchestrator`. */

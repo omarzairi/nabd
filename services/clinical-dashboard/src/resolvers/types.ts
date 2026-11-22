@@ -1,10 +1,18 @@
+import { canAccessPatient } from '../auth/policies.js';
 import { monitoringFrequency, NEWS2_PARAMETER_OF } from '../domain/clinical.js';
 import { DomainError } from '../domain/errors.js';
 import type { News2Record, PatientRecord } from '../domain/model.js';
 import type { AlertResolvers, InterventionResolvers, News2AssessmentResolvers } from '../generated/graphql.js';
 import type { GraphQLContext } from './context.js';
 
+/**
+ * Nested patient resolution re-checks object-level access (BOLA): a path such as the publish mutation payload or a
+ * nested alert must not disclose a patient the caller may not read (e.g. the orchestrator's service account).
+ */
 async function patientOf(patientId: string, context: GraphQLContext): Promise<PatientRecord> {
+  if (!canAccessPatient(context.principal, patientId)) {
+    throw new DomainError('FORBIDDEN', 'Accès refusé : dossier patient non autorisé pour ce compte.');
+  }
   const patient = await context.loaders.patient.load(patientId);
   if (!patient) throw new DomainError('NOT_FOUND', 'Patient introuvable dans le tableau de bord.');
   return patient;

@@ -102,12 +102,19 @@ export class InterventionCommands {
     if (!publication.sheet.summary.trim()) throw new DomainError('BAD_USER_INPUT', 'La synthèse de la fiche est vide.');
     const [patient] = await this.repository.getPatients([publication.patientId]);
     if (!patient) throw new DomainError('NOT_FOUND', 'Patient inconnu du tableau de bord.');
+    const [alert] = await this.repository.getAlerts([publication.alertId]);
+    if (alert && alert.patientId !== publication.patientId) {
+      throw new DomainError('CONFLICT', 'Cette alerte concerne un autre patient.');
+    }
 
     const publishedAt = this.clock.now().toISOString();
     const { intervention, changed } = await this.repository.transaction(async (tx) => {
       const current = await tx.getIntervention(publication.interventionId);
       if (current && current.patientId !== publication.patientId) {
         throw new DomainError('CONFLICT', 'Cette intervention concerne un autre patient.');
+      }
+      if (current && current.alertId !== publication.alertId) {
+        throw new DomainError('CONFLICT', 'Cette intervention a été déclenchée par une autre alerte.');
       }
       const projected = applySheetPublished(current, publication, publishedAt);
       if (projected.changed) await tx.saveIntervention(projected.intervention);
