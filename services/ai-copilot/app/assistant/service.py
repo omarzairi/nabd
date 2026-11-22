@@ -211,7 +211,9 @@ class AssistantService:
             arguments["patientId"] = turn.principal.patient_id  # confinement: always the caller (BOLA guard)
         problems = sorted(Draft202012Validator(dict(spec.input_schema)).iter_errors(arguments), key=str)
         if problems:
-            return _error(call, "INVALID_JSON", f"Arguments invalides : {problems[0].message}")
+            # Never echo the raw values back to the model: only the violated rule and where.
+            where = ".".join(str(part) for part in problems[0].absolute_path) or "arguments"
+            return _error(call, "INVALID_JSON", f"Arguments invalides : règle « {problems[0].validator} » ({where}).")
         refusal = self._guard(call, arguments, turn)
         if refusal is not None:
             return refusal
