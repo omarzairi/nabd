@@ -12,7 +12,8 @@ from app.api import briefings
 from app.api.health import HealthCheck
 from app.briefing.service import BriefingService
 from app.config import Settings
-from app.llm.port import LlmProvider
+from app.llm.anthropic_adapter import AnthropicAdapter
+from app.llm.ollama_adapter import OllamaAdapter
 from app.llm.resilience import CircuitBreaker
 from app.llm.rules_adapter import RulesAdapter
 from app.privacy.pseudonymize import Pseudonymizer
@@ -67,9 +68,19 @@ def load_pseudonymizer(settings: Settings) -> Pseudonymizer:
         return Pseudonymizer()
 
 
-def build_primary_llm(settings: Settings) -> LlmProvider | None:
-    """The configured LLM adapter, or None (rules only) when none is usable."""
-    return None
+def build_primary_llm(settings: Settings) -> AnthropicAdapter | OllamaAdapter | None:
+    """The configured LLM adapter, or None (rules only) when none is usable (e.g. no API key)."""
+    match settings.llm_provider:
+        case "anthropic":
+            key = settings.anthropic_key()
+            if key is None:
+                _log.warning("ANTHROPIC_API_KEY absente : fiches et assistant produits par les règles")
+                return None
+            return AnthropicAdapter.create(api_key=key, model=settings.llm_model, effort=settings.llm_effort)
+        case "ollama":
+            return OllamaAdapter.create(base_url=settings.ollama_base_url, model=settings.ollama_model)
+        case _:
+            return None
 
 
 def build_container(settings: Settings) -> Container:
@@ -93,4 +104,5 @@ def build_container(settings: Settings) -> Container:
         health_checks=[LlmCheck(briefing_service)],
         routers=[briefings.router],
         briefing_service=briefing_service,
+        closers=[primary.aclose] if primary else [],
     )
