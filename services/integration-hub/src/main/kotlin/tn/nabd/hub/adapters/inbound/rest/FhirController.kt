@@ -45,7 +45,7 @@ class FhirController(
     private val clock: Clock,
 ) {
 
-    @GetMapping("/fhir/Patient/{patientId}", produces = [HttpErrors.FHIR_JSON_VALUE])
+    @GetMapping("/fhir/Patient/{patientId}", produces = [HttpErrors.FHIR_JSON_VALUE, "application/json"])
     fun readPatient(@PathVariable patientId: String, request: HttpServletRequest): ResponseEntity<String> {
         val principal = SecurityFilter.principal(request, Roles.PATIENT, Roles.MEDECIN, Roles.INFIRMIER, Roles.ADMIN, Roles.SERVICE)
         requireUuid(patientId, "patientId")
@@ -54,7 +54,7 @@ class FhirController(
         return fhir(codec.patientResource(record))
     }
 
-    @PostMapping("/fhir/CoverageEligibilityRequest/\$check", produces = [HttpErrors.FHIR_JSON_VALUE])
+    @PostMapping("/fhir/CoverageEligibilityRequest/\$check", produces = [HttpErrors.FHIR_JSON_VALUE, "application/json"])
     fun checkEligibility(@RequestBody body: String, request: HttpServletRequest): ResponseEntity<String> {
         SecurityFilter.principal(request, Roles.MEDECIN, Roles.INFIRMIER, Roles.ADMIN, Roles.SERVICE)
         val check = fromFhir<CoverageEligibilityRequest>(MessageType.CHECK_COVERAGE_REQUEST, body) as CoverageCheckRequest
@@ -69,7 +69,7 @@ class FhirController(
         return fhir(codec.toCanonical(coverage).resource)
     }
 
-    @GetMapping("/fhir/ExplanationOfBenefit", produces = [HttpErrors.FHIR_JSON_VALUE])
+    @GetMapping("/fhir/ExplanationOfBenefit", produces = [HttpErrors.FHIR_JSON_VALUE, "application/json"])
     fun searchExplanationOfBenefit(
         @RequestParam(required = false) patient: String?,
         @RequestParam(required = false) from: String?,
@@ -96,7 +96,7 @@ class FhirController(
         return fhir(bundle)
     }
 
-    @PostMapping("/fhir/Claim/\$submit", produces = [HttpErrors.FHIR_JSON_VALUE])
+    @PostMapping("/fhir/Claim/\$submit", produces = [HttpErrors.FHIR_JSON_VALUE, "application/json"])
     fun submitClaim(@RequestBody body: String, request: HttpServletRequest): ResponseEntity<String> {
         SecurityFilter.principal(request, Roles.ADMIN, Roles.SERVICE)
         val claim = fromFhir<Claim>(MessageType.ISSUE_CARE_SHEET_REQUEST, body) as CareSheetRequest
