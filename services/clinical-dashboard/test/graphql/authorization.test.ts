@@ -220,6 +220,7 @@ describe('physicians’ commands — acknowledge and false alarm', () => {
         type: 'tn.nabd.care.intervention.acknowledge.v1',
         patientId: AHMED,
         correlationId: INTERVENTION,
+        idempotencyKey: expect.stringContaining(INTERVENTION),
         data: {
           interventionId: INTERVENTION,
           patientId: AHMED,
@@ -253,6 +254,14 @@ describe('physicians’ commands — acknowledge and false alarm', () => {
       codes((await app.gql(ACK, { token, variables: { id: '0190a000-0000-7000-8005-0000000000ff' } })).body),
     ).toEqual(['NOT_FOUND']);
     expect(app.publisher.published).toHaveLength(0);
+  });
+
+  it('keeps the acknowledgement once the command is published, even if the local trace cannot be written', async () => {
+    app.repository.failNextWrite(new Error('read model unavailable'));
+    const { body } = await app.gql(ACK, { token: await tokens.medecin(), variables: { id: INTERVENTION } });
+    expect(body.errors).toBeUndefined();
+    expect(body.data.acknowledgeIntervention.intervention.acknowledgedBy).toBe('dr.belhadj');
+    expect(app.publisher.published).toHaveLength(1);
   });
 
   it('does not record the acknowledgement when the command cannot be published', async () => {

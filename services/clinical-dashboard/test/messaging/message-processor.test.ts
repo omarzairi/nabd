@@ -198,6 +198,7 @@ describe('contract conformance of the events', () => {
     const record = encodeCommand(
       {
         type: 'tn.nabd.care.intervention.acknowledge.v1',
+        idempotencyKey: 'i1|acknowledge|dr.belhadj|req-1',
         patientId: AHMED,
         correlationId: '0190a000-0000-7000-8005-000000000001',
         data: {

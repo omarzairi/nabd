@@ -58,6 +58,14 @@ Patterns nommés dans le code : *API Composition*, *CQRS read model*, *Event-Car
 - **`vitalsUpdated`** : alimenté par le flux gRPC `WatchVitals` (le dashboard n'est pas consommateur déclaré de
   `nabd.telemetry.vitals.v1` dans l'AsyncAPI), un seul flux amont par patient quel que soit le nombre d'abonnés.
 - **Pré-alertes IA** (`nabd.ai.anomalies.v1`) : projetées dans la table `anomalies` ; le SDL ne les expose pas encore.
+- **Commandes idempotentes** : le `ce_id` d'une commande (acquittement, fausse alerte) est un UUIDv5 dérivé de
+  (intervention, commande, médecin, `x-correlation-id` de la requête) ; une requête rejouée par le client avec le même
+  `x-correlation-id` réémet le même `ce_id`. L'orchestrateur doit dédupliquer sur `ce_id` (consommateur idempotent)
+  et ses signaux Temporal d'acquittement / de fausse alerte sont sans effet s'ils sont reçus deux fois. La trace locale
+  (acquittement, motif) est écrite au mieux après la publication ; l'état de référence revient par `intervention.*`.
+- **Consommation Kafka** : seules les erreurs déterministes (enveloppe invalide, schéma, erreur de projection sur la
+  donnée) vont en DLQ ; une panne d'infrastructure (PostgreSQL injoignable, délai) laisse l'enregistrement non
+  acquitté et le rejoue avec attente exponentielle ; un flux mort est rouvert automatiquement.
 
 ## Tests locaux (sans conteneur)
 
