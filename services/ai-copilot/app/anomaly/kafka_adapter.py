@@ -20,7 +20,7 @@ from opentelemetry import context as otel_context
 from opentelemetry import propagate, trace
 
 from app.anomaly.events import CONSUMER_GROUP, DLQ_TOPIC, VITALS_TOPIC, OutboundEvent, iso_utc
-from app.anomaly.service import AnomalyDetectionService, VitalsEnvelope
+from app.anomaly.service import AnomalyDetectionService, PoisonMessageError, VitalsEnvelope
 
 _log = logging.getLogger(__name__)
 _tracer = trace.get_tracer("ai-copilot.anomaly")
@@ -190,22 +190,25 @@ class VitalsConsumerWorker:
                     try:
                         self._service.handle(envelope)
                         return
+                    except PoisonMessageError as error:  # retrying cannot help: dead-letter it at once
+                        self._dead_letter(message, error, attempts=attempt)
+                        return
                     except Exception as error:
                         last_error = error
                         if attempt < self._max_attempts:
                             time.sleep(self._backoff * attempt)
-                self._dead_letter(message, last_error)
+                self._dead_letter(message, last_error, attempts=self._max_attempts)
         finally:
             otel_context.detach(token)
 
-    def _dead_letter(self, message: Message, error: Exception | None) -> None:
+    def _dead_letter(self, message: Message, error: Exception | None, *, attempts: int) -> None:
         reason = f"{type(error).__name__}: {error}" if error else "inconnu"
         headers = _header_list(message.headers())
         headers += [
             ("dlq_original_topic", (message.topic() or VITALS_TOPIC).encode()),
             ("dlq_consumer", CONSUMER_GROUP.encode()),
             ("dlq_reason", reason[:500].encode("utf-8")),
-            ("dlq_attempts", str(self._max_attempts).encode()),
+            ("dlq_attempts", str(attempts).encode()),
             ("dlq_failed_at", iso_utc(datetime.now(UTC)).encode()),
         ]
         self._producer.produce(DLQ_TOPIC, value=message.value(), key=message.key(), headers=headers)

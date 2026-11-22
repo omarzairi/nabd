@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import logging
 from collections import OrderedDict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC
 from typing import Protocol
 
 from google.protobuf.message import DecodeError
 
-from app.anomaly.detector import DetectorConfig, Observation, PatientAnomalyDetector, VitalReading
+from app.anomaly.detector import AnomalyFinding, DetectorConfig, Observation, PatientAnomalyDetector, VitalReading
 from app.anomaly.events import VITALS_CE_TYPE, OutboundEvent, anomaly_event
 from app.anomaly.proto import telemetry_pb2, vitals_event_pb2
 
@@ -23,6 +24,10 @@ _log = logging.getLogger(__name__)
 
 class PoisonMessageError(Exception):
     """The message cannot be processed whatever the number of attempts (e.g. undecodable payload)."""
+
+
+class Detector(Protocol):
+    def observe(self, observation: Observation) -> AnomalyFinding | None: ...
 
 
 class AnomalyPublisher(Protocol):
@@ -48,12 +53,17 @@ class AnomalyDetectionService:
         *,
         max_patients: int = 100,
         dedupe_capacity: int = 50_000,
+        detector_factory: Callable[[], Detector] | None = None,
     ) -> None:
         self._publisher = publisher
         self._config = config
         self._max_patients = max_patients
         self._dedupe_capacity = dedupe_capacity
-        self._detectors: OrderedDict[str, PatientAnomalyDetector] = OrderedDict()
+        self._detector_factory: Callable[[], Detector] = detector_factory or (lambda: PatientAnomalyDetector(config))
+        self._detectors: OrderedDict[str, Detector] = OrderedDict()
+        # Outcome of a batch whose publication failed: a redelivery publishes it without observing again
+        # (the detector is stateful — observing twice would skew the patient's baseline).
+        self._pending: dict[str, OutboundEvent | None] = {}
         self._seen: OrderedDict[str, None] = OrderedDict()
 
     def handle(self, envelope: VitalsEnvelope) -> bool:
@@ -67,29 +77,34 @@ class AnomalyDetectionService:
         event_id = envelope.ce_id or batch.batch_id
         if event_id in self._seen:
             return False
-        observation = _to_observation(batch)
-        if observation is not None:
-            finding = self._detector(observation.patient_id).observe(observation)
-            if finding is not None:
-                self._publisher.publish(
-                    anomaly_event(
-                        finding,
-                        patient_id=observation.patient_id,
-                        device_id=observation.device_id,
-                        parent_traceparent=envelope.traceparent,
-                    )
-                )
-                _log.info(
-                    "pré-alerte IA publiée",
-                    extra={"severity": finding.severity, "score": finding.score, "detector": finding.detector},
-                )
+        if event_id not in self._pending:
+            self._pending[event_id] = self._decide(batch, envelope.traceparent)
+        event = self._pending[event_id]
+        if event is not None:
+            self._publisher.publish(event)  # may raise: the outcome stays pending for the retry
+            _log.info("pré-alerte IA publiée", extra={"ce_type": "tn.nabd.ai.anomaly.detected.v1"})
+        del self._pending[event_id]
         self._remember(event_id)
         return True
 
-    def _detector(self, patient_id: str) -> PatientAnomalyDetector:
+    def _decide(self, batch: vitals_event_pb2.VitalsBatchEvent, traceparent: str | None) -> OutboundEvent | None:
+        observation = _to_observation(batch)
+        if observation is None:
+            return None
+        finding = self._detector(observation.patient_id).observe(observation)
+        if finding is None:
+            return None
+        return anomaly_event(
+            finding,
+            patient_id=observation.patient_id,
+            device_id=observation.device_id,
+            parent_traceparent=traceparent,
+        )
+
+    def _detector(self, patient_id: str) -> Detector:
         detector = self._detectors.get(patient_id)
         if detector is None:
-            detector = PatientAnomalyDetector(self._config)
+            detector = self._detector_factory()
             self._detectors[patient_id] = detector
             if len(self._detectors) > self._max_patients:
                 self._detectors.popitem(last=False)

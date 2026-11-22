@@ -6,7 +6,7 @@ from typing import Any
 
 from app.anomaly.events import DLQ_TOPIC, OutboundEvent
 from app.anomaly.kafka_adapter import KafkaAnomalyPublisher, VitalsConsumerWorker
-from app.anomaly.service import VitalsEnvelope
+from app.anomaly.service import PoisonMessageError, VitalsEnvelope
 
 
 class FakeMessage:
@@ -100,6 +100,23 @@ def test_after_three_failures_the_record_goes_to_the_dead_letter_topic() -> None
     assert headers["dlq_attempts"] == b"3"
     assert headers["dlq_reason"].startswith(b"RuntimeError")
     assert b"dlq_failed_at" in [name.encode() for name in headers]
+
+
+class PoisonService:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def handle(self, envelope: VitalsEnvelope) -> bool:
+        self.calls += 1
+        raise PoisonMessageError("illisible")
+
+
+def test_a_poison_message_goes_to_the_dead_letter_topic_without_retries() -> None:
+    service, producer = PoisonService(), FakeProducer()
+    _worker(service, producer).process(FakeMessage(b"\xff", HEADERS))  # type: ignore[arg-type]
+    assert service.calls == 1
+    [dead] = producer.produced
+    assert dict(dead["headers"])["dlq_attempts"] == b"1"
 
 
 class MetadataConsumer:

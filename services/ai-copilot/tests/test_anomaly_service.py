@@ -13,7 +13,7 @@ from google.protobuf.timestamp_pb2 import Timestamp
 from jsonschema import Draft7Validator
 from referencing import Registry, Resource
 
-from app.anomaly.detector import DetectorConfig, Observation
+from app.anomaly.detector import AnomalyFinding, DetectorConfig, Observation
 from app.anomaly.events import ANOMALY_CE_TYPE, ANOMALY_TOPIC, VITALS_CE_TYPE, OutboundEvent
 from app.anomaly.proto import telemetry_pb2, vitals_event_pb2
 from app.anomaly.service import AnomalyDetectionService, PoisonMessageError, VitalsEnvelope
@@ -132,6 +132,39 @@ def test_other_event_types_are_ignored(publisher: RecordingPublisher) -> None:
     envelope = next(envelopes(seed=1))
     other = VitalsEnvelope(ce_id="x", ce_type="tn.nabd.other.v1", key=envelope.key, traceparent=None, payload=b"")
     assert service.handle(other) is False
+
+
+class AlwaysAnomalous:
+    def __init__(self) -> None:
+        self.observed = 0
+
+    def observe(self, observation: Observation) -> AnomalyFinding:
+        self.observed += 1
+        return AnomalyFinding(0.9, "WATCH", ("HEART_RATE",), observation.window_start, observation.window_end, "x")
+
+
+class FailingOncePublisher(RecordingPublisher):
+    def __init__(self) -> None:
+        super().__init__()
+        self.failures = 1
+
+    def publish(self, event: OutboundEvent) -> None:
+        if self.failures:
+            self.failures -= 1
+            raise RuntimeError("courtier indisponible")
+        super().publish(event)
+
+
+def test_a_publish_retry_does_not_observe_the_batch_twice() -> None:
+    detector, publisher = AlwaysAnomalous(), FailingOncePublisher()
+    service = AnomalyDetectionService(publisher, DetectorConfig(), detector_factory=lambda: detector)
+    envelope = next(envelopes(seed=1))
+    with pytest.raises(RuntimeError):
+        service.handle(envelope)
+    assert service.handle(envelope) is True, "the retry publishes the pending pre-alert"
+    assert service.handle(envelope) is False, "then the batch is a duplicate"
+    assert detector.observed == 1
+    assert len(publisher.events) == 1
 
 
 def test_undecodable_payload_is_a_poison_message(publisher: RecordingPublisher) -> None:
