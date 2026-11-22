@@ -1,0 +1,21 @@
+# In-process tests: H2 in PostgreSQL mode runs the same Flyway migrations; seed read from the repository.
+spring:
+  datasource:
+    url: jdbc:h2:mem:cnam;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+
+cnam:
+  seed:
+    path: ../../contracts/seed/seed-data.yaml
+  ws-security:
+    users:
+      svc-hub:
+        password: hub-test-secret
+      svc-gateway:
+        password: gateway-test-secret
+
+logging:
+  structured:
+    format:
+      console: ""
