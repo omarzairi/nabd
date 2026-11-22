@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
+from uuid import UUID
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.mcpserver.exceptions import ToolError
@@ -51,8 +52,9 @@ def require_roles(caller: Caller, roles: Iterable[str]) -> None:
         raise ToolError(f"Accès refusé : cet outil est réservé aux rôles {', '.join(allowed)}.")
 
 
-def resolve_patient(caller: Caller, patient_id: str | None) -> str:
+def resolve_patient(caller: Caller, patient_id: UUID | str | None) -> str:
     """A patient only ever acts on their own record (OWASP API1 BOLA); staff must name the patient."""
+    patient_id = str(patient_id) if patient_id else None
     if caller.is_patient:
         if caller.patient_id is None:
             raise ToolError("Accès refusé : le jeton ne désigne aucun patient.")

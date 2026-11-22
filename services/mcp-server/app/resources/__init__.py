@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from uuid import UUID
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ResourceError, ToolError
@@ -24,6 +25,10 @@ def register_resources(server: MCPServer, deps: ToolDeps) -> None:
         mime_type="application/fhir+json",
     )
     async def patient_fhir(patient_id: str) -> str:
+        try:
+            patient_id = str(UUID(patient_id))  # an identifier, never a path fragment
+        except ValueError as error:
+            raise ResourceError("Identifiant de patient invalide.") from error
         try:
             caller = current_caller()
             require_roles(caller, ("patient", *STAFF, "service"))

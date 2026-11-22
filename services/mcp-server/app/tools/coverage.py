@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult
@@ -88,7 +89,7 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
         annotations=READ_ONLY,
     )
     async def check_cnam_coverage(
-        patientId: Annotated[str, Field(description="Identifiant plateforme du patient (UUID).")],
+        patientId: Annotated[UUID, Field(description="Identifiant plateforme du patient (UUID).")],
         prestationType: Annotated[PrestationType, Field(description="Type de prestation CNAM.")] = "CONSULTATION",
         careDate: Annotated[
             date | None, Field(description="Date des soins (AAAA-MM-JJ) ; défaut : aujourd'hui.")
@@ -124,7 +125,7 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
                 content_type="application/fhir+json",
             )
         text, summary = summarize_coverage(response if isinstance(response, dict) else {})
-        return result(text, {"patientId": patientId, "prestationType": prestationType, **summary})
+        return result(text, {"patientId": str(patientId), "prestationType": prestationType, **summary})
 
     @server.tool(
         title="Traduire un message entre protocoles",

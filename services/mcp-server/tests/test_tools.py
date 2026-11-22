@@ -6,6 +6,8 @@ import json
 from typing import Any
 
 import httpx2
+import pytest
+from mcp.shared.exceptions import MCPError
 from starlette.applications import Starlette
 
 from app.tools import TOOL_NAMES
@@ -311,3 +313,23 @@ async def test_closed_rights_are_explained(app: Starlette, make_token: TokenFact
     assert result.structured_content["status"] == "CLOSED"
     [request] = platform.gateway_requests
     assert request.headers["content-type"] == "application/fhir+json"
+
+
+async def test_identifiers_cannot_rewrite_downstream_paths(
+    app: Starlette, make_token: TokenFactory, platform: FakePlatform
+) -> None:
+    portal_records(platform)
+    token = make_token(roles=["medecin"])
+    async with mcp_client(app, token) as client:
+        booking = await client.call_tool(
+            "book_appointment",
+            {"slotId": SLOT_ID, "reason": "x", "patientId": "../../emergency/ambulance-dispatches"},
+        )
+        slots = await client.call_tool("find_available_slots", {"practitionerId": f"{BELHADJ_ID}/../x?status=BOOKED"})
+        vitals = await client.call_tool("get_latest_vitals", {"patientId": "not-a-uuid"})
+        with pytest.raises(MCPError):
+            await client.read_resource("nabd://patients/not-a-uuid/fhir")
+    assert booking.is_error
+    assert slots.is_error
+    assert vitals.is_error
+    assert platform.gateway_requests == []

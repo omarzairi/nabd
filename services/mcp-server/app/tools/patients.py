@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, ToolAnnotations
@@ -93,7 +94,7 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
         annotations=READ_ONLY,
     )
     async def get_patient_summary(
-        patientId: Annotated[str | None, Field(description="Identifiant plateforme du patient (UUID).")] = None,
+        patientId: Annotated[UUID | None, Field(description="Identifiant plateforme du patient (UUID).")] = None,
     ) -> CallToolResult:
         caller = current_caller()
         require_roles(caller, ("patient", *STAFF))
