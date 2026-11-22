@@ -128,6 +128,8 @@ class HttpSurfaceTest {
         assertThat(SoapTestSupport.texte(reponse, "partCNAM")).isEqualTo("30000");
         assertThat(SoapTestSupport.texte(reponse, "horsPlafond")).isEqualTo("true");
         assertThat(SoapTestSupport.signatureValide(SoapTestSupport.feuilleCertifiee(reponse))).isTrue();
+        assertThat(SoapTestSupport.certificatKeyInfo(SoapTestSupport.feuilleCertifiee(reponse)))
+                .isEqualTo(context.getBean(tn.nabd.cnam.adapter.soap.signature.CleDeSignature.class).certificat());
     }
 
     @Test

@@ -194,6 +194,8 @@ class CnamEndpointTest {
                     .andExpect(xpath("//c:feuilleDeSoinsCertifiee/c:reliquatApres", NS).doesNotExist())
                     .andExpect((request, response) -> reponse.set(SoapTestSupport.payload(response)));
             assertThat(SoapTestSupport.signatureValide(SoapTestSupport.feuilleCertifiee(reponse.get()))).isTrue();
+            assertThat(SoapTestSupport.certificatKeyInfo(SoapTestSupport.feuilleCertifiee(reponse.get())))
+                .isEqualTo(context.getBean(tn.nabd.cnam.adapter.soap.signature.CleDeSignature.class).certificat());
         }
 
         @Test
@@ -217,6 +219,8 @@ class CnamEndpointTest {
             assertThat(SoapTestSupport.texte(document, "statut")).isEqualTo("ACCEPTEE");
             assertThat(document.getElementsByTagNameNS(SoapTestSupport.CNAM, "decompte").getLength()).isEqualTo(2);
             assertThat(SoapTestSupport.signatureValide(SoapTestSupport.feuilleCertifiee(document))).isTrue();
+            assertThat(SoapTestSupport.certificatKeyInfo(SoapTestSupport.feuilleCertifiee(document)))
+                .isEqualTo(context.getBean(tn.nabd.cnam.adapter.soap.signature.CleDeSignature.class).certificat());
         }
 
         @Test
