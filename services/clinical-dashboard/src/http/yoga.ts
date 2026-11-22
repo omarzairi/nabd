@@ -6,10 +6,15 @@ import { DomainError } from '../domain/errors.js';
 import { createLoaders } from '../loaders/loaders.js';
 import type { DashboardServices, GraphQLContext } from '../resolvers/context.js';
 import { maskDashboardError, toGraphQLError } from './errors.js';
+import { usePersistedDocuments } from './persisted-documents.js';
+import { useQueryLimits } from './query-limits.js';
 import { useUpstreamDegradation } from './upstream-plugin.js';
 
 export interface YogaSettings {
   production: boolean;
+  maxDepth: number;
+  maxCost: number;
+  persistedDocuments: ReadonlyMap<string, string> | null;
   plugins?: Array<Plugin<GraphQLContext>>;
 }
 
@@ -56,6 +61,11 @@ export function createDashboardYoga(
     logging: false,
     maskedErrors: { maskError: maskDashboardError },
     context: ({ request }) => buildContext(request, services, verifier),
-    plugins: [useUpstreamDegradation(), ...(settings.plugins ?? [])],
+    plugins: [
+      ...(settings.persistedDocuments ? [usePersistedDocuments<GraphQLContext>(settings.persistedDocuments)] : []),
+      useQueryLimits<GraphQLContext>(settings),
+      useUpstreamDegradation(),
+      ...(settings.plugins ?? []),
+    ],
   });
 }
