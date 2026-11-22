@@ -1,0 +1,40 @@
+name: device-simulator
+
+on:
+  push:
+    branches: [main]
+    paths: ['services/device-simulator/**', 'contracts/**', '.github/workflows/device-simulator.yml']
+  pull_request:
+    paths: ['services/device-simulator/**', 'contracts/**', '.github/workflows/device-simulator.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/device-simulator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  docker:
+    needs: lint-and-test
+    uses: ./.github/workflows/_docker-build.yml
+    with:
+      dockerfile: services/device-simulator/Dockerfile
+      image: device-simulator
