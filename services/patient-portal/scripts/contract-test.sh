@@ -42,5 +42,5 @@ TOKEN="$(uv run --quiet --no-project --with pyjwt python -I "$TOKEN_SCRIPT")"
 uvx schemathesis run "$CONTRACT" \
   --url "http://127.0.0.1:$PORT/api/v1" \
   -H "Authorization: Bearer $TOKEN" \
-  --checks all --max-examples 40 --workers 2 --request-timeout 20 \
+  --checks all --max-examples 40 --workers 2 --request-timeout 20 --generation-database none \
   --report junit --report-dir "$REPORT_DIR" "$@"
