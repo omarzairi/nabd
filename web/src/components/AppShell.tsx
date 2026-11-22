@@ -67,7 +67,7 @@ export function AppShell({ space, children }: { space: Space; children: ReactNod
   const role = auth.claims.roles[0];
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[15rem_minmax(0,1fr)]">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[17rem_minmax(0,1fr)]">
       <a href="#contenu" className="skip-link">
         {t('app.skipToContent')}
       </a>
