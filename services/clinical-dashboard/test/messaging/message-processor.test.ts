@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { encodeCommand } from '../../src/messaging/cloudevents.js';
+import { isTransientInfrastructureError, TransientProcessingError } from '../../src/messaging/errors.js';
 import { MessageProcessor, type RawMessage } from '../../src/messaging/message-processor.js';
 import { EventSchemaValidator } from '../../src/messaging/schema-validator.js';
 import type { OutboundRecord } from '../../src/messaging/kafka-types.js';
@@ -139,6 +140,32 @@ describe('MessageProcessor — CloudEvents binary mode, retries and Dead Letter 
 
     expect(await processor.process(alertMessage(example('telemetry.alert.raised.v1')))).toBe('dead-lettered');
     expect(deadLetters.records[0]?.headers).toMatchObject({ dlq_attempts: '3', dlq_reason: 'Error: relation does not exist' });
+  });
+
+  it('never dead-letters an infrastructure failure: it is reported as transient so the record is not committed', async () => {
+    const connectionRefused = Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:5432'), { code: 'ECONNREFUSED' });
+    const projector = new ScriptedProjector([connectionRefused]);
+    const { processor, deadLetters } = processorWith(projector);
+
+    await expect(processor.process(alertMessage(example('telemetry.alert.raised.v1')))).rejects.toBeInstanceOf(
+      TransientProcessingError,
+    );
+    expect(projector.received).toHaveLength(3); // bounded local attempts first
+    expect(deadLetters.records).toEqual([]);
+  });
+
+  it.each([
+    ['a PostgreSQL connection failure (SQLSTATE 08006)', Object.assign(new Error('connection failure'), { code: '08006' })],
+    ['a PostgreSQL shutdown (57P01)', Object.assign(new Error('terminating connection'), { code: '57P01' })],
+    ['a pool timeout', new Error('timeout exceeded when trying to connect')],
+    ['a dropped connection', new Error('Connection terminated unexpectedly')],
+  ])('classifies %s as transient', (_case, error) => {
+    expect(isTransientInfrastructureError(error)).toBe(true);
+  });
+
+  it('classifies programming and data errors as deterministic', () => {
+    expect(isTransientInfrastructureError(new TypeError("Cannot read properties of undefined (reading 'step')"))).toBe(false);
+    expect(isTransientInfrastructureError(Object.assign(new Error('invalid input syntax'), { code: '22P02' }))).toBe(false);
   });
 
   it('ignores event types it does not know (tolerant reader) without dead-lettering', async () => {
