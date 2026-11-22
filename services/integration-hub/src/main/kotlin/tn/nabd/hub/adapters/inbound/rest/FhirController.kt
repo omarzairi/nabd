@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import tn.nabd.hub.application.CoverageMediator
+import tn.nabd.hub.application.InsuredRecord
 import tn.nabd.hub.application.PatientDirectory
 import tn.nabd.hub.domain.CareSheetRequest
 import tn.nabd.hub.domain.CoverageCheckRequest
@@ -56,10 +57,15 @@ class FhirController(
 
     @PostMapping("/fhir/CoverageEligibilityRequest/\$check", produces = [HttpErrors.FHIR_JSON_VALUE, "application/json"])
     fun checkEligibility(@RequestBody body: String, request: HttpServletRequest): ResponseEntity<String> {
-        SecurityFilter.principal(request, Roles.MEDECIN, Roles.INFIRMIER, Roles.ADMIN, Roles.SERVICE)
+        val principal = SecurityFilter.principal(request, Roles.PATIENT, Roles.MEDECIN, Roles.INFIRMIER, Roles.ADMIN, Roles.SERVICE)
         val check = fromFhir<CoverageEligibilityRequest>(MessageType.CHECK_COVERAGE_REQUEST, body) as CoverageCheckRequest
+        // Own-data rule on the insured the request resolves to (same lookup as the enricher), checked before the 404 so
+        // that a patient cannot probe which identifiers exist: an unresolved reference never matches a patient's claim.
+        val known = findPatient(check.patient)
+        val targetId = known?.patientId ?: check.patient.patientId
+        if (!principal.mayAccessPatient(targetId.orEmpty())) throw AccessDeniedException("Un patient n'accède qu'à ses propres données.")
         // A patient id unknown to the platform is a 404; an insured unknown to the CNAM is a 200 (outcome = error).
-        requireKnownPatient(check.patient)
+        if (known == null) throw PatientNotFoundException(check.patient.patientId ?: check.patient.cnamIdentifier ?: "?")
         val coverage = try {
             mediator.checkCoverage(check)
         } catch (e: tn.nabd.hub.domain.CnamTimeoutException) {
@@ -113,10 +119,8 @@ class FhirController(
         throw InvalidRequestException(e.message ?: "Ressource FHIR invalide.", e)
     }
 
-    private fun requireKnownPatient(patient: PatientRef) {
-        val known = patient.patientId?.let(directory::findByPatientId) ?: patient.cnamIdentifier?.let(directory::findByCnamIdentifier)
-        if (known == null) throw PatientNotFoundException(patient.patientId ?: patient.cnamIdentifier ?: "?")
-    }
+    private fun findPatient(patient: PatientRef): InsuredRecord? =
+        patient.patientId?.let(directory::findByPatientId) ?: patient.cnamIdentifier?.let(directory::findByCnamIdentifier)
 
     private fun requireUuid(value: String, name: String) {
         if (!UUID_PATTERN.matches(value)) throw InvalidRequestException("Le paramètre $name doit être un UUID.")
