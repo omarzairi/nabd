@@ -1,0 +1,70 @@
+import type { TokenVerifier } from './auth/jwt.js';
+import { InterventionCommands } from './application/intervention-commands.js';
+import { PatientDirectoryService } from './application/patient-directory.js';
+import type {
+  Clock,
+  CommandPublisher,
+  HubPort,
+  PortalPort,
+  ReadModelRepository,
+  StaffDirectory,
+  TelemetryPort,
+} from './application/ports.js';
+import { createDashboardYoga, type DashboardYoga } from './http/yoga.js';
+import { ReadModelProjector } from './readmodel/projections.js';
+import type { DashboardServices } from './resolvers/context.js';
+import { buildDashboardSchema } from './schema/build-schema.js';
+import { createDashboardPubSub, PubSubChangeNotifier, type DashboardPubSub } from './subscriptions/pubsub.js';
+
+export interface DashboardOptions {
+  /** Contract SDL (read from `SCHEMA_PATH`). */
+  schemaSdl: string;
+  /** `NODE_ENV=production`: introspection and GraphiQL disabled. */
+  production: boolean;
+  maxDepth: number;
+  maxCost: number;
+  /** Persisted-documents allow-list (hash → document); `null` accepts arbitrary operations. */
+  persistedDocuments: ReadonlyMap<string, string> | null;
+  /** Minimum delay between two NEWS2 refreshes of the live vitals feed. */
+  vitalsNews2RefreshMs: number;
+}
+
+export interface DashboardDependencies {
+  repository: ReadModelRepository;
+  portal: PortalPort;
+  telemetry: TelemetryPort;
+  hub: HubPort;
+  publisher: CommandPublisher;
+  staff: StaffDirectory;
+  verifier: TokenVerifier;
+  clock: Clock;
+  options: DashboardOptions;
+}
+
+export interface Dashboard {
+  yoga: DashboardYoga;
+  projector: ReadModelProjector;
+  pubsub: DashboardPubSub;
+  services: DashboardServices;
+}
+
+/** Composition root of the hexagon (adapters are injected: real ones in `main.ts`, fakes in tests). */
+export function createDashboard(deps: DashboardDependencies): Dashboard {
+  const pubsub = createDashboardPubSub();
+  const notifier = new PubSubChangeNotifier(pubsub);
+  const services: DashboardServices = {
+    repository: deps.repository,
+    portal: deps.portal,
+    telemetry: deps.telemetry,
+    hub: deps.hub,
+    staff: deps.staff,
+    clock: deps.clock,
+    pubsub,
+    commands: new InterventionCommands(deps.repository, deps.publisher, notifier, deps.clock),
+    directory: new PatientDirectoryService(deps.repository),
+  };
+  const schema = buildDashboardSchema(deps.options.schemaSdl);
+  const yoga = createDashboardYoga(schema, services, deps.verifier, { production: deps.options.production });
+  const projector = new ReadModelProjector(deps.repository, notifier, () => deps.clock.now());
+  return { yoga, projector, pubsub, services };
+}
