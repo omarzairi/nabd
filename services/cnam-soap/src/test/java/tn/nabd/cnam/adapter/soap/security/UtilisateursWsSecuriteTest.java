@@ -14,9 +14,9 @@ import tn.nabd.cnam.adapter.soap.security.WsSecurityProperties.Utilisateur;
 class UtilisateursWsSecuriteTest {
 
     private final UtilisateursWsSecurite utilisateurs = new UtilisateursWsSecurite(Map.of(
-            "svc-hub", new Utilisateur("hub-secret", false),
-            "svc-gateway", new Utilisateur("gateway-secret", true),
-            "svc-desactive", new Utilisateur("", true)));
+            "svc-hub", new Utilisateur("hub-secret", false, null),
+            "svc-gateway", new Utilisateur("gateway-secret", true, null),
+            "svc-desactive", new Utilisateur("", true, null)));
 
     private String motDePasseFourni(String user, String type) throws UnsupportedCallbackException {
         WSPasswordCallback callback = new WSPasswordCallback(user, null, type, WSPasswordCallback.USERNAME_TOKEN);
@@ -58,6 +58,6 @@ class UtilisateursWsSecuriteTest {
 
     @Test
     void le_mot_de_passe_n_apparait_pas_dans_la_configuration_affichee() {
-        assertThat(new Utilisateur("hub-secret", false).toString()).doesNotContain("hub-secret");
+        assertThat(new Utilisateur("hub-secret", false, null).toString()).doesNotContain("hub-secret");
     }
 }

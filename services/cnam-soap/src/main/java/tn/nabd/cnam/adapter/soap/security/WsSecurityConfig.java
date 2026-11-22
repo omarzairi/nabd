@@ -24,7 +24,7 @@ public class WsSecurityConfig {
             LOG.warn("No WS-Security user has a password (CNAM_WS_PASSWORD_HUB / CNAM_WS_PASSWORD_GATEWAY):"
                     + " every SOAP request will be rejected");
         }
-        CnamWsSecurityInterceptor intercepteur = new CnamWsSecurityInterceptor();
+        CnamWsSecurityInterceptor intercepteur = new CnamWsSecurityInterceptor(proprietes.users());
         intercepteur.setValidationActions("Timestamp UsernameToken");
         intercepteur.setValidationCallbackHandler(new UtilisateursWsSecurite(proprietes.users()));
         intercepteur.setTimestampStrict(true);

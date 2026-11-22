@@ -33,6 +33,10 @@ Option 3, avec `Wss4jSecurityInterceptor` (WSS4J 4.0.3) : actions de validation 
 fraîcheur du `Created` du jeton 300 s (WSS4J), cache de rejeu des nonces en mémoire. Le gestionnaire de mots de passe
 fournit le mot de passe attendu à WSS4J ; il n'en fournit aucun — donc l'authentification échoue — pour un utilisateur
 inconnu ou désactivé (variable vide) ou pour un jeton `PasswordText` d'un utilisateur tenu au *digest*.
+Après l'authentification, une politique d'accès s'applique : `svc-gateway` ne peut appeler que
+`verifierDroitsCNAM` (portée de la décision R3, `cnam.ws-security.users.svc-gateway.operations`) et tout mot de passe
+autre que *digest* (y compris sans attribut `Type`) exige un `wsse:Nonce`, afin que le cache de rejeu protège aussi
+le texte clair pendant la fenêtre de l'horodatage.
 Toute erreur de validation est rendue en `wsse:FailedAuthentication` (faultcode SOAP 1.1, sous-code `Sender` en
 SOAP 1.2), sans préciser quel contrôle a échoué ; la cause est journalisée (sans secret).
 Le texte du WSDL documente cette exception (commit `docs(contracts)`).

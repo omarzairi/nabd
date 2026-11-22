@@ -168,6 +168,28 @@ class WsSecurityTest {
     }
 
     @Test
+    void PasswordText_sans_Nonce_rejete_car_rejouable() {
+        String sansNonce = enveloppePasserelle(GATEWAY, GATEWAY_PASSWORD, Instant.now(), nonce())
+                .replaceAll("<wsse:Nonce[^>]*>[^<]*</wsse:Nonce>", "");
+        assertThat(sansNonce).doesNotContain("Nonce");
+        soap11.sendRequest(RequestCreators.withSoapEnvelope(xml(sansNonce))).andExpect(echecAuthentification());
+    }
+
+    @Test
+    void svc_gateway_limite_a_verifierDroitsCNAM() {
+        String[] autres = {
+                "<c:consulterDossierPatient xmlns:c=\"http://nabd.tn/cnam/v1\"><c:identifiantUnique>1987654301</c:identifiantUnique></c:consulterDossierPatient>",
+                "<c:consulterHistorique xmlns:c=\"http://nabd.tn/cnam/v1\"><c:identifiantUnique>1987654301</c:identifiantUnique><c:dateDebut>2026-01-01</c:dateDebut><c:dateFin>2026-11-17</c:dateFin></c:consulterHistorique>"};
+        for (String operation : autres) {
+            soap11.sendRequest(securise(xml(operation), GATEWAY, GATEWAY_PASSWORD, "PasswordDigest",
+                    "Timestamp UsernameToken")).andExpect(echecAuthentification());
+            soap11.sendRequest(securise(xml(operation))).andExpect(noFault());
+        }
+        soap11.sendRequest(securise(xml(DROITS_AHMED), GATEWAY, GATEWAY_PASSWORD, "PasswordDigest",
+                "Timestamp UsernameToken")).andExpect(noFault());
+    }
+
+    @Test
     void les_operations_metier_sont_toutes_protegees() {
         for (String operation : new String[] {
                 "<c:consulterDossierPatient xmlns:c=\"http://nabd.tn/cnam/v1\"><c:identifiantUnique>1987654301</c:identifiantUnique></c:consulterDossierPatient>",
