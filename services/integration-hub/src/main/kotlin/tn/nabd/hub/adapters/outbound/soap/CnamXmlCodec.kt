@@ -95,6 +95,11 @@ object XmlSupport {
         isExpandEntityReferences = false
     }
 
+    private val transformerFactory: TransformerFactory = TransformerFactory.newInstance().apply {
+        setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+        setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "")
+    }
+
     fun parse(xml: String): Document = try {
         documentBuilderFactory.newDocumentBuilder().apply { setErrorHandler(null) }.parse(InputSource(StringReader(xml)))
     } catch (e: SAXException) {
@@ -102,10 +107,9 @@ object XmlSupport {
     }
 
     fun serialize(element: Element): String {
-        val transformer = TransformerFactory.newInstance().apply {
-            setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
-            setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "")
-        }.newTransformer().apply { setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes") }
+        // The factory lookup is costly (service loading): it is created once; it is not thread-safe, hence the lock.
+        val transformer = synchronized(transformerFactory) { transformerFactory.newTransformer() }
+            .apply { setOutputProperty(OutputKeys.OMIT_XML_DECLARATION, "yes") }
         return StringWriter().also { transformer.transform(DOMSource(element), StreamResult(it)) }.toString()
     }
 
