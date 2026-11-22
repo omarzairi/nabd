@@ -15,6 +15,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:int": "vitest run --config vitest.int.config.ts",
     "bpmn:sync": "node scripts/sync-bpmn.mjs",
     "codegen": "npm run codegen:rest && npm run codegen:graphql && npm run codegen:grpc",
     "codegen:rest": "node scripts/codegen-rest.mjs",
