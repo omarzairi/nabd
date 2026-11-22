@@ -293,6 +293,8 @@ routes:
       # The JSON request is validated at the edge (same facets as cnam.xsd) before any SOAP is built;
       # unknown properties are rejected so they can never shadow template helpers.
       request-validation:
+        _meta:
+          priority: 2500                    # after openid-connect (2599): anonymous callers get 401, not 400
         rejected_code: 400
         body_schema:
           type: object
@@ -354,7 +356,10 @@ routes:
             </soapenv:Envelope>
         response:
           input_format: xml                 # namespace prefixes are stripped by the plugin
+          # A response APISIX generated itself (401 openid-connect, 429 limit-count, 400 request-validation) never
+          # reached cnam-soap ($upstream_status unset): it is passed through untouched instead of being read as SOAP.
           template: |
+            {% if ngx.var.upstream_status == nil or ngx.var.upstream_status == "" then %}{* _body *}{% else %}
             {%
             local cjson = require("cjson.safe")
             local function text(v)
@@ -438,7 +443,7 @@ routes:
               end
             end
             %}
-            {* cjson.encode(result) *}
+            {* cjson.encode(result) *}{% end %}
       proxy-rewrite:
         uri: /ws/cnam
         method: POST
