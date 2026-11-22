@@ -167,6 +167,17 @@ def test_a_publish_retry_does_not_observe_the_batch_twice() -> None:
     assert len(publisher.events) == 1
 
 
+def test_a_dead_lettered_batch_leaves_no_pending_outcome() -> None:
+    publisher = FailingOncePublisher()
+    service = AnomalyDetectionService(publisher, DetectorConfig(), detector_factory=AlwaysAnomalous)
+    envelope = next(envelopes(seed=1))
+    with pytest.raises(RuntimeError):
+        service.handle(envelope)
+    assert service.pending_count == 1
+    service.discard_pending(envelope.ce_id)
+    assert service.pending_count == 0
+
+
 def test_undecodable_payload_is_a_poison_message(publisher: RecordingPublisher) -> None:
     service = AnomalyDetectionService(publisher, DetectorConfig())
     poison = VitalsEnvelope(
