@@ -20,6 +20,7 @@ import org.springframework.ws.soap.soap11.Soap11Body;
 import org.springframework.ws.soap.soap12.Soap12Fault;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
 import tn.nabd.cnam.adapter.soap.security.WsSecurityProperties.Utilisateur;
 
 /**
@@ -55,7 +56,8 @@ public class CnamWsSecurityInterceptor extends Wss4jSecurityInterceptor {
         Jeton jeton = Jeton.lire(message);
         super.validateMessage(message, messageContext);
         if (jeton == null) {
-            throw new Wss4jSecurityValidationException("no UsernameToken");
+            throw new Wss4jSecurityValidationException(
+                    "exactly one UsernameToken, inside wsse:Security, is required");
         }
         if (!WSS4JConstants.PASSWORD_DIGEST.equals(jeton.typeMotDePasse()) && !jeton.nonce()) {
             throw new Wss4jSecurityValidationException("clear-text password without wsse:Nonce for user '"
@@ -96,9 +98,16 @@ public class CnamWsSecurityInterceptor extends Wss4jSecurityInterceptor {
     /** The UsernameToken facts the policy needs: user, password type (null when absent), nonce presence. */
     record Jeton(String utilisateur, String typeMotDePasse, boolean nonce) {
 
+        /**
+         * The token WSS4J authenticates is the one in the wsse:Security header: exactly one UsernameToken may exist in
+         * the whole message, as a direct child of wsse:Security, so that no decoy token elsewhere (another header,
+         * the body) can lend its identity to the policy. Otherwise {@code null} (rejected).
+         */
         static Jeton lire(SoapMessage message) {
-            Node noeud = message.getDocument().getElementsByTagNameNS(WSSE_NAMESPACE, "UsernameToken").item(0);
-            if (!(noeud instanceof Element jeton)) {
+            NodeList jetons = message.getDocument().getElementsByTagNameNS(WSSE_NAMESPACE, "UsernameToken");
+            if (jetons.getLength() != 1 || !(jetons.item(0) instanceof Element jeton)
+                    || !(jeton.getParentNode() instanceof Element securite)
+                    || !WSSE_NAMESPACE.equals(securite.getNamespaceURI()) || !"Security".equals(securite.getLocalName())) {
                 return null;
             }
             Element motDePasse = enfant(jeton, "Password");
