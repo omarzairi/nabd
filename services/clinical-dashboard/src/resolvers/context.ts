@@ -11,6 +11,7 @@ import type {
   TelemetryPort,
 } from '../application/ports.js';
 import type { DashboardPubSub } from '../subscriptions/pubsub.js';
+import type { VitalsFeed } from '../subscriptions/vitals-feed.js';
 
 export type Datasource = 'patient-portal' | 'telemetry' | 'integration-hub';
 
@@ -24,6 +25,7 @@ export interface DashboardServices {
   commands: InterventionCommands;
   directory: PatientDirectoryService;
   pubsub: DashboardPubSub;
+  vitalsFeed: VitalsFeed;
   clock: Clock;
 }
 

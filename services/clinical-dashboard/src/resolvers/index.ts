@@ -4,6 +4,7 @@ import type { GraphQLContext } from './context.js';
 import { Mutation } from './mutation.js';
 import { Patient } from './patient.js';
 import { Query } from './query.js';
+import { Subscription } from './subscription.js';
 import { Alert, Intervention, News2Assessment } from './types.js';
 
 export const resolvers: Resolvers<GraphQLContext> = {
@@ -12,6 +13,7 @@ export const resolvers: Resolvers<GraphQLContext> = {
   Millimes: MillimesScalar,
   Query,
   Mutation,
+  Subscription,
   Patient,
   Alert,
   Intervention,

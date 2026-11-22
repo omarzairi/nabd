@@ -15,6 +15,7 @@ import { ReadModelProjector } from './readmodel/projections.js';
 import type { DashboardServices } from './resolvers/context.js';
 import { buildDashboardSchema } from './schema/build-schema.js';
 import { createDashboardPubSub, PubSubChangeNotifier, type DashboardPubSub } from './subscriptions/pubsub.js';
+import { VitalsFeed, type FeedLogger } from './subscriptions/vitals-feed.js';
 
 export interface DashboardOptions {
   /** Contract SDL (read from `SCHEMA_PATH`). */
@@ -39,6 +40,9 @@ export interface DashboardDependencies {
   verifier: TokenVerifier;
   clock: Clock;
   options: DashboardOptions;
+  /** Event target of the in-process pub/sub (tests observe it; default: a new EventTarget). */
+  eventTarget?: EventTarget;
+  logger?: FeedLogger;
 }
 
 export interface Dashboard {
@@ -50,7 +54,7 @@ export interface Dashboard {
 
 /** Composition root of the hexagon (adapters are injected: real ones in `main.ts`, fakes in tests). */
 export function createDashboard(deps: DashboardDependencies): Dashboard {
-  const pubsub = createDashboardPubSub();
+  const pubsub = createDashboardPubSub(deps.eventTarget);
   const notifier = new PubSubChangeNotifier(pubsub);
   const services: DashboardServices = {
     repository: deps.repository,
@@ -60,6 +64,7 @@ export function createDashboard(deps: DashboardDependencies): Dashboard {
     staff: deps.staff,
     clock: deps.clock,
     pubsub,
+    vitalsFeed: new VitalsFeed(deps.telemetry, pubsub, deps.clock, deps.options.vitalsNews2RefreshMs, deps.logger),
     commands: new InterventionCommands(deps.repository, deps.publisher, notifier, deps.clock),
     directory: new PatientDirectoryService(deps.repository),
   };
