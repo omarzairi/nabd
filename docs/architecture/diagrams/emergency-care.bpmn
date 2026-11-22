@@ -22,7 +22,7 @@
   <bpmn:error id="Error_AiUnavailable" name="IA indisponible ou délai dépassé" errorCode="AI_UNAVAILABLE" />
 
   <bpmn:process id="EmergencyCareWorkflow" name="Prise en charge automatisée d'une urgence à domicile" isExecutable="false">
-    <bpmn:documentation>Saga orchestrée [MS-SAGA] : identifiant du workflow Temporal = alertId (démarrage exactement une fois), file de tâches « emergency-care ». Règle éthique : une urgence n'est jamais refusée.</bpmn:documentation>
+    <bpmn:documentation>Saga orchestrée [MS-SAGA] : identifiant du workflow Temporal = alertId (démarrage exactement une fois), file de tâches « emergency-care ». Règle éthique : une urgence n'est jamais refusée. Sécurité du patient (R14) : seule la fausse alerte déclarée par un médecin annule une ambulance ou libère un créneau.</bpmn:documentation>
 
     <bpmn:startEvent id="TRIGGERED" name="Alerte critique reçue">
       <bpmn:documentation>Kafka nabd.telemetry.alerts.v1 (alert.raised). Démarrage si risque MEDIUM/HIGH ou type FALL / SUSPECTED_CARDIAC_EVENT (décision R10).</bpmn:documentation>
@@ -90,7 +90,7 @@
     </bpmn:businessRuleTask>
 
     <bpmn:serviceTask id="SHEET_PUBLISHED" name="Publier la fiche sur le tableau de bord">
-      <bpmn:documentation>GraphQL clinical-dashboard mutation publishInterventionSheet (affichage immédiat par subscription SSE).</bpmn:documentation>
+      <bpmn:documentation>GraphQL clinical-dashboard mutation publishInterventionSheet (affichage immédiat par subscription SSE). Étape hors soins : si la publication échoue après réessais, l'étape est signalée dégradée et le processus continue — les soins engagés ne sont jamais annulés pour une raison technique (décision R14).</bpmn:documentation>
       <bpmn:incoming>Flow_AiBriefing_SheetPublished</bpmn:incoming>
       <bpmn:incoming>Flow_Fallback_SheetPublished</bpmn:incoming>
       <bpmn:outgoing>Flow_SheetPublished_AwaitingAck</bpmn:outgoing>
@@ -136,7 +136,7 @@
     </bpmn:boundaryEvent>
 
     <bpmn:intermediateThrowEvent id="COMPENSATING" name="Compenser (ordre inverse)">
-      <bpmn:documentation>Compensations de la saga exécutées dans l'ordre inverse des réservations.</bpmn:documentation>
+      <bpmn:documentation>Compensations de la saga exécutées dans l'ordre inverse des réservations. Déclenchées UNIQUEMENT par la décision clinique explicite « fausse alerte » d'un médecin (décision R14, sécurité du patient) ; jamais par une panne technique.</bpmn:documentation>
       <bpmn:incoming>Flow_FalseAlarm_Compensating</bpmn:incoming>
       <bpmn:outgoing>Flow_Compensating_FalseAlarm</bpmn:outgoing>
       <bpmn:compensateEventDefinition id="CompensateEventDefinition_All" />
