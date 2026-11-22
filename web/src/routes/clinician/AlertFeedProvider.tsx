@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { useQuery, useSubscription } from 'urql';
 
 import { AlertFeedContext, type AlertFeed } from './AlertFeedContext';
+import { mergeAlerts } from './mergeAlerts';
 import { AlertRaisedSubscription, PatientListQuery } from '@/api/graphql/documents/patients';
 import type { AlertFieldsFragment } from '@/api/graphql/generated/graphql';
 import { errorFromGraphQL } from '@/api/problem';
@@ -12,6 +13,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { t, tEnum } from '@/i18n';
 
 const MAX_ALERTS = 60;
+/** The history is read again on this period and when the window regains focus. */
+const HISTORY_REFRESH_MS = 20_000;
 
 const fromGraphQL = (alert: AlertFieldsFragment): AlertView => ({
   id: alert.id,
@@ -33,11 +36,14 @@ const fromGraphQL = (alert: AlertFieldsFragment): AlertView => ({
  */
 export function AlertFeedProvider({ children }: { children: ReactNode }) {
   const history = useRestQuery({
-    queryKey: ['telemetry', 'alerts', 'active'],
+    queryKey: ['telemetry', 'alerts', 'open'],
+    // Alerts acknowledged or resolved elsewhere (another clinician, the orchestrator) must not stay "active" here.
+    refetchInterval: HISTORY_REFRESH_MS,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       try {
-        const response = await alertService.listAlerts({ statuses: [AlertStatus.ACTIVE], pageSize: 50 });
-        return response.alerts.map(alertView);
+        const response = await alertService.listAlerts({ statuses: [AlertStatus.ACTIVE, AlertStatus.ACKNOWLEDGED], pageSize: 50 });
+        return { alerts: response.alerts.map(alertView), fetchedAt: Date.now() };
       } catch (error) {
         throw toApiError(error);
       }
@@ -75,16 +81,8 @@ export function AlertFeedProvider({ children }: { children: ReactNode }) {
 
   const { data: historyAlerts, error: historyError, refetch: refetchHistory } = history;
   const feed = useMemo<AlertFeed>(() => {
-    const seen = new Set<string>();
-    const merged: AlertView[] = [];
-    for (const alert of [...(liveAlerts ?? []), ...(historyAlerts ?? [])]) {
-      if (seen.has(alert.id)) continue;
-      seen.add(alert.id);
-      merged.push(alert.patientName ? alert : { ...alert, patientName: nameOf.get(alert.patientId) });
-    }
-    merged.sort((a, b) => b.raisedAt.localeCompare(a.raisedAt));
     return {
-      alerts: merged.slice(0, MAX_ALERTS),
+      alerts: mergeAlerts(liveAlerts ?? [], historyAlerts, nameOf, MAX_ALERTS),
       live: subscription.fetching && !subscription.error,
       historyError,
       liveError: subscription.error ? errorFromGraphQL(subscription.error) : null,
