@@ -7,8 +7,9 @@
 //   - Debounce: a finding is persistent once it held on N consecutive snapshots that measured its trigger vital(s).
 //     A single out-of-range sample therefore never raises an alert.
 //   - Episode: the first persistent finding opens an episode and raises one alert, labelled with the most specific
-//     finding holding now; inside an episode a new alert is raised only for a strict risk escalation that persists
-//     N snapshots.
+//     persistent finding, with the debounced NEWS2 risk (lowest risk of the last N snapshots). While a more
+//     specific finding, or a higher risk, is still being confirmed, the alert waits at most N−1 snapshots.
+//     Inside an episode a new alert is raised only when the debounced risk strictly escalates.
 //   - Hysteresis: the episode closes after N consecutive snapshots where every finding is recovered with a margin
 //     of hysteresisPercent, so values oscillating around a threshold never produce bursts of alerts.
 package rules
@@ -122,9 +123,11 @@ type Engine struct {
 	counters        map[domain.AlertType]int
 	lastAt          time.Time // instant of the last evaluated snapshot
 
+	risks []domain.RiskLevel // NEWS2-derived risk of the last N snapshots
+
 	episodeOpen bool
 	episodeRisk domain.RiskLevel
-	escalation  int
+	deferred    int // snapshots the opening alert waited for a more specific finding or a higher risk
 	recovery    int
 }
 
@@ -218,30 +221,41 @@ func (e *Engine) Evaluate(s Snapshot) Decision {
 		}
 	}
 
+	// Debounced NEWS2 risk: the lowest risk of the last N snapshots, so a single spike never raises it.
+	instant := news2.PartialRisk(score)
+	e.risks = append(e.risks, instant)
+	if len(e.risks) > e.cfg.PersistenceSamples {
+		e.risks = e.risks[len(e.risks)-e.cfg.PersistenceSamples:]
+	}
+	debounced := e.debouncedRisk()
+
 	d := Decision{News2: score}
-	candidate, hasCandidate := e.classify(findings, score)
+	best, persistent := e.mostSpecificPersistent(findings)
 
 	if !e.episodeOpen {
-		if hasCandidate && e.anyPersistent(findings) {
+		switch {
+		case !persistent:
+			e.deferred = 0
+		// A more specific finding, or a higher risk, is being confirmed right now: wait for it (at most N−1
+		// snapshots) rather than labelling the alert from a value that may be a spike.
+		case (e.moreSpecificPending(best, findings) || instant > debounced) && e.deferred < e.cfg.PersistenceSamples-1:
+			e.deferred++
+		default:
+			e.deferred = 0
 			e.episodeOpen = true
-			e.episodeRisk = candidate.Risk
-			e.escalation, e.recovery = 0, 0
-			raise := e.complete(candidate, score, s.At)
+			e.episodeRisk = AlertRisk(best, debounced)
+			e.recovery = 0
+			raise := e.complete(best, e.episodeRisk, score, s.At)
 			d.Raise = &raise
 		}
 	} else {
-		if hasCandidate && candidate.Risk > e.episodeRisk {
-			e.escalation++
-		} else {
-			e.escalation = 0
-		}
-		if e.escalation >= e.cfg.PersistenceSamples {
-			e.episodeRisk = candidate.Risk
-			e.escalation = 0
-			raise := e.complete(candidate, score, s.At)
+		// Escalation: the debounced risk already persisted N snapshots above the episode's risk.
+		if persistent && AlertRisk(best, debounced) > e.episodeRisk {
+			e.episodeRisk = AlertRisk(best, debounced)
+			raise := e.complete(best, e.episodeRisk, score, s.At)
 			d.Raise = &raise
 		}
-		if !hasCandidate && e.recovered(s.At, score) {
+		if !anyHeld(findings) && e.recovered(s.At, score) {
 			e.recovery++
 		} else {
 			e.recovery = 0
@@ -261,42 +275,61 @@ func (e *Engine) Evaluate(s Snapshot) Decision {
 func (e *Engine) closeEpisode() {
 	e.episodeOpen = false
 	e.episodeRisk = domain.RiskUnspecified
-	e.escalation, e.recovery = 0, 0
+	e.recovery, e.deferred = 0, 0
 	for t := range e.counters {
 		e.counters[t] = 0
 	}
 }
 
-func (e *Engine) anyPersistent(findings map[domain.AlertType]bool) bool {
-	for t, held := range findings {
-		if held && e.counters[t] >= e.cfg.PersistenceSamples {
+func (e *Engine) debouncedRisk() domain.RiskLevel {
+	lowest := domain.RiskHigh
+	for _, r := range e.risks {
+		lowest = min(lowest, r)
+	}
+	return lowest
+}
+
+func anyHeld(findings map[domain.AlertType]bool) bool {
+	for _, held := range findings {
+		if held {
 			return true
 		}
 	}
 	return false
 }
 
-// classify returns the alert the current findings call for: the most specific finding and its risk.
-func (e *Engine) classify(findings map[domain.AlertType]bool, score domain.News2Score) (Raise, bool) {
+// mostSpecificPersistent returns the most specific finding that held on N consecutive snapshots: only persistent
+// findings may name an alert.
+func (e *Engine) mostSpecificPersistent(findings map[domain.AlertType]bool) (domain.AlertType, bool) {
 	for _, t := range priority {
-		if findings[t] {
-			return Raise{Type: t, Risk: AlertRisk(t, score)}, true
+		if findings[t] && e.counters[t] >= e.cfg.PersistenceSamples {
+			return t, true
 		}
 	}
-	return Raise{}, false
+	return domain.AlertUnspecified, false
 }
 
-func (e *Engine) complete(r Raise, score domain.News2Score, at time.Time) Raise {
-	r.News2 = score
-	r.Message = Message(r.Type, score)
-	r.Evidence = e.Evidence(r.Type, at)
-	return r
+// moreSpecificPending reports whether a finding more specific than `best` holds now without being persistent yet.
+func (e *Engine) moreSpecificPending(best domain.AlertType, findings map[domain.AlertType]bool) bool {
+	for _, t := range priority {
+		if t == best {
+			return false
+		}
+		if findings[t] && e.counters[t] < e.cfg.PersistenceSamples {
+			return true
+		}
+	}
+	return false
 }
 
-// AlertRisk is the risk of an alert: the type floor or the NEWS2 risk, whichever is higher. A partial score has
-// no aggregate band: only the single-parameter rule applies (news2.PartialRisk).
-func AlertRisk(t domain.AlertType, score domain.News2Score) domain.RiskLevel {
-	return domain.MaxRisk(domain.MaxRisk(riskFloor[t], domain.RiskLow), news2.PartialRisk(score))
+func (e *Engine) complete(t domain.AlertType, risk domain.RiskLevel, score domain.News2Score, at time.Time) Raise {
+	return Raise{Type: t, Risk: risk, News2: score, Message: Message(t, score), Evidence: e.Evidence(t, at)}
+}
+
+// AlertRisk is the risk of an alert: the type floor or the (debounced) NEWS2 risk, whichever is higher. A partial
+// score has no aggregate band: only the single-parameter rule applies (news2.PartialRisk).
+func AlertRisk(t domain.AlertType, news2Risk domain.RiskLevel) domain.RiskLevel {
+	return domain.MaxRisk(domain.MaxRisk(riskFloor[t], domain.RiskLow), news2Risk)
 }
 
 // Message renders the French alert message, e.g. « Suspicion d’événement cardiaque — NEWS2 = 9 (risque élevé) ».

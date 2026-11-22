@@ -32,12 +32,15 @@ Option 2.
   « paramètres rouges » sans type dédié).
 - **Persistance** : un constat compte s'il tient sur 3 instantanés consécutifs **mesurant** sa constante
   déclenchante (une vieille valeur relue ne compte pas ; un instantané hors d'ordre non plus).
-- **Épisode** : le premier constat persistant ouvre l'épisode et lève une alerte dont le type est le constat le plus
-  spécifique tenant à cet instant (cardiaque > détresse respiratoire > hypoxémie > tachycardie > bradycardie >
-  NEWS2) et dont le risque est le maximum entre un plancher par type (chute : `HIGH`, cardiaque : `MEDIUM`) et la
-  bande NEWS2 (score partiel : `LOW_MEDIUM` si un paramètre vaut 3, sinon `LOW`).
-- Dans un épisode, une nouvelle alerte n'est levée que pour une **aggravation stricte** du risque persistant
-  3 instantanés.
+- **Épisode** : le premier constat persistant ouvre l'épisode et lève une alerte dont le type est le constat
+  **persistant** le plus spécifique (cardiaque > détresse respiratoire > hypoxémie > tachycardie > bradycardie >
+  NEWS2) et dont le risque est le maximum entre un plancher par type (chute : `HIGH`, cardiaque : `MEDIUM`) et le
+  **risque NEWS2 anti-rebond** : le plus faible des 3 derniers instantanés (score partiel : `LOW_MEDIUM` si un
+  paramètre vaut 3, sinon `LOW`). Une valeur aberrante isolée ne change donc ni le type ni le risque.
+- Si, au moment de la confirmation, un constat plus spécifique tient sans être encore persistant, ou si le risque
+  instantané dépasse le risque anti-rebond, l'alerte attend au plus 2 instantanés que l'un ou l'autre se confirme
+  (ou disparaisse).
+- Dans un épisode, une nouvelle alerte n'est levée que pour une **aggravation stricte** du risque anti-rebond.
 - **Hystérésis** (5 %) : l'épisode se clôt après 3 instantanés où tout est revenu nettement à la normale
   (FC ≤ 95 et ≥ 63, SpO2 ≥ seuil × 1,05, 8,4 ≤ FR ≤ 23,75, NEWS2 < 4,75 sans paramètre rouge) ; ses alertes passent
   `RESOLVED`.
@@ -49,6 +52,10 @@ Option 2.
 - Bon : une mesure aberrante isolée ne déclenche rien ; un même malaise produit une alerte (ou une par palier
   d'aggravation) ; les scénarios du jeu de données produisent exactement l'alerte attendue (test
   `TestLinearOnsetAtNominalSamplingRaisesTheExpectedAlert` : montée linéaire de 20 s, ticks de 5 s, toutes phases).
-- Mauvais : le type d'alerte dépend de l'instant de confirmation ; un patient qui se dégrade lentement reçoit une
-  alerte `LOW` puis une alerte d'aggravation (comportement voulu et visible sur le tableau de bord).
+- Bon : une valeur aberrante sur l'instantané de confirmation ne change ni le type ni le risque (test
+  `TestSpikeOnTheConfirmingTickNeitherRelabelsNorRaisesTheRisk`) ; pas d'ambulance ni de sur-échantillonnage sur
+  une simple pointe.
+- Mauvais : l'alerte peut être retardée de 2 instantanés au plus quand un constat plus grave est en cours de
+  confirmation ; un patient qui se dégrade lentement reçoit une alerte `LOW` puis une alerte d'aggravation
+  (comportement voulu et visible sur le tableau de bord).
 - Le contrat temporel avec le simulateur (montée en ~20 s, échantillonnage nominal 5 s) est documenté et testé.
