@@ -9,6 +9,7 @@ import (
 
 	"github.com/nabd/platform/services/telemetry/internal/domain"
 	"github.com/nabd/platform/services/telemetry/internal/fall"
+	"github.com/nabd/platform/services/telemetry/internal/news2"
 	"github.com/nabd/platform/services/telemetry/internal/rules"
 )
 
@@ -634,8 +635,9 @@ func (s *Session) command(c Command) Outbound {
 func (s *Session) raiseFall(ctx context.Context, at time.Time, ev fall.Event) []Outbound {
 	score := s.m.engine.News2(at)
 	a := domain.Alert{
-		Type:     domain.AlertFall,
-		Risk:     rules.AlertRisk(domain.AlertFall, score),
+		Type: domain.AlertFall,
+		Risk: rules.AlertRisk(domain.AlertFall, news2.PartialRisk(score)), // HIGH floor
+
 		Message:  fmt.Sprintf("%s — impact %.1f g, immobilité %d s", domain.AlertFall.French(), ev.ImpactG, ev.ImmobilitySeconds),
 		Evidence: s.m.engine.Evidence(domain.AlertFall, at),
 		Fall:     &domain.FallEvidence{ImpactG: ev.ImpactG, ImmobilitySeconds: ev.ImmobilitySeconds},

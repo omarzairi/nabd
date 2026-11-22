@@ -87,6 +87,41 @@ func TestSingleSpuriousSampleRaisesNoAlert(t *testing.T) {
 	}
 }
 
+// Review fix 1: a single spike on the confirming tick must neither relabel the alert nor raise its risk.
+func TestSpikeOnTheConfirmingTickNeitherRelabelsNorRaisesTheRisk(t *testing.T) {
+	spikes := map[string]vitals{
+		"SpO2 91 % (hypoxaemia finding, NEWS2 7)":   with(tachycardie, 91),
+		"temperature 39.5 °C (NEWS2 7, no finding)": {125, 22, 95, 124, 78, 39.5},
+	}
+	for name, spike := range spikes {
+		h := newHarness(t, domain.Spo2Scale1)
+		h.feed(tachycardieBase, 3)
+		h.feed(tachycardie, 2) // NEWS2 5: MEDIUM
+		h.feed(spike, 1)       // third tachycardia tick, one spurious value
+		h.feed(tachycardie, 3)
+		if len(h.raised) != 1 || h.raised[0].Type != domain.AlertTachycardia || h.raised[0].Risk != domain.RiskMedium {
+			got := make([]string, 0, len(h.raised))
+			for _, r := range h.raised {
+				got = append(got, r.Type.String()+"/"+r.Risk.String())
+			}
+			t.Errorf("%s: got %v, want [TACHYCARDIA/MEDIUM]", name, got)
+		}
+		if h.last.ConfirmedRisk != domain.RiskMedium {
+			t.Errorf("%s: confirmed risk %v, want MEDIUM (no HIGH boost on a spike)", name, h.last.ConfirmedRisk)
+		}
+	}
+}
+
+func TestPersistentMoreSpecificFindingStillNamesTheAlert(t *testing.T) {
+	h := newHarness(t, domain.Spo2Scale1)
+	h.feed(tachycardieBase, 3)
+	h.feed(tachycardie, 2)
+	h.feed(with(tachycardie, 91), 5) // the hypoxaemia persists: it is real
+	if len(h.raised) == 0 || h.raised[len(h.raised)-1].Type != domain.AlertHypoxemia || h.raised[len(h.raised)-1].Risk != domain.RiskHigh {
+		t.Fatalf("got %+v, want a HYPOXEMIA/HIGH alert once the desaturation persisted", h.raised)
+	}
+}
+
 func TestThreeConsecutiveSamplesRaiseOneHypoxemiaAlert(t *testing.T) {
 	h := newHarness(t, domain.Spo2Scale1)
 	h.feed(normal, 5)
