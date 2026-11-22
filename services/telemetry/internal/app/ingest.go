@@ -28,6 +28,8 @@ type IngestConfig struct {
 	ConsciousnessRecheck time.Duration
 	// RehydrateWindow: unresolved alerts younger than this re-open the episode after a restart.
 	RehydrateWindow time.Duration
+	// FallObservation: after a fall, the faster sampling is kept this long, then restored if no vital episode.
+	FallObservation time.Duration
 }
 
 // DefaultIngestConfig returns the defaults (seed rules, plan §1).
@@ -42,6 +44,7 @@ func DefaultIngestConfig() IngestConfig {
 		ConsciousnessTimeout: time.Minute,
 		ConsciousnessRecheck: 5 * time.Minute,
 		RehydrateWindow:      6 * time.Hour,
+		FallObservation:      15 * time.Minute,
 	}
 }
 
@@ -202,6 +205,7 @@ type monitor struct {
 
 	consciousnessRequestedAt time.Time
 	reassess                 bool           // a consciousness reassessment is due (risk escalation)
+	fallObservedUntil        time.Time      // end of the post-fall observation (zero when none)
 	unsaved                  []domain.Alert // alerts whose persistence failed, retried on the next tick
 }
 
@@ -449,7 +453,7 @@ func (s *Session) Tick(ctx context.Context) ([]Outbound, error) {
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
 	s.retryUnsaved(ctx)
-	var out []Outbound
+	out := s.restoreAfterFall(s.ing.clock())
 	if len(s.group) > 0 && s.ing.clock().Sub(s.groupReceived) >= s.ing.cfg.TickIdleFlush {
 		flushed, err := s.flush(ctx)
 		if err != nil {
@@ -566,6 +570,7 @@ func (s *Session) flush(ctx context.Context) ([]Outbound, error) {
 				Reason: "Retour à la normale : période d’échantillonnage nominale"}))
 		}
 	}
+	out = append(out, s.restoreAfterFall(now)...)
 	out = append(out, s.boost(now, d.ConfirmedRisk, d.News2)...)
 	out = append(out, s.consciousnessCheck(now)...)
 	return append(out, s.ackIfAdvanced()...), nil
@@ -646,7 +651,23 @@ func (s *Session) raiseFall(ctx context.Context, at time.Time, ev fall.Event) []
 		a.News2 = &score
 	}
 	s.raise(ctx, a)
+	s.m.fallObservedUntil = s.ing.clock().Add(s.ing.cfg.FallObservation)
 	return s.boost(s.ing.clock(), domain.RiskHigh, domain.News2Score{})
+}
+
+// restoreAfterFall restores the nominal sampling period once the post-fall observation is over, unless a vital
+// episode keeps the risk up (its own recovery restores the period). Must hold m.mu.
+func (s *Session) restoreAfterFall(now time.Time) []Outbound {
+	if s.m.fallObservedUntil.IsZero() || now.Before(s.m.fallObservedUntil) || s.m.engine.EpisodeOpen() {
+		return nil
+	}
+	s.m.fallObservedUntil = time.Time{}
+	if s.m.boostRisk < domain.RiskMedium {
+		return nil
+	}
+	s.m.boostRisk = domain.RiskUnspecified
+	return []Outbound{s.command(Command{Kind: CommandRestoreSamplingRate,
+		Reason: "Fin de la surveillance après chute : période d’échantillonnage nominale"})}
 }
 
 // raise gives the alert its identity and stores it with its outbox event; on failure it is kept and retried.
