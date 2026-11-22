@@ -26,6 +26,7 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
+	"go.temporal.io/api/workflowservice/v1"
 	"go.temporal.io/sdk/client"
 	temporalotel "go.temporal.io/sdk/contrib/opentelemetry"
 	"go.temporal.io/sdk/interceptor"
@@ -165,6 +166,25 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		Events:    events.NewPublisher(producer),
 	})
 
+	// Consumer created up front: a construction error (bad configuration) fails the start instead of
+	// leaving a service that looks alive but consumes nothing. The client connects lazily.
+	kafkaConsumer, err := kafka.NewConsumer(cfg.KafkaBootstrap, consumer.Group,
+		[]string{consumer.TopicAlerts, consumer.TopicCommands}, logger)
+	if err != nil {
+		return err
+	}
+	defer kafkaConsumer.Close()
+
+	// temporalReady tells whether the Temporal frontend answers AND the namespace exists.
+	temporalReady := func(ctx context.Context) error {
+		if _, err := temporalClient.CheckHealth(ctx, &client.CheckHealthRequest{}); err != nil {
+			return err
+		}
+		_, err := temporalClient.WorkflowService().DescribeNamespace(ctx,
+			&workflowservice.DescribeNamespaceRequest{Namespace: cfg.TemporalNamespace})
+		return err
+	}
+
 	// --- probes ----------------------------------------------------------------------------------
 	var workerStarted atomic.Bool
 	probes := health.NewHandler(2 * time.Second)
@@ -175,15 +195,22 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		_, err := temporalClient.CheckHealth(ctx, &client.CheckHealthRequest{})
 		return err
 	})
+	probes.Register("kafka", producer.Ping)
 	server := &http.Server{
 		Addr:              net.JoinHostPort("", strconv.Itoa(cfg.HTTPPort)),
 		Handler:           probes.Routes(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	serverErr := make(chan error, 1)
+
+	// Any fatal error of a background component cancels this context, so that everything else
+	// stops and run() returns the error (non-zero exit: the container restart policy acts).
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	failures := make(chan error, 2)
+
 	go func() {
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serverErr <- fmt.Errorf("health server: %w", err)
+			failures <- fmt.Errorf("health server: %w", err)
 		}
 	}()
 	logger.Info("care-orchestrator starting",
@@ -195,11 +222,23 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 	background.Add(1)
 	go func() {
 		defer background.Done()
-		if !startWorker(ctx, temporalWorker, logger) {
+		// The SDK memoizes worker.Start(): a failed start can never be retried on the same worker.
+		// So WAIT until Temporal is healthy (frontend up, namespace present), then start ONCE.
+		err := health.WaitUntilHealthy(ctx, temporalReady, health.Backoff{Initial: time.Second, Max: 15 * time.Second},
+			func(err error, retryIn time.Duration) {
+				logger.Warn("temporal not ready yet, waiting", "error", err.Error(), "retry_in", retryIn.String())
+			})
+		if err != nil {
+			return // shutting down
+		}
+		if err := temporalWorker.Start(); err != nil {
+			// Not retryable in-process: exit non-zero and let the restart policy start afresh.
+			failures <- fmt.Errorf("temporal worker start: %w", err)
 			return
 		}
 		workerStarted.Store(true)
 		defer temporalWorker.Stop()
+		logger.Info("temporal worker started")
 
 		handler := consumer.NewHandler(consumer.Config{
 			StartRule:         reference.StartRule,
@@ -208,13 +247,6 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			MaxAlertAge:       cfg.AlertMaxAge,
 		}, consumer.NewTemporalGateway(temporalClient, cfg.TemporalTaskQueue), producer, logger)
 
-		kafkaConsumer, err := kafka.NewConsumer(cfg.KafkaBootstrap, consumer.Group,
-			[]string{consumer.TopicAlerts, consumer.TopicCommands}, logger)
-		if err != nil {
-			logger.Error("kafka consumer could not be created", "error", err.Error())
-			return
-		}
-		defer kafkaConsumer.Close()
 		logger.Info("consuming alerts and commands", "topics", consumer.TopicAlerts+","+consumer.TopicCommands, "group", consumer.Group)
 		_ = kafkaConsumer.Run(ctx, func(ctx context.Context, record kafka.Record) error {
 			// Continue the trace of the producer and tag logs with the business correlation id.
@@ -226,40 +258,23 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		})
 	}()
 
+	var fatal error
 	select {
 	case <-ctx.Done():
 		logger.Info("shutdown signal received, stopping gracefully")
-	case err = <-serverErr:
+	case fatal = <-failures:
+		logger.Error("fatal component failure, stopping", "error", fatal.Error())
+		cancel() // unblock the worker wait / the consumer loop: no hang on a failed bind
 	}
 
 	// Graceful shutdown: stop consuming, let the worker finish its running tasks, then the probes.
 	background.Wait()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancelShutdown()
 	if shutdownErr := server.Shutdown(shutdownCtx); shutdownErr != nil {
 		logger.Warn("health server shutdown", "error", shutdownErr.Error())
 	}
-	return err
-}
-
-// startWorker starts the Temporal worker, retrying with a capped backoff while Temporal (or the
-// namespace) is not available yet. It returns false when ctx is cancelled first.
-func startWorker(ctx context.Context, w worker.Worker, logger *slog.Logger) bool {
-	backoff := time.Second
-	for {
-		err := w.Start()
-		if err == nil {
-			logger.Info("temporal worker started")
-			return true
-		}
-		logger.Warn("temporal not reachable yet, retrying", "error", err.Error(), "retry_in", backoff.String())
-		select {
-		case <-ctx.Done():
-			return false
-		case <-time.After(backoff):
-		}
-		backoff = min(backoff*2, 15*time.Second)
-	}
+	return fatal
 }
 
 func flush(shutdown telemetry.Shutdown) {
