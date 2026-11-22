@@ -75,7 +75,7 @@ exclude = ["^gen/", "^build/"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["confluent_kafka.*", "river.*", "grpc_tools.*"]
+module = ["river.*", "grpc_tools.*"]
 ignore_missing_imports = true
 
 # Generated protobuf stubs (gen/): not ours to fix.

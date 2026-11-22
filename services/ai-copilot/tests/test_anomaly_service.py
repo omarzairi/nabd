@@ -100,7 +100,7 @@ def test_drift_produces_schema_valid_cloudevents(publisher: RecordingPublisher) 
         payload = json.loads(event.value)
         assert not list(validator.iter_errors(payload)), list(validator.iter_errors(payload))
         assert payload["decisional"] is False
-        headers = {name: value.decode() for name, value in event.headers}
+        headers = {name: value.decode() for name, value in event.headers if isinstance(value, bytes)}
         assert event.topic == ANOMALY_TOPIC
         assert event.key == payload["patientId"] == headers["ce_subject"]
         assert headers["ce_specversion"] == "1.0"
