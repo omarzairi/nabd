@@ -24,6 +24,7 @@ from app.anomaly.service import AnomalyDetectionService, VitalsEnvelope
 
 _log = logging.getLogger(__name__)
 _tracer = trace.get_tracer("ai-copilot.anomaly")
+PROBE_INTERVAL_SECONDS = 10.0
 
 
 def producer_config(bootstrap: str) -> dict[str, Any]:
@@ -110,11 +111,21 @@ class VitalsConsumerWorker:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._healthy = False
-        self._last_poll_ok = 0.0
+        self._last_probe_ok = 0.0
 
     # ------------------------------------------------------------------------------------------------- health
     def is_up(self) -> bool:
-        return self._healthy and time.monotonic() - self._last_poll_ok < 30.0
+        """Ready when the broker answered a metadata request recently (a silent `poll()` proves nothing)."""
+        return self._healthy and time.monotonic() - self._last_probe_ok < PROBE_INTERVAL_SECONDS * 3
+
+    def probe(self, consumer: Consumer) -> None:
+        try:
+            consumer.list_topics(topic=VITALS_TOPIC, timeout=2.0)
+        except Exception as error:
+            self._healthy = False
+            _log.warning("courtier Kafka injoignable", extra={"kafka_error": str(error)})
+        else:
+            self._healthy, self._last_probe_ok = True, time.monotonic()
 
     def _on_client_error(self, error: Any) -> None:
         self._healthy = False
@@ -134,10 +145,13 @@ class VitalsConsumerWorker:
     def _run(self) -> None:
         consumer = self._consumer_factory(self._on_client_error)
         consumer.subscribe([VITALS_TOPIC])
+        next_probe = 0.0
         try:
             while not self._stop.is_set():
+                if time.monotonic() >= next_probe:
+                    self.probe(consumer)
+                    next_probe = time.monotonic() + PROBE_INTERVAL_SECONDS
                 message = consumer.poll(1.0)
-                self._healthy, self._last_poll_ok = True, time.monotonic()
                 if message is None:
                     continue
                 if message.error() is not None:
