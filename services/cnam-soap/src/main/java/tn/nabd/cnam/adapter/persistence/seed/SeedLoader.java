@@ -28,11 +28,12 @@ public class SeedLoader implements ApplicationRunner {
     private final Path seedPath;
 
     public SeedLoader(JdbcSeedStore store, JdbcReferentielRepository referentiels, TransactionTemplate transaction,
-                      @Value("${cnam.seed.path}") Path seedPath) {
+                      @Value("${cnam.seed.path}") String seedPath) {
         this.store = store;
         this.referentiels = referentiels;
         this.transaction = transaction;
-        this.seedPath = seedPath;
+        // A plain file-system path (not a Spring resource: "../../contracts" must not be resolved against the web root).
+        this.seedPath = Path.of(seedPath);
     }
 
     @Override
