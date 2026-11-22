@@ -3,8 +3,10 @@ package tn.nabd.cnam.config.logging;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -18,6 +20,15 @@ import tools.jackson.databind.json.JsonMapper;
 @ActiveProfiles("test")
 @ExtendWith(OutputCaptureExtension.class)
 class JsonLogsStartupTest {
+
+    /**
+     * Logback is configured once per JVM by the first Spring context: reset it so that this context's console format
+     * applies even when other test contexts started earlier in the same surefire fork.
+     */
+    @BeforeAll
+    static void reinitialiserLaJournalisation() {
+        LoggingSystem.get(JsonLogsStartupTest.class.getClassLoader()).cleanUp();
+    }
 
     @Test
     void les_logs_de_demarrage_sont_des_lignes_json(CapturedOutput sortie) {
