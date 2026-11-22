@@ -412,7 +412,8 @@ services:
 
   # One-shot: generates the demo CNAM signing key pair once (PKCS#12 keystore for cnam-soap, PEM certificate for the
   # integration hub's XML-DSig verification) into the `cnam-signing` volume. Idempotent: an existing keystore is kept.
-  # Root only to hand both files to uid 10001 (the cnam-soap and integration-hub images); CHOWN is its only capability.
+  # Root only to hand both files to uid 10001 (the cnam-soap and integration-hub images); CHOWN and FOWNER are its only
+  # capabilities (FOWNER: `chmod` runs on files root no longer owns once they belong to uid 10001).
   cnam-signing-init:
     image: eclipse-temurin:25.0.5.1_2-jre-noble
     profiles: ["apps"]
@@ -425,6 +426,7 @@ services:
       - ALL
     cap_add:
       - CHOWN
+      - FOWNER
     environment:
       CNAM_SIGNING_KEYSTORE_PASSWORD: ${CNAM_SIGNING_KEYSTORE_PASSWORD:-nabd-demo-signing}
       CNAM_SIGNING_KEY_ALIAS: cnam-nabd-demo
@@ -503,7 +505,6 @@ services:
     environment:
       <<: [*otel-env, *auth-env]
       OTEL_SERVICE_NAME: patient-portal
-      ASPNETCORE_URLS: http://+:8083
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__Portal: Host=postgres;Port=5432;Database=portal;Username=portal;Password=${PORTAL_DB_PASSWORD:?set PORTAL_DB_PASSWORD in deploy/compose/.env}
       KAFKA_BOOTSTRAP: kafka:9092
@@ -611,8 +612,6 @@ services:
       CNAM_SOAP_URL: http://cnam-soap:8081/ws/cnam
       CNAM_WS_USERNAME: svc-hub
       CNAM_WS_PASSWORD: ${CNAM_WS_PASSWORD_HUB:?set CNAM_WS_PASSWORD_HUB in deploy/compose/.env}
-      KEYCLOAK_CLIENT_ID: svc-hub
-      KEYCLOAK_CLIENT_SECRET: ${SVC_HUB_CLIENT_SECRET:?set SVC_HUB_CLIENT_SECRET in deploy/compose/.env}
       SEED_DATA_PATH: /app/seed/seed-data.yaml
       FHIR_VALIDATION_ENABLED: ${FHIR_VALIDATION_ENABLED:-false}
       # Trusted CNAM signer: the signature must verify with this certificate, not with the one embedded in ds:KeyInfo.
@@ -693,7 +692,6 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
       KAFKA_BOOTSTRAP: kafka:9092
       MCP_SERVER_URL: http://mcp-server:8087/mcp
-      GATEWAY_BASE_URL: http://api-gateway:9080
       KEYCLOAK_CLIENT_ID: svc-ai
       KEYCLOAK_CLIENT_SECRET: ${SVC_AI_CLIENT_SECRET:?set SVC_AI_CLIENT_SECRET in deploy/compose/.env}
       SEED_DATA_PATH: /app/seed/seed-data.yaml

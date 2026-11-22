@@ -27,7 +27,7 @@ public static class PortalApi
         ArgumentNullException.ThrowIfNull(builder);
         var services = builder.Services;
 
-        // Port 8083 (design spec §4) unless ASPNETCORE_URLS / ASPNETCORE_HTTP_PORTS say otherwise (compose sets the former).
+        // Port 8083 (design spec §4) unless ASPNETCORE_URLS / ASPNETCORE_HTTP_PORTS say otherwise (the image sets the latter).
         if (string.IsNullOrEmpty(builder.Configuration[WebHostDefaults.ServerUrlsKey]) && string.IsNullOrEmpty(builder.Configuration["HTTP_PORTS"]))
         {
             builder.WebHost.UseUrls("http://+:8083");
