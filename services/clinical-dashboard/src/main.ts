@@ -109,7 +109,7 @@ async function main(): Promise<void> {
     hub,
     publisher,
     staff,
-    verifier: JoseTokenVerifier.fromJwksUrl(config.keycloak.jwksUrl, config.keycloak.issuer, config.keycloak.audience),
+    verifier: JoseTokenVerifier.fromJwksUrl(config.keycloak.jwksUrl, config.keycloak.issuer, config.keycloak.audience, logger),
     clock: systemClock,
     logger,
     options: {

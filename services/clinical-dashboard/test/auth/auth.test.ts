@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { generateKeyPair } from 'jose';
-import { authenticate } from '../../src/auth/jwt.js';
+import { errors as joseErrors, generateKeyPair } from 'jose';
+import { authenticate, JoseTokenVerifier } from '../../src/auth/jwt.js';
 import {
   assertOrchestrator,
   assertPatientAccess,
@@ -10,7 +10,7 @@ import {
 } from '../../src/auth/policies.js';
 import { DomainError } from '../../src/domain/errors.js';
 import { AHMED, FATMA } from '../fixtures.js';
-import { issueToken, testVerifier, tokens } from '../support/tokens.js';
+import { AUDIENCE, ISSUER, issueToken, testVerifier, tokens } from '../support/tokens.js';
 
 const request = (token?: string): Request =>
   new Request('http://localhost/graphql', { headers: token ? { authorization: `Bearer ${token}` } : {} });
@@ -48,6 +48,21 @@ describe('JWT authentication (Keycloak realm nabd)', () => {
   ])('rejects %s with UNAUTHENTICATED', async (_case, makeToken) => {
     const token = await makeToken();
     expect(await codeOf(authenticate(request(token), testVerifier))).toBe('UNAUTHENTICATED');
+  });
+
+  it.each([
+    ['the JWKS endpoint is unreachable', () => Promise.reject(new TypeError('fetch failed'))],
+    ['the JWKS fetch times out', () => Promise.reject(new joseErrors.JWKSTimeout())],
+  ])('fails closed with a distinct, logged UPSTREAM_UNAVAILABLE when %s', async (_case, keys) => {
+    const logged: string[] = [];
+    const verifier = new JoseTokenVerifier({
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      keys: keys as never,
+      logger: { error: (_details, message) => void logged.push(message) },
+    });
+    expect(await codeOf(verifier.verify(await tokens.medecin()))).toBe('UPSTREAM_UNAVAILABLE');
+    expect(logged).toEqual(['identity provider keys unavailable: token cannot be validated']);
   });
 
   it('rejects a malformed Authorization header', async () => {
