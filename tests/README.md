@@ -75,16 +75,30 @@ des identifiants enregistrés), et le compte `svc-dashboard` a le droit de s'abo
 
 ### `booking-rest.js` — prise de rendez-vous REST
 
-Montée à 50 VU en 30 s, palier d'une minute : liste des créneaux puis réservation d'un créneau libre au hasard
-via la passerelle (`api-gateway:9080/api/portal`). Un `409 Conflict` (créneau déjà pris par un autre VU) est une
-réponse métier attendue. Seuils : échecs < 1 %, créneaux p95 < 300 ms, réservation p95 < 500 ms.
+Montée à 50 VU en 30 s, palier d'une minute : chaque VU liste les créneaux libres d'un praticien sur les 7
+prochains jours (`from`/`to` obligatoires, RFC 3339 UTC, 31 jours au plus) puis réserve un créneau libre au hasard,
+avec une seconde de réflexion par itération (`THINK_TIME_SECONDS`). Un `409 Conflict` (créneau déjà pris par un
+autre VU) est une réponse métier attendue : seule la réservation l'accepte (`responseCallback`), il n'entre donc
+pas dans `http_req_failed`. Seuils : échecs < 1 %, créneaux p95 < 300 ms, réservation p95 < 500 ms, checks > 99 %.
 
-Le jeton patient vient de `PATIENT_TOKEN`, ou d'un grant mot de passe sur un client de test autorisant les
-direct access grants (`KC_TEST_CLIENT`, à créer dans Keycloak pour la campagne de charge).
+**Cible.** Par défaut, le portail **dans le réseau compose** : `PORTAL_BASE_URL=http://patient-portal:8083/api/v1`
+(le portail valide lui-même le jeton). La campagne mesure ainsi la capacité du service et non le limiteur de la
+passerelle : le `limit-count` de la route `/api/portal/*` (600 requêtes par minute) est une protection **par
+client**, et tous les VU d'un même k6 partagent un seul client (même jeton patient, même adresse source) ; à 50 VU
+ils seraient rejetés en `429` après les 600 premières requêtes de chaque minute. Pour mesurer le chemin complet
+passerelle comprise, pointer le script sur la passerelle (préfixe `/api/portal/v1`, réécrit en `/api/v1`) en
+restant sous la limite, par exemple :
+`-e PORTAL_BASE_URL=http://api-gateway:9080/api/portal/v1 -e BOOKING_VUS=4` (au plus 2 requêtes par itération
+d'au moins une seconde, soit ≤ 8 requêtes/s, sous les 10 requêtes/s de la limite).
+
+Le jeton patient vient de `PATIENT_TOKEN`, ou d'un grant mot de passe sur le client de test du realm
+`KC_TEST_CLIENT=nabd-e2e` (client public, direct access grants activés, portée `nabd-api-audience` ; compte
+`PATIENT_USERNAME`/`PATIENT_PASSWORD`, défaut `ahmed.bensalah`). Autres variables : `PATIENT_ID` (défaut Ahmed),
+`BOOKING_VUS` (défaut 50), `KEYCLOAK_URL` (défaut `http://keycloak:8080/auth`).
 
 ```bash
 docker run --rm --network nabd -v "$PWD/tests/load:/scripts" -w /scripts \
-  -e PATIENT_TOKEN grafana/k6 run booking-rest.js
+  -e KC_TEST_CLIENT=nabd-e2e grafana/k6 run booking-rest.js
 ```
 
 ### Vérification statique
