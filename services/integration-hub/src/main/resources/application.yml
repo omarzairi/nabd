@@ -1,0 +1,58 @@
+# integration-hub (S5) — configuration read from the environment (deploy/compose/compose.yaml), with local defaults.
+server:
+  port: ${SERVER_PORT:8082}
+  shutdown: graceful
+  error:
+    whitelabel:
+      enabled: false
+
+spring:
+  application:
+    name: integration-hub
+  main:
+    banner-mode: "off"
+  lifecycle:
+    timeout-per-shutdown-phase: 15s
+  threads:
+    virtual:
+      enabled: true
+  mvc:
+    problemdetails:
+      enabled: false
+
+camel:
+  main:
+    name: integration-hub
+
+nabd:
+  grpc-port: ${GRPC_PORT:9082}
+  seed-data-path: ${SEED_DATA_PATH:/app/seed/seed-data.yaml}
+  # HAPI instance validation of the produced resources (memory-hungry): on in tests, off by default at runtime.
+  fhir-validation-enabled: ${FHIR_VALIDATION_ENABLED:false}
+  cnam:
+    soap-url: ${CNAM_SOAP_URL:http://localhost:8081/ws/cnam}
+    ws-username: ${CNAM_WS_USERNAME:svc-hub}
+    # Never logged. Compose injects CNAM_WS_PASSWORD (from CNAM_WS_PASSWORD_HUB in .env).
+    ws-password: ${CNAM_WS_PASSWORD:${CNAM_WS_PASSWORD_HUB:}}
+    signing-cert-path: ${CNAM_SIGNING_CERT_PATH:}
+    connect-timeout: ${CNAM_CONNECT_TIMEOUT:2s}
+    request-timeout: ${CNAM_REQUEST_TIMEOUT:5s}
+    read-attempts: ${CNAM_READ_ATTEMPTS:2}
+    retry-backoff: ${CNAM_RETRY_BACKOFF:200ms}
+    circuit-window: ${CNAM_CIRCUIT_WINDOW:10}
+    circuit-minimum-calls: ${CNAM_CIRCUIT_MINIMUM_CALLS:5}
+    circuit-failure-rate: ${CNAM_CIRCUIT_FAILURE_RATE:50}
+    circuit-open-duration: ${CNAM_CIRCUIT_OPEN_DURATION:30s}
+  security:
+    issuer: ${KEYCLOAK_ISSUER:http://localhost:8000/auth/realms/nabd}
+    jwks-url: ${KEYCLOAK_JWKS_URL:http://localhost:8000/auth/realms/nabd/protocol/openid-connect/certs}
+    audience: ${KEYCLOAK_AUDIENCE:nabd-api}
+
+logging:
+  structured:
+    format:
+      console: tn.nabd.hub.config.NabdJsonLogFormatter
+  level:
+    root: INFO
+    org.apache.camel: WARN
+    ca.uhn.fhir: WARN

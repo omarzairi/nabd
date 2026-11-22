@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Personnalisation JAXB du schéma CNAM : les dates XML sont exposées en java.time pour que les traducteurs
+  (couche anti-corruption) n'aient pas à manipuler XMLGregorianCalendar.
+-->
+<jaxb:bindings xmlns:jaxb="https://jakarta.ee/xml/ns/jaxb"
+               xmlns:xs="http://www.w3.org/2001/XMLSchema"
+               version="3.0">
+  <jaxb:globalBindings>
+    <jaxb:javaType name="java.time.LocalDate" xmlType="xs:date"
+                   parseMethod="tn.nabd.hub.adapters.outbound.soap.XmlDates.parseDate"
+                   printMethod="tn.nabd.hub.adapters.outbound.soap.XmlDates.printDate"/>
+    <jaxb:javaType name="java.time.Instant" xmlType="xs:dateTime"
+                   parseMethod="tn.nabd.hub.adapters.outbound.soap.XmlDates.parseDateTime"
+                   printMethod="tn.nabd.hub.adapters.outbound.soap.XmlDates.printDateTime"/>
+    <jaxb:javaType name="java.lang.Integer" xmlType="xs:gYear"
+                   parseMethod="tn.nabd.hub.adapters.outbound.soap.XmlDates.parseYear"
+                   printMethod="tn.nabd.hub.adapters.outbound.soap.XmlDates.printYear"/>
+  </jaxb:globalBindings>
+</jaxb:bindings>
