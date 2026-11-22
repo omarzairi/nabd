@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>PatientPortal.Tests</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <!-- Test names are sentences; fixtures and helpers are public for xUnit. -->
+    <NoWarn>$(NoWarn);CA1707;CA2007;CA1861;CA1062;CA2234;CA1002;CA1819;CA2000;CA5394;CA1001;CA1849;CA1305;CA1307;CA1309;CA1310;CA1311;CA1304;CA1056;CA1054;CA1031;CA1822;CA1859</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\PatientPortal.Api\PatientPortal.Api.csproj" />
+    <ProjectReference Include="..\..\src\PatientPortal.Infrastructure\PatientPortal.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\src\PatientPortal.Domain\PatientPortal.Domain.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+    <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="YamlDotNet" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.Kafka" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>
