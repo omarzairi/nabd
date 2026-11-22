@@ -22,12 +22,20 @@ public sealed class OutboxOptions
 
     /// <summary>Upper bound of the exponential back-off between two attempts of a failing message.</summary>
     public int MaxBackoffSeconds { get; set; } = 60;
+
+    /// <summary>Failed attempts after which a message is parked (poison message) instead of retried.</summary>
+    public int MaxAttempts { get; set; } = 10;
+
+    /// <summary>How long published rows are kept (audit, manual replay) before the janitor deletes them.</summary>
+    public int PublishedRetentionHours { get; set; } = 168;
 }
 
 /// <summary>
 /// <i>Transactional Outbox</i> relay [MS-OUTBOX]: reads pending rows in creation order and publishes them one by one.
-/// Delivery is at least once (consumers deduplicate on <c>ce_id</c>); a failure stops the batch so that the events
-/// of a patient are never reordered, and the failing row is retried with exponential back-off.
+/// Delivery is at least once (consumers deduplicate on <c>ce_id</c>). Ordering is guaranteed per Kafka key (patientId)
+/// — <i>per-key head-of-line blocking</i>: a failing row holds back the later rows of its own key only, other patients'
+/// events keep flowing. A row is retried with exponential back-off and, after <see cref="OutboxOptions.MaxAttempts"/>
+/// failures, parked (<i>poison message</i>) for an operator.
 /// </summary>
 public sealed class OutboxProcessor(PortalDbContext db, IEventPublisher publisher, TimeProvider clock, OutboxOptions options, ILogger<OutboxProcessor> logger)
 {
@@ -35,19 +43,25 @@ public sealed class OutboxProcessor(PortalDbContext db, IEventPublisher publishe
     public async Task<int> ProcessBatchAsync(CancellationToken cancellationToken)
     {
         var now = clock.UtcNow();
+
+        // Keys whose head row is parked or backing off are filtered out in SQL, so a blocked patient with many pending
+        // rows can never fill the batch and starve the others.
         var pending = await db.OutboxMessages
-            .Where(m => m.PublishedAt == null)
+            .Where(m => m.PublishedAt == null && m.ParkedAt == null)
+            .Where(m => !db.OutboxMessages.Any(head =>
+                head.MessageKey == m.MessageKey && head.PublishedAt == null && (head.ParkedAt != null || head.NextAttemptAt > now)))
             .OrderBy(m => m.CreatedAt)
             .ThenBy(m => m.Id)
             .Take(options.BatchSize)
             .ToListAsync(cancellationToken);
 
+        var blockedKeys = new HashSet<string>(StringComparer.Ordinal);
         var published = 0;
         foreach (var message in pending)
         {
-            if (message.NextAttemptAt > now)
+            if (blockedKeys.Contains(message.MessageKey))
             {
-                break; // the head of the queue is backing off: later events must not overtake it
+                continue; // an earlier event of this patient failed in this batch: it must not be overtaken
             }
 
             try
@@ -60,20 +74,43 @@ public sealed class OutboxProcessor(PortalDbContext db, IEventPublisher publishe
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                message.Attempts++;
-                message.LastError = Truncate($"{ex.GetType().Name}: {ex.Message}", 1000);
-                message.NextAttemptAt = now + Backoff(message.Attempts);
-                logger.LogWarning(
-                    ex, "Outbox message {EventId} ({Type}) not published, attempt {Attempts}; retry at {NextAttempt}",
-                    message.Id, message.Type, message.Attempts, message.NextAttemptAt);
-                await db.SaveChangesAsync(cancellationToken);
-                break;
+                blockedKeys.Add(message.MessageKey);
+                RecordFailure(message, ex, now);
             }
 
             await db.SaveChangesAsync(cancellationToken);
         }
 
         return published;
+    }
+
+    /// <summary>Deletes the rows published longer ago than <see cref="OutboxOptions.PublishedRetentionHours"/>; pending and parked rows stay.</summary>
+    public Task<int> PurgePublishedAsync(CancellationToken cancellationToken)
+    {
+        var cutoff = clock.UtcNow() - TimeSpan.FromHours(options.PublishedRetentionHours);
+        return db.OutboxMessages
+            .Where(m => m.PublishedAt != null && m.PublishedAt <= cutoff)
+            .ExecuteDeleteAsync(cancellationToken);
+    }
+
+    private void RecordFailure(OutboxMessage message, Exception ex, DateTime now)
+    {
+        message.Attempts++;
+        message.LastError = Truncate($"{ex.GetType().Name}: {ex.Message}", 1000);
+        if (message.Attempts >= options.MaxAttempts)
+        {
+            message.ParkedAt = clock.UtcNow();
+            message.NextAttemptAt = null;
+            logger.LogError(
+                ex, "Outbox message {EventId} ({Type}) parked after {Attempts} failed attempts; key {MessageKey} is held until an operator replays or discards it",
+                message.Id, message.Type, message.Attempts, message.MessageKey);
+            return;
+        }
+
+        message.NextAttemptAt = now + Backoff(message.Attempts);
+        logger.LogWarning(
+            ex, "Outbox message {EventId} ({Type}) not published, attempt {Attempts}; retry at {NextAttempt}",
+            message.Id, message.Type, message.Attempts, message.NextAttemptAt);
     }
 
     /// <summary>1 s, 2 s, 4 s… capped at <see cref="OutboxOptions.MaxBackoffSeconds"/>.</summary>

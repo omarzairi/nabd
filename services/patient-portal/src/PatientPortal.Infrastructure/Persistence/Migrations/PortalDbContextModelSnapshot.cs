@@ -636,6 +636,10 @@ namespace PatientPortal.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("occurred_at");
 
+                    b.Property<DateTime?>("ParkedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("parked_at");
+
                     b.Property<string>("Payload")
                         .IsRequired()
                         .HasColumnType("text")
@@ -680,6 +684,10 @@ namespace PatientPortal.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CreatedAt")
                         .HasDatabaseName("ix_outbox_messages_pending")
+                        .HasFilter("published_at IS NULL");
+
+                    b.HasIndex("MessageKey")
+                        .HasDatabaseName("ix_outbox_messages_pending_key")
                         .HasFilter("published_at IS NULL");
 
                     b.ToTable("outbox_messages", (string)null);
