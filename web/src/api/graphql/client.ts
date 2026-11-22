@@ -15,6 +15,8 @@ export function createGraphQLClient(url: string = endpoints.graphql): Client {
   const sse = createSseClient({
     url,
     headers: () => session.authorization(),
+    // Subscriptions go through the same 401 handling as queries.
+    fetchFn: session.fetch,
     // Reconnect quietly after a network blip or a gateway restart during the demo.
     retryAttempts: 10,
     retry: (retries) => new Promise((resolve) => setTimeout(resolve, Math.min(1000 * 2 ** retries, 15_000))),
@@ -27,11 +29,7 @@ export function createGraphQLClient(url: string = endpoints.graphql): Client {
     preferGetMethod: false,
     fetchOptions: () => ({ headers: { ...session.authorization(), 'Accept-Language': 'fr' } }),
     // Same rule as the REST clients: a 401 from the gateway ends the session on the client too.
-    fetch: async (input, init) => {
-      const response = await globalThis.fetch(input, init);
-      if (response.status === 401) session.notifyUnauthorized();
-      return response;
-    },
+    fetch: session.fetch,
     exchanges: [
       cacheExchange,
       fetchExchange,

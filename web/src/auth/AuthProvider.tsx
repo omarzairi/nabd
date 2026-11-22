@@ -2,7 +2,7 @@ import type { User, UserManager } from 'oidc-client-ts';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { AuthContext, type AuthContextValue, type AuthStatus } from './AuthContext';
-import { CALLBACK_PATH, createUserManager } from './oidc';
+import { BASE_SCOPE, CALLBACK_PATH, DELEGATE_AI_SCOPE, createUserManager } from './oidc';
 import { claimsFromAccessToken, type AccessClaims } from './roles';
 import { session } from './session';
 
@@ -46,8 +46,11 @@ export function AuthProvider({ children, userManager }: AuthProviderProps) {
   }, []);
 
   const signIn = useCallback(
-    (returnTo?: string) => {
-      void manager.signinRedirect({ state: { returnTo: safeReturnTo(returnTo ?? currentUrl()) } });
+    (returnTo?: string, options?: { delegateAi?: boolean }) => {
+      void manager.signinRedirect({
+        state: { returnTo: safeReturnTo(returnTo ?? currentUrl()) },
+        scope: options?.delegateAi ? `${BASE_SCOPE} ${DELEGATE_AI_SCOPE}` : BASE_SCOPE,
+      });
     },
     [manager],
   );
@@ -59,9 +62,14 @@ export function AuthProvider({ children, userManager }: AuthProviderProps) {
   useEffect(() => {
     session.bind(
       () => (userRef.current && !userRef.current.expired ? userRef.current.access_token : null),
-      () => apply(null),
+      // The gateway refused the token (401 / UNAUTHENTICATED): forget it everywhere, not only in React state,
+      // so a reload cannot resurrect it from sessionStorage.
+      () => {
+        apply(null);
+        void manager.removeUser();
+      },
     );
-  }, [apply]);
+  }, [apply, manager]);
 
   useEffect(() => {
     // The authorization code is single-use: guard against the double invocation of effects in StrictMode.
@@ -76,7 +84,18 @@ export function AuthProvider({ children, userManager }: AuthProviderProps) {
         apply(user);
         return;
       }
-      apply(await manager.getUser());
+      const stored = await manager.getUser();
+      if (stored?.expired) {
+        // Reload after the access token expired: renew with the refresh token before giving up on the session.
+        try {
+          apply(await manager.signinSilent());
+        } catch {
+          await manager.removeUser();
+          apply(null);
+        }
+        return;
+      }
+      apply(stored);
     };
 
     restore().catch((error: unknown) => {
