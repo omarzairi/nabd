@@ -1,4 +1,4 @@
-package stream_test
+package protomap_test
 
 import (
 	"strings"

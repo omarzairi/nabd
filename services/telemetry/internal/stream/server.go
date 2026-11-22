@@ -1,3 +1,6 @@
+// Package stream is the gRPC driving adapter: DeviceGateway (bidirectional ingestion), MonitoringService and
+// AlertService of nabd.telemetry.v1, with JWT authentication, protovalidate validation and google.rpc error
+// details.
 package stream
 
 import (

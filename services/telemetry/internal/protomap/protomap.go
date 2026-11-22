@@ -1,7 +1,6 @@
-// Package stream is the gRPC driving adapter: DeviceGateway (bidirectional ingestion), MonitoringService and
-// AlertService of nabd.telemetry.v1, with JWT authentication, protovalidate validation and google.rpc error
-// details.
-package stream
+// Package protomap maps the telemetry domain to the nabd.telemetry.v1 and nabd.events.v1 Protobuf contracts
+// (shared by the gRPC adapter and the Kafka vitals stream).
+package protomap
 
 import (
 	"time"
@@ -9,18 +8,34 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	eventsv1 "github.com/nabd/platform/services/telemetry/gen/nabd/events/v1"
 	telemetryv1 "github.com/nabd/platform/services/telemetry/gen/nabd/telemetry/v1"
 	"github.com/nabd/platform/services/telemetry/internal/app"
 	"github.com/nabd/platform/services/telemetry/internal/domain"
 )
 
-// The domain enumerations use the contract numbering, so conversions are direct (checked by mapping_test.go).
+// The domain enumerations use the contract numbering, so conversions are direct (checked by protomap_test.go).
 
 func ts(t time.Time) *timestamppb.Timestamp {
 	if t.IsZero() {
 		return nil
 	}
 	return timestamppb.New(t)
+}
+
+// Timestamp converts an instant (zero → nil).
+func Timestamp(t time.Time) *timestamppb.Timestamp { return ts(t) }
+
+// VitalsBatchToProto maps a batch to nabd.events.v1.VitalsBatchEvent.
+func VitalsBatchToProto(b app.VitalsBatch) *eventsv1.VitalsBatchEvent {
+	out := &eventsv1.VitalsBatchEvent{
+		BatchId: b.BatchID, PatientId: b.PatientID, DeviceId: b.DeviceID, WindowStart: ts(b.WindowStart),
+		WindowEnd: ts(b.WindowEnd), News2: News2ToProto(b.News2),
+	}
+	for _, s := range b.Samples {
+		out.Samples = append(out.Samples, VitalToProto(s))
+	}
+	return out
 }
 
 // VitalFromProto maps a received sample.

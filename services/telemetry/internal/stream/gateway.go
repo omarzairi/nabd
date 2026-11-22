@@ -13,6 +13,7 @@ import (
 	telemetryv1 "github.com/nabd/platform/services/telemetry/gen/nabd/telemetry/v1"
 	"github.com/nabd/platform/services/telemetry/internal/app"
 	"github.com/nabd/platform/services/telemetry/internal/domain"
+	"github.com/nabd/platform/services/telemetry/internal/protomap"
 )
 
 // Gateway implements nabd.telemetry.v1.DeviceGateway.
@@ -43,7 +44,7 @@ func (g *Gateway) Connect(stream telemetryv1.DeviceGateway_ConnectServer) error 
 	if hello == nil {
 		return Errorf(codes.FailedPrecondition, ReasonHelloRequired, "le premier message doit être DeviceHello")
 	}
-	session, initial, err := g.ingest.OpenSession(ctx, HelloFromProto(hello))
+	session, initial, err := g.ingest.OpenSession(ctx, protomap.HelloFromProto(hello))
 	if err != nil {
 		return AppError(err)
 	}
@@ -107,9 +108,9 @@ func (g *Gateway) Connect(stream telemetryv1.DeviceGateway_ConnectServer) error 
 func (g *Gateway) handle(ctx context.Context, s *app.Session, m *telemetryv1.DeviceMessage) ([]app.Outbound, error) {
 	switch p := m.GetPayload().(type) {
 	case *telemetryv1.DeviceMessage_Vital:
-		return s.HandleVital(ctx, VitalFromProto(p.Vital))
+		return s.HandleVital(ctx, protomap.VitalFromProto(p.Vital))
 	case *telemetryv1.DeviceMessage_Motion:
-		return s.HandleMotion(ctx, MotionFromProto(p.Motion))
+		return s.HandleMotion(ctx, protomap.MotionFromProto(p.Motion))
 	case *telemetryv1.DeviceMessage_Heartbeat:
 		return s.HandleHeartbeat(p.Heartbeat.GetDeviceId())
 	case *telemetryv1.DeviceMessage_Consciousness:
@@ -131,7 +132,7 @@ func (g *Gateway) handle(ctx context.Context, s *app.Session, m *telemetryv1.Dev
 
 func send(stream telemetryv1.DeviceGateway_ConnectServer, out []app.Outbound) error {
 	for _, o := range out {
-		if err := stream.Send(OutboundToProto(o)); err != nil {
+		if err := stream.Send(protomap.OutboundToProto(o)); err != nil {
 			return err
 		}
 	}
