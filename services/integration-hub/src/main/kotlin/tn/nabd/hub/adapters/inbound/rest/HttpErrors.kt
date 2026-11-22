@@ -82,8 +82,14 @@ object HttpErrors {
         is UntranslatableMessageException -> HttpError(
             422, IssueType.INVALID, "UNTRANSLATABLE_MESSAGE", "untranslatable-message", "Message non traduisible", error.message!!,
         )
+        is PayloadTooLargeException -> HttpError(
+            413, IssueType.INVALID, "PAYLOAD_TOO_LARGE", "payload-too-large", "Corps de requête trop volumineux", error.message!!,
+        )
         is org.springframework.http.converter.HttpMessageNotReadableException ->
-            HttpError(400, IssueType.INVALID, "VALIDATION_ERROR", "validation-error", "Requête invalide", "Le corps de la requête est absent ou illisible.")
+            // The bounded body reader fails with PayloadTooLargeException, which Spring wraps as "not readable".
+            generateSequence<Throwable>(error) { it.cause }.filterIsInstance<PayloadTooLargeException>().firstOrNull()
+                ?.let { of(it, retryAfterSeconds, log) }
+                ?: HttpError(400, IssueType.INVALID, "VALIDATION_ERROR", "validation-error", "Requête invalide", "Le corps de la requête est absent ou illisible.")
         is ErrorResponse -> {
             val status = error.statusCode.value()
             when {
