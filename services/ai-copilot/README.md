@@ -24,6 +24,11 @@ la passerelle sous `http://localhost:8000/api/ai/…`.
   identifiant CNAM, date de naissance → âge, coordonnées, adresse), nettoyage du texte libre (identifiants CNAM,
   dates, téléphones, courriels, UUID, noms du jeu de référence). Un journal d'audit (`nabd.audit`) trace chaque
   appel (empreinte SHA-256 du contenu envoyé, jamais le contenu).
+- **Compromis assumé (assistant)** : dans le message *saisi par le patient*, les noms et identifiants CNAM sont
+  retirés mais **les dates sont conservées** (elles servent à demander un créneau) ; une date tapée par le patient
+  (y compris, s'il l'écrit, sa date de naissance) peut donc atteindre le modèle. Les identifiants de ressources
+  (créneau, praticien, rendez-vous) sont remplacés par des alias réversibles propres à la conversation
+  (`creneau-1`…), retraduits par le service avant l'appel MCP ; le modèle ne voit jamais d'UUID.
 - **Sorties structurées** et **traçabilité** : chaque constat cite un chemin `sourceRef` du contexte (vérifié).
 - **Moindre privilège** pour l'assistant : jeton obtenu par **échange de jeton RFC 8693** (client `svc-ai`,
   audience `svc-mcp`, portée `delegate-mcp`) ; le jeton du patient n'est jamais transmis au serveur MCP ; seuls
