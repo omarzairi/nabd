@@ -4,6 +4,7 @@
 
 pub mod auth;
 pub mod backoff;
+pub mod control;
 pub mod device;
 pub mod fleet;
 pub mod proto;
