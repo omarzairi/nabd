@@ -1,0 +1,8 @@
+# RESPIRATORY_DISTRESS — polypnée et désaturation (alerte RESPIRATORY_DISTRESS).
+# Cible du jeu de données pour la patiente 2 (BPCO, échelle SpO2 n°2) ; profil générique pour les autres.
+scenario: RESPIRATORY_DISTRESS
+label: Détresse respiratoire
+onsetSeconds: 20
+genericTarget: {heartRate: 112, respiratoryRate: 28, spo2: 89, temperature: 37.0}
+consciousness: ALERT
+onSupplementalOxygen: false

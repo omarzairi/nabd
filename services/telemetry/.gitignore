@@ -1,0 +1,7 @@
+# Build and test outputs
+/bin/
+/telemetry
+/telemetry.exe
+*.test
+*.out
+coverage.*

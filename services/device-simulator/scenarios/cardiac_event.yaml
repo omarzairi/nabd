@@ -1,0 +1,9 @@
+# CARDIAC_EVENT — tachycardie, chute de la pression systolique et de la SpO2 (alerte SUSPECTED_CARDIAC_EVENT).
+# Cible du jeu de données pour les patients 1 (infarctus) et 6 (droits fermés) ; ce profil générique sert aux
+# autres patients (champs absents = valeur de base). Montée linéaire de 20 s (contrat temporel testé côté telemetry).
+scenario: CARDIAC_EVENT
+label: Suspicion d'événement cardiaque
+onsetSeconds: 20
+genericTarget: {heartRate: 132, respiratoryRate: 24, spo2: 93, systolicBp: 95, diastolicBp: 60, temperature: 37.2}
+consciousness: ALERT
+onSupplementalOxygen: false
