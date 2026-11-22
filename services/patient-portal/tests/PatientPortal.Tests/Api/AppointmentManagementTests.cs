@@ -45,6 +45,32 @@ public sealed class AppointmentManagementTests(PortalApiFactory factory) : IClas
         Assert.Equal("TELECONSULTATION", body.GetProperty("mode").GetString());
         Assert.Equal(SlotStatus.Free, await SlotStatusAsync(SeedIds.FreeSlotBelhadjInPerson));
         Assert.Equal(SlotStatus.Booked, await SlotStatusAsync(SeedIds.FreeSlotBelhadjTele));
+
+        // R20: the move reaches the dashboard through the outbox (same transaction as the slot change).
+        await using var db = factory.CreateDbContext();
+        var moves = await db.OutboxMessages.Where(m => m.Type == OutboxMessageFactory.AppointmentRescheduledType).ToListAsync(Ct);
+        var move = Assert.Single(moves, m => m.Payload.Contains(id.ToString()));
+        var booking = await db.OutboxMessages.SingleAsync(m => m.Type == OutboxMessageFactory.AppointmentBookedType && m.Payload.Contains(id.ToString()), Ct);
+        Assert.Equal(OutboxMessageFactory.AppointmentsTopic, move.Topic);
+        Assert.Equal(SeedIds.Ahmed.ToString(), move.MessageKey);
+        Assert.Equal(booking.CorrelationId, move.CorrelationId);
+        var payload = JsonDocument.Parse(move.Payload).RootElement;
+        Assert.Equal(SeedIds.FreeSlotBelhadjTele.ToString(), payload.GetProperty("slotId").GetString());
+        Assert.Equal(SeedIds.FreeSlotBelhadjInPerson.ToString(), payload.GetProperty("previousSlotId").GetString());
+        Assert.Equal("patient", payload.GetProperty("rescheduledBy").GetString());
+    }
+
+    [Fact]
+    public async Task Updating_only_the_reason_publishes_no_reschedule_event()
+    {
+        var client = factory.ClientFor(TestUser.Patient(SeedIds.Youssef));
+        var (id, etag) = await BookAsync(client, SeedIds.Youssef, SeedIds.Slot(6));
+
+        var response = await client.SendJsonAsync(HttpMethod.Put, Appointment(id), Update(SeedIds.Slot(6), "TELECONSULTATION", "Motif précisé"), etag);
+
+        await ApiAssert.JsonBody(response, HttpStatusCode.OK, "Appointment");
+        await using var db = factory.CreateDbContext();
+        Assert.False(await db.OutboxMessages.AnyAsync(m => m.Type == OutboxMessageFactory.AppointmentRescheduledType && m.Payload.Contains(id.ToString()), Ct));
     }
 
     [Fact]

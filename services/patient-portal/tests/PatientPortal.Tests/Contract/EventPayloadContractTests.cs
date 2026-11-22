@@ -28,7 +28,7 @@ public sealed class EventPayloadContractTests(PortalApiFactory factory) : IClass
         await using var db = factory.CreateDbContext();
         var messages = await db.OutboxMessages.ToListAsync(Ct);
         Assert.Equal(
-            [OutboxMessageFactory.AmbulanceCancelledType, OutboxMessageFactory.AmbulanceDispatchedType, OutboxMessageFactory.AppointmentBookedType, OutboxMessageFactory.AppointmentCancelledType],
+            [OutboxMessageFactory.AmbulanceCancelledType, OutboxMessageFactory.AmbulanceDispatchedType, OutboxMessageFactory.AppointmentBookedType, OutboxMessageFactory.AppointmentCancelledType, OutboxMessageFactory.AppointmentRescheduledType],
             messages.Select(m => m.Type).Distinct().Order(StringComparer.Ordinal));
 
         foreach (var message in messages)
@@ -51,6 +51,9 @@ public sealed class EventPayloadContractTests(PortalApiFactory factory) : IClass
         var booked = await patient.PostJsonAsync(
             $"/api/v1/patients/{SeedIds.Ahmed}/appointments", $$"""{"slotId":"{{SeedIds.FreeSlotBelhadjInPerson}}","reason":"Suivi"}""", Guid.NewGuid().ToString());
         var appointmentId = JsonDocument.Parse(await booked.BodyAsync()).RootElement.GetProperty("id").GetString();
+        var moved = await patient.SendJsonAsync(
+            HttpMethod.Put, $"/api/v1/appointments/{appointmentId}", $$"""{"slotId":"{{SeedIds.FreeSlotBelhadjJ2}}","reason":"Suivi","mode":"IN_PERSON"}""", booked.ETag());
+        Assert.True(moved.IsSuccessStatusCode, $"PUT move failed: {(int)moved.StatusCode}");
         await patient.DeletePathAsync($"/api/v1/appointments/{appointmentId}?reason=Empêchement");
 
         var orchestrator = factory.ClientFor(TestUser.Orchestrator);

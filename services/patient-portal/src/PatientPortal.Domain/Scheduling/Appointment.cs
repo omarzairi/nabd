@@ -96,9 +96,11 @@ public sealed class Appointment : AggregateRoot
 
     /// <summary>
     /// Replaces the modifiable fields (<c>updateAppointment</c>). Moving to another slot frees the current one and
-    /// books the new one in the same unit of work.
+    /// books the new one in the same unit of work, and raises <see cref="AppointmentRescheduled"/> (ruling R20); a
+    /// change of reason or mode on the same slot raises nothing.
     /// </summary>
-    public void Reschedule(Slot currentSlot, Slot newSlot, string reason, ConsultationMode mode, DateTime now)
+    public void Reschedule(
+        Slot currentSlot, Slot newSlot, string reason, ConsultationMode mode, string? rescheduledBy, Guid eventId, DateTime now)
     {
         EnsureOwnSlot(currentSlot);
         ArgumentNullException.ThrowIfNull(newSlot);
@@ -110,7 +112,9 @@ public sealed class Appointment : AggregateRoot
         }
 
         EnsureModeMatches(newSlot, mode);
-        if (newSlot.Id != SlotId)
+        var moved = newSlot.Id != SlotId;
+        var (previousPractitionerId, previousSlotId, previousStart, previousEnd) = (PractitionerId, SlotId, Start, End);
+        if (moved)
         {
             if (Type == AppointmentType.Emergency)
             {
@@ -132,6 +136,14 @@ public sealed class Appointment : AggregateRoot
         Reason = reason;
         UpdatedAt = now;
         BumpVersion();
+
+        if (moved)
+        {
+            // Derived event: copies the booking correlationid (a seeded appointment has none: the move is a root).
+            Raise(new AppointmentRescheduled(
+                eventId, now, CorrelationId ?? eventId, Id, PatientId, PractitionerId, SlotId, Start, End,
+                previousPractitionerId, previousSlotId, previousStart, previousEnd, Type, Mode, Reason, rescheduledBy, InterventionId));
+        }
     }
 
     /// <summary>

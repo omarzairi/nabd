@@ -19,6 +19,7 @@ public static class OutboxMessageFactory
     public const string DispatchesTopic = "nabd.portal.dispatches.v1";
     public const string AppointmentBookedType = "tn.nabd.portal.appointment.booked.v1";
     public const string AppointmentCancelledType = "tn.nabd.portal.appointment.cancelled.v1";
+    public const string AppointmentRescheduledType = "tn.nabd.portal.appointment.rescheduled.v1";
     public const string AmbulanceDispatchedType = "tn.nabd.portal.ambulance.dispatched.v1";
     public const string AmbulanceCancelledType = "tn.nabd.portal.ambulance.cancelled.v1";
 
@@ -33,6 +34,9 @@ public static class OutboxMessageFactory
             AppointmentCancelled e => (AppointmentsTopic, AppointmentCancelledType, new AppointmentCancelledPayload(
                 e.AppointmentId, e.PatientId, e.PractitionerId, e.SlotId, e.Type, e.Reason, e.CancelledBy, e.InterventionId,
                 e.OccurredAt)),
+            AppointmentRescheduled e => (AppointmentsTopic, AppointmentRescheduledType, new AppointmentRescheduledPayload(
+                e.AppointmentId, e.PatientId, e.PractitionerId, e.SlotId, e.Start, e.End, e.PreviousPractitionerId, e.PreviousSlotId,
+                e.PreviousStart, e.PreviousEnd, e.Type, e.Mode, e.Reason, e.RescheduledBy, e.InterventionId, e.OccurredAt)),
             AmbulanceDispatched e => (DispatchesTopic, AmbulanceDispatchedType, new AmbulanceDispatchedPayload(
                 e.DispatchId, e.PatientId, e.AlertId, e.InterventionId, e.AmbulanceId, e.Priority, e.PickupAddress, e.Destination,
                 e.EtaMinutes, e.OccurredAt)),
@@ -96,6 +100,24 @@ public static class OutboxMessageFactory
         string? CancelledBy,
         Guid? InterventionId,
         DateTime CancelledAt);
+
+    private sealed record AppointmentRescheduledPayload(
+        Guid AppointmentId,
+        Guid PatientId,
+        Guid PractitionerId,
+        Guid SlotId,
+        DateTime Start,
+        DateTime End,
+        Guid PreviousPractitionerId,
+        Guid PreviousSlotId,
+        DateTime PreviousStart,
+        DateTime PreviousEnd,
+        AppointmentType Type,
+        ConsultationMode Mode,
+        string? Reason,
+        string? RescheduledBy,
+        Guid? InterventionId,
+        DateTime RescheduledAt);
 
     private sealed record AmbulanceDispatchedPayload(
         Guid DispatchId,

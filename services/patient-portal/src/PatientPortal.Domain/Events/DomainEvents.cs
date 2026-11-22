@@ -40,6 +40,27 @@ public sealed record AppointmentBooked(
     Guid? AlertId,
     Guid? InterventionId) : IDomainEvent;
 
+/// <summary><c>tn.nabd.portal.appointment.rescheduled.v1</c> (ruling R20): the appointment moved to another slot.</summary>
+public sealed record AppointmentRescheduled(
+    Guid EventId,
+    DateTime OccurredAt,
+    Guid CorrelationId,
+    Guid AppointmentId,
+    Guid PatientId,
+    Guid PractitionerId,
+    Guid SlotId,
+    DateTime Start,
+    DateTime End,
+    Guid PreviousPractitionerId,
+    Guid PreviousSlotId,
+    DateTime PreviousStart,
+    DateTime PreviousEnd,
+    AppointmentType Type,
+    ConsultationMode Mode,
+    string? Reason,
+    string? RescheduledBy,
+    Guid? InterventionId) : IDomainEvent;
+
 /// <summary><c>tn.nabd.portal.appointment.cancelled.v1</c>.</summary>
 public sealed record AppointmentCancelled(
     Guid EventId,
