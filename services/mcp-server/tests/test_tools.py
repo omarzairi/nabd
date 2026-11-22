@@ -336,6 +336,16 @@ async def test_every_tool_invocation_is_audited_without_personal_data(
     assert all("Trabelsi" not in r.getMessage() and not hasattr(r, "arguments") for r in audits)
 
 
+async def test_patient_id_comparison_ignores_uuid_spelling(
+    app: Starlette, make_token: TokenFactory, platform: FakePlatform
+) -> None:
+    portal_records(platform)
+    token = make_token(roles=["patient"], patient_id=AHMED_ID.upper())
+    async with mcp_client(app, token) as client:
+        result = await client.call_tool("get_patient_summary", {"patientId": AHMED_ID})
+    assert not result.is_error, text_of(result)
+
+
 async def test_audit_logs_only_well_formed_patient_identifiers(
     app: Starlette, make_token: TokenFactory, caplog: pytest.LogCaptureFixture
 ) -> None:
