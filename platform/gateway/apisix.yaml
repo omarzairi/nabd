@@ -41,10 +41,25 @@ x-plugins:
   cors: &cors
     allow_origins: "${{CORS_ALLOWED_ORIGINS}}"
     allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
-    allow_headers: "Authorization,Content-Type,Accept,Accept-Language,Idempotency-Key,If-Match,If-None-Match,traceparent,tracestate,X-Request-Id,SOAPAction"   # SOAPAction: raw SOAP 1.1 explorer (web)
-    expose_headers: "ETag,Location,Link,Retry-After,X-Request-Id,X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset"
+    # SOAPAction: raw SOAP 1.1 explorer (web). x-grpc-web, x-user-agent, grpc-timeout: gRPC-Web pre-flight, listed here
+    # as well so the answer does not depend on whether cors or grpc-web writes the pre-flight headers last.
+    allow_headers: "Authorization,Content-Type,Accept,Accept-Language,Idempotency-Key,If-Match,If-None-Match,traceparent,tracestate,X-Request-Id,SOAPAction,x-grpc-web,x-user-agent,grpc-timeout"
+    # grpc-status, grpc-message: gRPC-Web trailers sent as headers on trailers-only answers (errors).
+    expose_headers: "ETag,Location,Link,Retry-After,X-Request-Id,X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset,grpc-status,grpc-message"
     max_age: 600
     allow_credential: false                 # bearer tokens, no cookies
+
+  # Rate limiting of the authenticated API routes, one counter per caller: the key combines the client address with
+  # the bearer token already validated by openid-connect (which runs first), so in-network callers sharing one
+  # address (mcp-server, ai-copilot, a k6 container) no longer share one bucket. A combination with $remote_addr
+  # always resolves, so the key is never empty. The key holds the token: keep error_log_level above `info`, the
+  # level at which limit-count logs its key. Public routes, if they ever get a limit, keep `key: remote_addr`.
+  limit-per-caller: &limit_per_caller
+    key_type: var_combination
+    key: "$remote_addr $http_authorization"
+    policy: local
+    rejected_code: 429
+    show_limit_quota_header: true
 
   # API responses carry personal health data: no caching, no framing, no MIME sniffing, no referrer leak.
   api-headers: &api_headers
@@ -159,13 +174,9 @@ routes:
       openid-connect: *oidc
       cors: *cors
       limit-count:
+        <<: *limit_per_caller
         count: 600
         time_window: 60
-        key_type: var
-        key: remote_addr
-        policy: local
-        rejected_code: 429
-        show_limit_quota_header: true
       proxy-rewrite:
         regex_uri: ["^/api/portal/(.*)", "/api/$1"]
       response-rewrite: *api_headers
@@ -222,13 +233,9 @@ routes:
       openid-connect: *oidc
       cors: *cors
       limit-count:
+        <<: *limit_per_caller
         count: 60
         time_window: 60
-        key_type: var
-        key: remote_addr
-        policy: local
-        rejected_code: 429
-        show_limit_quota_header: true
       proxy-rewrite:
         regex_uri: ["^/api/ai/(.*)", "/$1"]
       response-rewrite: *api_headers
@@ -283,13 +290,9 @@ routes:
                   contains: { enum: [medecin, infirmier, admin] }
       cors: *cors
       limit-count:
+        <<: *limit_per_caller
         count: 120
         time_window: 60
-        key_type: var
-        key: remote_addr
-        policy: local
-        rejected_code: 429
-        show_limit_quota_header: true
       # The JSON request is validated at the edge (same facets as cnam.xsd) before any SOAP is built;
       # unknown properties are rejected so they can never shadow template helpers.
       request-validation:
