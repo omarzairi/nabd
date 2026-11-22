@@ -352,6 +352,23 @@ func TestRestoredEpisodeDoesNotRepeatTheAlert(t *testing.T) {
 	}
 }
 
+func TestOutOfOrderSnapshotsDoNotCountTowardsPersistence(t *testing.T) {
+	h := newHarness(t, domain.Spo2Scale1)
+	h.feed(normal, 3)
+	h.feed(with(normal, 85), 2)
+	latest := h.now
+	h.now = latest.Add(-7 * time.Second) // a late tick, older than the last evaluated one
+	h.evaluate(h.sample(domain.SpO2, 85))
+	h.now = latest
+	if len(h.raised) != 0 {
+		t.Fatalf("an out-of-order snapshot counted as the third sample: %+v", h.raised)
+	}
+	h.feed(with(normal, 85), 1)
+	if len(h.raised) != 1 {
+		t.Fatalf("want the alert on the third in-order sample, got %d", len(h.raised))
+	}
+}
+
 func TestSnapshotsWithoutTheTriggerVitalDoNotCountTowardsPersistence(t *testing.T) {
 	h := newHarness(t, domain.Spo2Scale1)
 	h.feed(normal, 3)

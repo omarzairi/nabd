@@ -120,6 +120,7 @@ type Engine struct {
 	consciousness   domain.Consciousness
 	consciousnessAt time.Time
 	counters        map[domain.AlertType]int
+	lastAt          time.Time // instant of the last evaluated snapshot
 
 	episodeOpen bool
 	episodeRisk domain.RiskLevel
@@ -186,8 +187,17 @@ func (e *Engine) Evidence(t domain.AlertType, at time.Time) []domain.VitalSample
 	return out
 }
 
-// Evaluate ingests one snapshot and returns the decision.
+// Evaluate ingests one snapshot and returns the decision. A snapshot older than the last evaluated one (late
+// delivery) updates nothing: persistence only counts measurements in chronological order.
 func (e *Engine) Evaluate(s Snapshot) Decision {
+	if !e.lastAt.IsZero() && s.At.Before(e.lastAt) {
+		d := Decision{News2: e.News2(e.lastAt)}
+		if e.episodeOpen {
+			d.ConfirmedRisk = e.episodeRisk
+		}
+		return d
+	}
+	e.lastAt = s.At
 	present := make(map[domain.VitalType]bool, len(s.Samples))
 	for _, sample := range s.Samples {
 		if prev, ok := e.latest[sample.Type]; !ok || !sample.EffectiveAt.Before(prev.EffectiveAt) {
