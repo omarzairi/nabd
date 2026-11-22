@@ -3,6 +3,7 @@
 //! follow a clinical scenario; a small admin REST API switches scenarios during the demonstration.
 
 pub mod backoff;
+pub mod device;
 pub mod fleet;
 pub mod proto;
 pub mod scenario;
