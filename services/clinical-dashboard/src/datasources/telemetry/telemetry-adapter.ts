@@ -36,7 +36,11 @@ export interface TelemetrySettings {
   concurrency?: number;
 }
 
-/** Protobuf enums carry the Buf prefix (VITAL_TYPE_SPO2); JSON and GraphQL use the bare value (SPO2). */
+/**
+ * Contract value of a protobuf enum number. The .proto values carry the Buf prefix (VITAL_TYPE_SPO2) but
+ * protobuf-es strips the shared prefix from the generated TypeScript members (VitalType.SPO2), so the enum's reverse
+ * mapping already yields the bare JSON / GraphQL value (SPO2). 0 (`*_UNSPECIFIED`) maps to null.
+ */
 const name = <E extends Record<number, string>>(enumeration: E, value: number): string | null =>
   value === 0 ? null : (enumeration[value] ?? null);
 
