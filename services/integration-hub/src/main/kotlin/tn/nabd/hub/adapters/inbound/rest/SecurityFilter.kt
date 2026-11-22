@@ -19,7 +19,11 @@ import java.util.UUID
  * Inbound HTTP filter: correlation id and trace context in the logging context, then bearer-token authentication
  * of every request except the health probes (defence in depth: the gateway has already validated the token).
  */
-class SecurityFilter(private val tokens: TokenVerifier) : OncePerRequestFilter() {
+class SecurityFilter(
+    private val tokens: TokenVerifier,
+    /** Largest request body accepted, in bytes (checked after authentication, before anything is parsed). */
+    private val maxBodyBytes: Long = DEFAULT_MAX_BODY_BYTES,
+) : OncePerRequestFilter() {
 
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -34,8 +38,12 @@ class SecurityFilter(private val tokens: TokenVerifier) : OncePerRequestFilter()
                     ?: throw AuthenticationException("Le jeton d'accès est absent, expiré ou invalide.")
                 request.setAttribute(PRINCIPAL_ATTRIBUTE, tokens.verify(token))
             }
-            chain.doFilter(request, response)
+            // Declared length first; bodies without Content-Length (chunked) are bounded while they are read.
+            if (request.contentLengthLong > maxBodyBytes) throw PayloadTooLargeException(maxBodyBytes)
+            chain.doFilter(BoundedBodyRequest(request, maxBodyBytes), response)
         } catch (e: AuthenticationException) {
+            write(response, HttpErrors.render(HttpErrors.of(e, 0, log), request.requestURI))
+        } catch (e: PayloadTooLargeException) {
             write(response, HttpErrors.render(HttpErrors.of(e, 0, log), request.requestURI))
         } finally {
             MDC.remove("correlation_id")
@@ -53,6 +61,7 @@ class SecurityFilter(private val tokens: TokenVerifier) : OncePerRequestFilter()
     }
 
     companion object {
+        const val DEFAULT_MAX_BODY_BYTES = 1_048_576L
         const val CORRELATION_HEADER = "X-Correlation-Id"
         const val PRINCIPAL_ATTRIBUTE = "nabd.principal"
 
@@ -64,4 +73,44 @@ class SecurityFilter(private val tokens: TokenVerifier) : OncePerRequestFilter()
             return principal
         }
     }
+}
+
+/** The request body exceeds the configured limit (HTTP 413). An I/O error so that body readers stop at once. */
+class PayloadTooLargeException(val maxBytes: Long) :
+    java.io.IOException("Le corps de la requête dépasse la taille maximale autorisée ($maxBytes octets).")
+
+/** Request whose body cannot be read beyond [maxBytes], whatever its declared length (chunked bodies included). */
+private class BoundedBodyRequest(request: HttpServletRequest, private val maxBytes: Long) :
+    jakarta.servlet.http.HttpServletRequestWrapper(request) {
+
+    private val bounded by lazy { BoundedInputStream(request.inputStream, maxBytes) }
+
+    override fun getInputStream(): jakarta.servlet.ServletInputStream = bounded
+
+    override fun getReader(): java.io.BufferedReader =
+        java.io.BufferedReader(java.io.InputStreamReader(bounded, characterEncoding ?: "UTF-8"))
+}
+
+private class BoundedInputStream(
+    private val delegate: jakarta.servlet.ServletInputStream,
+    private val maxBytes: Long,
+) : jakarta.servlet.ServletInputStream() {
+
+    private var count = 0L
+
+    override fun read(): Int = delegate.read().also { if (it >= 0) advance(1) }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+        delegate.read(buffer, offset, length).also { if (it > 0) advance(it.toLong()) }
+
+    private fun advance(bytes: Long) {
+        count += bytes
+        if (count > maxBytes) throw PayloadTooLargeException(maxBytes)
+    }
+
+    override fun isFinished(): Boolean = delegate.isFinished
+
+    override fun isReady(): Boolean = delegate.isReady
+
+    override fun setReadListener(listener: jakarta.servlet.ReadListener?) = delegate.setReadListener(listener)
 }
