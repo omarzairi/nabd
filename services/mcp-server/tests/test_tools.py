@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 import httpx2
@@ -11,7 +12,16 @@ from mcp.shared.exceptions import MCPError
 from starlette.applications import Starlette
 
 from app.tools import TOOL_NAMES
-from tests.conftest import AHMED_ID, BELHADJ_ID, FATMA_ID, SLOT_ID, FakePlatform, TokenFactory, mcp_client
+from tests.conftest import (
+    AHMED_ID,
+    BELHADJ_ID,
+    FATMA_ID,
+    REPO_ROOT,
+    SLOT_ID,
+    FakePlatform,
+    TokenFactory,
+    mcp_client,
+)
 
 PORTAL = "/api/portal/v1"
 
@@ -316,6 +326,35 @@ async def test_closed_rights_are_explained(app: Starlette, make_token: TokenFact
     assert result.structured_content["status"] == "CLOSED"
     [request] = platform.gateway_requests
     assert request.headers["content-type"] == "application/fhir+json"
+
+
+def _xsd_prestation_types() -> list[str]:
+    """`TypePrestation` of the CNAM contract (contracts/wsdl/cnam.xsd)."""
+    source = (REPO_ROOT / "contracts" / "wsdl" / "cnam.xsd").read_text(encoding="utf-8")
+    block = re.search(r'<xs:simpleType name="TypePrestation">(.*?)</xs:simpleType>', source, re.DOTALL)
+    assert block is not None
+    return re.findall(r'<xs:enumeration value="([^"]+)"', block.group(1))
+
+
+def _hub_prestation_types() -> list[str]:
+    """CNAM codes of the hub's `PrestationType` (the codes its FHIR mapper accepts)."""
+    vocabulary = REPO_ROOT / "services" / "integration-hub" / "src" / "main" / "kotlin" / "tn" / "nabd" / "hub"
+    source = (vocabulary / "domain" / "Vocabulary.kt").read_text(encoding="utf-8")
+    block = re.search(r"enum class PrestationType\b.*?\{(.*?)\}", source, re.DOTALL)
+    assert block is not None
+    return re.findall(r'\w+\("([A-Z_]+)"\)', block.group(1))
+
+
+async def test_coverage_tool_advertises_exactly_the_hub_prestation_types(
+    app: Starlette, make_token: TokenFactory
+) -> None:
+    token = make_token(roles=["medecin"])
+    async with mcp_client(app, token) as client:
+        tools = await client.list_tools()
+    [tool] = [t for t in tools.tools if t.name == "check_cnam_coverage"]
+    advertised = tool.input_schema["properties"]["prestationType"]["enum"]
+    assert advertised == _hub_prestation_types()
+    assert advertised == _xsd_prestation_types()
 
 
 async def test_every_tool_invocation_is_audited_without_personal_data(
