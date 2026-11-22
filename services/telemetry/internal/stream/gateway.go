@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	telemetryv1 "github.com/nabd/platform/services/telemetry/gen/nabd/telemetry/v1"
@@ -54,6 +55,10 @@ func (g *Gateway) Connect(stream telemetryv1.DeviceGateway_ConnectServer) error 
 		session.Close(context.WithoutCancel(ctx))
 		log.InfoContext(ctx, "device session closed")
 	}()
+	// Flush the response headers now: some clients (tonic) wait for them before streaming their measurements.
+	if err := stream.SendHeader(metadata.MD{}); err != nil {
+		return err
+	}
 	if err := send(stream, initial); err != nil {
 		return err
 	}
