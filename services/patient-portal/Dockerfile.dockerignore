@@ -1,0 +1,11 @@
+# BuildKit reads <Dockerfile>.dockerignore: the context is the repository root, only these files are sent.
+**
+!contracts/openapi/patient-portal.v1.yaml
+!contracts/seed/seed-data.yaml
+!services/patient-portal/global.json
+!services/patient-portal/nuget.config
+!services/patient-portal/Directory.Build.props
+!services/patient-portal/Directory.Packages.props
+!services/patient-portal/src/**
+services/patient-portal/src/**/bin/
+services/patient-portal/src/**/obj/
