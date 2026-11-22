@@ -112,6 +112,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithPerRPCCredentials(auth.PerRPC{Source: tokens}),
 		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+		grpc.WithUnaryInterceptor(auth.InvalidateOnUnauthenticated(tokens)),
 	)
 	if err != nil {
 		return fmt.Errorf("coverage gRPC client: %w", err)
