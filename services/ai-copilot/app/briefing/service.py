@@ -80,7 +80,14 @@ class BriefingService:
             return None, "timeout"
         except LlmError as error:
             self._breaker.record_failure()
-            _log.warning("fiche LLM inutilisable, repli par règles", extra={"reason": error.reason})
+            _log.warning(
+                "fiche LLM inutilisable, repli par règles",
+                extra={
+                    "reason": error.reason,
+                    "error_class": error.error_class or type(error).__name__,
+                    "http_status": error.status,
+                },
+            )
             return None, error.reason
         except ValidationError:
             self._breaker.record_failure()

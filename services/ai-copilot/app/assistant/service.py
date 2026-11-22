@@ -161,7 +161,14 @@ class AssistantService:
                     text = await self._loop(conversation_llm, turn)
                 except (LlmError, TimeoutError) as error:
                     self._breaker.record_failure()
-                    _log.warning("assistant LLM inutilisable, repli par règles", extra={"reason": type(error).__name__})
+                    _log.warning(
+                        "assistant LLM inutilisable, repli par règles",
+                        extra={
+                            "reason": type(error).__name__,
+                            "error_class": getattr(error, "error_class", None) or type(error).__name__,
+                            "http_status": getattr(error, "status", None),
+                        },
+                    )
                     if turn.booked is not None:  # never leave a completed booking unconfirmed
                         return _Turn(text=_booking_confirmation(turn.booked), generated_by="RULES", tool_calls=records)
                 else:

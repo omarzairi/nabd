@@ -110,13 +110,19 @@ class AnthropicAdapter:
             ) as stream:
                 message = await stream.get_final_message()
         except anthropic.RateLimitError as error:
-            raise LlmError("limite de débit de l'API Claude atteinte") from error
+            raise LlmError(
+                "limite de débit de l'API Claude atteinte", status=error.status_code, error_class=type(error).__name__
+            ) from error
         except anthropic.APIStatusError as error:
-            raise LlmError(f"erreur de l'API Claude (HTTP {error.status_code})") from error
+            raise LlmError(
+                f"erreur de l'API Claude (HTTP {error.status_code})",
+                status=error.status_code,
+                error_class=type(error).__name__,
+            ) from error
         except anthropic.APIConnectionError as error:
-            raise LlmError("API Claude injoignable") from error
+            raise LlmError("API Claude injoignable", error_class=type(error).__name__) from error
         except anthropic.APIError as error:
-            raise LlmError("réponse inattendue de l'API Claude") from error
+            raise LlmError("réponse inattendue de l'API Claude", error_class=type(error).__name__) from error
         if message.stop_reason == "refusal":
             category = message.stop_details.category if message.stop_details else None
             raise LlmRefusal("le modèle a décliné la demande", category=category)

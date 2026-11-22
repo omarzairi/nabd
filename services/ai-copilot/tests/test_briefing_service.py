@@ -194,6 +194,16 @@ def test_every_rules_source_ref_resolves_in_the_context(pseudonymizer: Pseudonym
     assert all(f.source_ref in context.source_refs for f in sheet.findings)
 
 
+async def test_llm_failures_are_logged_with_status_and_error_class(
+    pseudonymizer: Pseudonymizer, caplog: pytest.LogCaptureFixture
+) -> None:
+    error = LlmError("surcharge", status=529, error_class="OverloadedError")
+    with caplog.at_level("WARNING"):
+        await _service(pseudonymizer, primary=FakeProvider(error=error)).create(_request())
+    [record] = [r for r in caplog.records if getattr(r, "http_status", None) == 529]
+    assert getattr(record, "error_class", None) == "OverloadedError"
+
+
 async def test_an_unexpected_adapter_crash_still_yields_the_rules_fiche(pseudonymizer: Pseudonymizer) -> None:
     response = await _service(pseudonymizer, primary=FakeProvider(error=RuntimeError("bug"))).create(_request())
     assert response.generated_by == "RULES"

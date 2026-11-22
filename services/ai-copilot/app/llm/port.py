@@ -65,6 +65,11 @@ class LlmError(Exception):
 
     reason = "error"
 
+    def __init__(self, message: str, *, status: int | None = None, error_class: str | None = None) -> None:
+        super().__init__(message)
+        self.status = status  # HTTP status of the provider, when there was one
+        self.error_class = error_class  # class of the underlying SDK/transport error, for the logs
+
 
 class LlmUnavailable(LlmError):
     """No model is configured or reachable (e.g. missing API key)."""
