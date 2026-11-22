@@ -428,23 +428,78 @@ func TestFalseAlarmAfterEscalation_StillCompensates(t *testing.T) {
 	h.env.AssertNumberOfCalls(t, "CancelAmbulanceDispatch", 1)
 }
 
-func TestStepFailureAfterBooking_CompensatesInReverseOrderAndFails(t *testing.T) {
+// Ruling R14 (patient safety): a technical failure of a NON-care step never undoes dispatched
+// care. Compensations run only on an explicit clinical decision (falseAlarm).
+func TestSheetPublicationFailure_NeverCancelsTheAmbulanceAndTheProcessGoesOn(t *testing.T) {
 	h := newHarness(t).nominal()
 	h.publishSheetErr = errors.New("dashboard indisponible")
+	h.acknowledgeAfter(30 * time.Second)
+
+	res, err := h.run(highRiskAlert())
+	require.NoError(t, err)
+
+	assert.Equal(t, domain.OutcomeCompleted, res.Outcome)
+	assert.Equal(t, dispatchID, res.AmbulanceDispatchID)
+	assert.Empty(t, res.Compensations)
+	h.env.AssertNumberOfCalls(t, "PublishSheet", workflow.PublishSheetMaxAttempts)
+	h.env.AssertNotCalled(t, "CancelAmbulanceDispatch", mock.Anything, mock.Anything)
+	h.env.AssertNumberOfCalls(t, "IssueCareSheet", 1)
+
+	trail := h.trail()
+	assert.Contains(t, trail, "SHEET_PUBLISHED:FAILED")
+	assert.NotContains(t, trail, "COMPENSATING:STARTED")
+	assert.NotContains(t, trail, "AMBULANCE_DISPATCH:COMPENSATED")
+	assert.Less(t, indexOf(trail, "SHEET_PUBLISHED:FAILED"), indexOf(trail, "AWAITING_ACK:STARTED"))
+	assert.Equal(t, "COMPLETED:COMPLETED", trail[len(trail)-1])
+
+	degraded := h.event(domain.StepSheetPublished, domain.StepStatusFailed)
+	assert.Equal(t, domain.StatusInProgress, degraded.Status, "degraded, not failed")
+	assert.Equal(t, true, degraded.Attributes["degraded"])
+	require.Len(t, h.done, 1)
+	assert.Equal(t, domain.OutcomeCompleted, h.done[0].Outcome)
+	assert.Empty(t, h.done[0].Compensations)
+}
+
+func TestSheetPublicationFailure_StillEscalatesWhenNobodyAcknowledges(t *testing.T) {
+	h := newHarness(t).nominal()
+	h.publishSheetErr = errors.New("dashboard indisponible")
+	h.acknowledgeAfter(10 * time.Minute)
+
+	res, err := h.run(highRiskAlert())
+	require.NoError(t, err)
+
+	assert.True(t, res.Escalated)
+	assert.Equal(t, domain.OutcomeCompleted, res.Outcome)
+	assert.Contains(t, h.trail(), "ESCALATED:COMPLETED")
+	h.env.AssertNotCalled(t, "CancelAmbulanceDispatch", mock.Anything, mock.Anything)
+}
+
+func TestSheetPublicationFailure_FalseAlarmStillCompensates(t *testing.T) {
+	h := newHarness(t).nominal()
+	h.publishSheetErr = errors.New("dashboard indisponible")
+	h.falseAlarmAfter(time.Minute)
+
+	res, err := h.run(highRiskAlert())
+	require.NoError(t, err)
+
+	assert.Equal(t, domain.OutcomeFalseAlarm, res.Outcome)
+	assert.Equal(t, []domain.Compensation{domain.CompensationAmbulanceCancelled}, res.Compensations)
+	h.env.AssertNumberOfCalls(t, "CancelAmbulanceDispatch", 1)
+}
+
+// An operator cancelling the workflow is not a clinical decision either: care stays dispatched.
+func TestWorkflowCancellation_DoesNotCancelTheAmbulance(t *testing.T) {
+	h := newHarness(t).nominal()
+	h.env.RegisterDelayedCallback(h.env.CancelWorkflow, 30*time.Second)
 
 	_, err := h.run(highRiskAlert())
 	require.Error(t, err)
-	assert.ErrorContains(t, err, "SHEET_PUBLISHED")
 
-	h.env.AssertNumberOfCalls(t, "CancelAmbulanceDispatch", 1)
-	h.env.AssertNotCalled(t, "IssueCareSheet", mock.Anything, mock.Anything)
-	trail := h.trail()
-	assert.Contains(t, trail, "SHEET_PUBLISHED:FAILED")
-	assert.Contains(t, trail, "AMBULANCE_DISPATCH:COMPENSATED")
-	assert.Equal(t, domain.StatusFailed, h.events[len(h.events)-1].Status)
+	h.env.AssertNotCalled(t, "CancelAmbulanceDispatch", mock.Anything, mock.Anything)
+	assert.NotContains(t, h.trail(), "COMPENSATING:STARTED")
 	require.Len(t, h.done, 1)
 	assert.Equal(t, domain.OutcomeFailed, h.done[0].Outcome)
-	assert.Equal(t, []domain.Compensation{domain.CompensationAmbulanceCancelled}, h.done[0].Compensations)
+	assert.Empty(t, h.done[0].Compensations)
 }
 
 func TestDispatchRefused_FailsWithoutCompensation(t *testing.T) {
