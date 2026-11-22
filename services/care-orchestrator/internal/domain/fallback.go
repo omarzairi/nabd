@@ -15,6 +15,18 @@ var riskLabels = map[RiskLevel]string{
 	RiskHigh:      "risque élevé",
 }
 
+// alertLabels gives the French label of each alert type (the sheet is read by physicians: no raw
+// enum value in the text).
+var alertLabels = map[AlertType]string{
+	AlertTachycardia:           "tachycardie",
+	AlertBradycardia:           "bradycardie",
+	AlertHypoxemia:             "hypoxémie",
+	AlertRespiratoryDistress:   "détresse respiratoire",
+	AlertFall:                  "chute",
+	AlertSuspectedCardiacEvent: "suspicion d'événement cardiaque",
+	AlertNews2Threshold:        "seuil NEWS2 dépassé",
+}
+
 var routingLabels = map[RoutingDecision]string{
 	RoutingAmbulance:            "ambulance",
 	RoutingEmergencyAppointment: "téléconsultation d'urgence",
@@ -47,7 +59,11 @@ func FallbackSheet(alert Alert, patient *PatientContext, coverage CoverageStatus
 		GeneratedAt:       at,
 	}
 
-	summary := fmt.Sprintf("Alerte %s, %s.", alert.Type, riskLabels[alert.Risk])
+	alertLabel, ok := alertLabels[alert.Type]
+	if !ok {
+		alertLabel = "alerte clinique"
+	}
+	summary := fmt.Sprintf("Alerte : %s, %s.", alertLabel, riskLabels[alert.Risk])
 	if alert.News2 != nil {
 		summary += fmt.Sprintf(" NEWS2 = %d", alert.News2.Total)
 		if red, ok := news2Labels[alert.News2.RedParameter]; ok {

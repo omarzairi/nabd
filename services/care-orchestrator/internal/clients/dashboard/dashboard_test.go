@@ -64,7 +64,7 @@ func publishInput() activities.PublishSheetInput {
 		Coverage:       domain.CoverageClosed,
 		DispatchID:     "0190a000-0000-7000-8006-000000000001",
 		Sheet: domain.Sheet{
-			Summary: "Alerte SUSPECTED_CARDIAC_EVENT, risque élevé.", Source: domain.BriefingRules,
+			Summary: "Alerte : suspicion d'événement cardiaque, risque élevé.", Source: domain.BriefingRules,
 			Findings:        []domain.Finding{{Statement: "Fréquence cardiaque 132/min (3 points NEWS2).", SourceRef: "news2.components.PULSE"}},
 			Recommendations: []string{"Réponse d'urgence."}, Allergies: []string{"Pénicilline (sévère)"},
 			CurrentTreatments: nil,
@@ -91,7 +91,7 @@ func TestPublishSheet_SendsTypedMutation(t *testing.T) {
 		"ambulanceDispatchId": "0190a000-0000-7000-8006-000000000001",
 		"appointmentId":       nil,
 		"sheet": map[string]any{
-			"summary": "Alerte SUSPECTED_CARDIAC_EVENT, risque élevé.",
+			"summary": "Alerte : suspicion d'événement cardiaque, risque élevé.",
 			"source":  "RULES",
 			"model":   nil,
 			"findings": []any{
