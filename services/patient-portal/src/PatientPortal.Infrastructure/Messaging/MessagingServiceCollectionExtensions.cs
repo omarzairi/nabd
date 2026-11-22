@@ -24,6 +24,7 @@ public static class MessagingServiceCollectionExtensions
             sp.GetRequiredService<ILogger<KafkaEventPublisher>>()));
         services.AddScoped<OutboxProcessor>();
         services.AddHostedService<OutboxRelayService>();
+        services.AddHostedService<OutboxJanitorService>();
         return services;
     }
 }

@@ -168,6 +168,9 @@ internal static class PortalModel
             e.Property(m => m.CorrelationId).HasMaxLength(64);
             e.Property(m => m.LastError).HasMaxLength(1000);
             e.HasIndex(m => m.CreatedAt).HasFilter("published_at IS NULL").HasDatabaseName("ix_outbox_messages_pending");
+
+            // Per-key head-of-line check of the relay (is the head of this patient's queue parked or backing off?).
+            e.HasIndex(m => m.MessageKey).HasFilter("published_at IS NULL").HasDatabaseName("ix_outbox_messages_pending_key");
         });
 
         model.Entity<IdempotencyRecord>(e =>
