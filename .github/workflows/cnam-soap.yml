@@ -1,0 +1,41 @@
+name: cnam-soap
+
+on:
+  push:
+    branches: [main]
+    paths: ['services/cnam-soap/**', 'contracts/**', '.github/workflows/cnam-soap.yml']
+  pull_request:
+    paths: ['services/cnam-soap/**', 'contracts/**', '.github/workflows/cnam-soap.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/cnam-soap
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+          cache-dependency-path: services/cnam-soap/pom.xml
+      - run: sh ./mvnw -B -ntp verify
+
+  docker:
+    needs: lint-and-test
+    uses: ./.github/workflows/_docker-build.yml
+    with:
+      dockerfile: services/cnam-soap/Dockerfile
+      image: cnam-soap
