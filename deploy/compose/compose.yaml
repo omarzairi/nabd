@@ -412,7 +412,8 @@ services:
 
   # One-shot: generates the demo CNAM signing key pair once (PKCS#12 keystore for cnam-soap, PEM certificate for the
   # integration hub's XML-DSig verification) into the `cnam-signing` volume. Idempotent: an existing keystore is kept.
-  # Root only to hand both files to uid 10001 (the cnam-soap and integration-hub images); CHOWN is its only capability.
+  # Root only to hand both files to uid 10001 (the cnam-soap and integration-hub images); CHOWN and FOWNER are its only
+  # capabilities (FOWNER: `chmod` runs on files root no longer owns once they belong to uid 10001).
   cnam-signing-init:
     image: eclipse-temurin:25.0.5.1_2-jre-noble
     profiles: ["apps"]
@@ -425,6 +426,7 @@ services:
       - ALL
     cap_add:
       - CHOWN
+      - FOWNER
     environment:
       CNAM_SIGNING_KEYSTORE_PASSWORD: ${CNAM_SIGNING_KEYSTORE_PASSWORD:-nabd-demo-signing}
       CNAM_SIGNING_KEY_ALIAS: cnam-nabd-demo
