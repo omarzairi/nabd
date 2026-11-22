@@ -34,6 +34,7 @@ public static class ProblemCodes
     public const string PreconditionFailed = "PRECONDITION_FAILED";
     public const string PreconditionRequired = "PRECONDITION_REQUIRED";
     public const string RateLimited = "RATE_LIMITED";
+    public const string ConcurrentModification = "CONCURRENT_MODIFICATION";
     public const string InternalError = "INTERNAL_ERROR";
 }
 
@@ -58,6 +59,7 @@ public static class Problems
         [ProblemCodes.PreconditionFailed] = "Version périmée",
         [ProblemCodes.PreconditionRequired] = "Précondition requise",
         [ProblemCodes.RateLimited] = "Trop de requêtes",
+        [ProblemCodes.ConcurrentModification] = "Modification concurrente",
         [ProblemCodes.InternalError] = "Erreur interne",
         [DomainErrorCodes.SlotUnavailable] = "Créneau indisponible",
         [DomainErrorCodes.SlotModeMismatch] = "Modalité incompatible avec le créneau",
