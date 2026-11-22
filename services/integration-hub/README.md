@@ -156,3 +156,25 @@ Variables **supplémentaires** (absentes du bloc Compose, toutes facultatives) :
 - Une feuille « à régulariser » fabriquée par le hub ne valorise pas les médicaments (tarif connu de la CNAM seule)
   et n'a pas de représentation SOAP/XML dans le laboratoire.
 - Le magasin des lettres mortes est en mémoire et n'est pas exposé par une API (ADR-003).
+
+## Compléments (revue de la tâche 5)
+
+- **Chemin d'urgence** : sur `CheckCoverage` / `$check`, toute panne technique de la CNAM est réessayable — y
+  compris une faute SOAP sans `cnamFault` (faute `Server`, rejet WS-Security), une réponse non conforme au schéma
+  ou une page d'erreur : gRPC `UNAVAILABLE` (`ErrorInfo.reason = CNAM_PROTOCOL_ERROR`), HTTP `503` + `Retry-After`.
+  `$check` répond aussi `503` en cas de délai dépassé (gRPC : `DEADLINE_EXCEEDED`). Les erreurs HTTP sans faute
+  métier comptent pour le disjoncteur, qui repasse seul à l'état semi-ouvert (la disponibilité se rétablit sans trafic).
+- **Patient inconnu de la plateforme** : une seule raison sur tous les protocoles, `PATIENT_NOT_FOUND`
+  (`ErrorInfo.reason`, `Problem.code`, `OperationOutcome.issue.details`, système
+  `https://nabd.tn/fhir/CodeSystem/hub-code-erreur`). `ASSURE_INCONNU` reste le code de la CNAM (assuré inconnu d'elle).
+- **Taille des requêtes** : corps limité à 1 Mio (après authentification), y compris en transfert par blocs → `413`.
+- **Délai gRPC** : l'appel SOAP ne dépasse jamais le délai restant de l'appelant ; chaque appel gRPC est servi
+  sur un fil virtuel. Chaque tentative de réessai porte un nouvel en-tête WS-Security (nonce, horodatage).
+- Les points d'accès FHIR acceptent aussi `Accept: application/json` (réponse en `application/fhir+json`).
+
+Écarts connus, non traités ici :
+
+- `GET /fhir/Patient/{patientId}` ne renvoie pas l'identifiant plateforme dans `Patient.identifier`
+  (système `https://nabd.tn/fhir/sid/patient-id`, `mapping-portal.md` §2) : seul l'identifiant unique CNAM y figure.
+- Le certificat de signature de la CNAM (`CNAM_SIGNING_CERT_PATH`) n'est pas câblé dans Compose (tâches 11/12).
+- L'en-tête WS-Security n'a pas été validé par WSS4J hors conteneur (test non écrit) : voir la phase conteneur.
