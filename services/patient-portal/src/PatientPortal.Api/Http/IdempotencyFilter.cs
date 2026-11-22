@@ -1,7 +1,7 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using PatientPortal.Api.Security;
 using PatientPortal.Domain.Common;
 using PatientPortal.Infrastructure.Idempotency;
@@ -61,7 +61,7 @@ public sealed class IdempotencyFilter(IIdempotencyStore store) : IEndpointFilter
         return result;
     }
 
-    /// <summary>SHA-256 of method, path and the canonical (minified) JSON body.</summary>
+    /// <summary>SHA-256 of method, path and the canonical JSON body (minified, object members sorted).</summary>
     internal static async Task<string> FingerprintAsync(HttpRequest request)
     {
         request.EnableBuffering();
@@ -75,7 +75,7 @@ public sealed class IdempotencyFilter(IIdempotencyStore store) : IEndpointFilter
         string canonical;
         try
         {
-            canonical = JsonNode.Parse(body)?.ToJsonString() ?? "null";
+            canonical = CanonicalJson(body);
         }
         catch (JsonException)
         {
@@ -84,5 +84,51 @@ public sealed class IdempotencyFilter(IIdempotencyStore store) : IEndpointFilter
 
         var material = $"{request.Method}\n{request.Path}\n{canonical}";
         return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(material)));
+    }
+
+    /// <summary>
+    /// Canonical form of a JSON document: no insignificant whitespace and object members in ordinal order, so two
+    /// bodies that mean the same thing (a client re-serialising its retry) get the same fingerprint. Array order is
+    /// significant and kept.
+    /// </summary>
+    internal static string CanonicalJson(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            WriteCanonical(writer, document.RootElement);
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    private static void WriteCanonical(Utf8JsonWriter writer, JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Object:
+                writer.WriteStartObject();
+                foreach (var member in element.EnumerateObject().OrderBy(m => m.Name, StringComparer.Ordinal))
+                {
+                    writer.WritePropertyName(member.Name);
+                    WriteCanonical(writer, member.Value);
+                }
+
+                writer.WriteEndObject();
+                break;
+            case JsonValueKind.Array:
+                writer.WriteStartArray();
+                foreach (var item in element.EnumerateArray())
+                {
+                    WriteCanonical(writer, item);
+                }
+
+                writer.WriteEndArray();
+                break;
+            default:
+                element.WriteTo(writer);
+                break;
+        }
     }
 }

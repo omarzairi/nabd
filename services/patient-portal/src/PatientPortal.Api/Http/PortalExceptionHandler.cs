@@ -1,12 +1,16 @@
 using Microsoft.AspNetCore.Diagnostics;
 using PatientPortal.Domain.Application;
 using PatientPortal.Domain.Common;
+using PatientPortal.Infrastructure.Persistence;
 
 namespace PatientPortal.Api.Http;
 
 /// <summary>Maps application and domain exceptions to problem+json (RFC 9457), never leaking internals.</summary>
 public sealed class PortalExceptionHandler(ILogger<PortalExceptionHandler> logger) : IExceptionHandler
 {
+    private const string ConcurrentModificationDetail =
+        "La ressource a été modifiée en même temps par une autre requête. Relisez-la puis réessayez.";
+
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(httpContext);
@@ -27,6 +31,12 @@ public sealed class PortalExceptionHandler(ILogger<PortalExceptionHandler> logge
             ForbiddenException e => (403, ProblemCodes.Forbidden, e.Message, null),
             PreconditionFailedException e => (412, ProblemCodes.PreconditionFailed, e.Message, null),
             BusinessRuleException e => (409, e.Code, e.Message, null),
+
+            // A race the use case could not resolve (retries exhausted) or a PostgreSQL deadlock / serialization
+            // failure: the client's request is valid and may be retried, it is a conflict, not a server fault.
+            ConcurrencyConflictException => (409, ProblemCodes.ConcurrentModification, ConcurrentModificationDetail, null),
+            _ when DatabaseConflicts.IsSerializationFailure(exception) =>
+                (409, ProblemCodes.ConcurrentModification, ConcurrentModificationDetail, null),
             _ => (500, ProblemCodes.InternalError, "Une erreur inattendue est survenue.", null),
         };
 

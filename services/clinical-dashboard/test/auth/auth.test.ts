@@ -10,7 +10,7 @@ import {
 } from '../../src/auth/policies.js';
 import { DomainError } from '../../src/domain/errors.js';
 import { AHMED, FATMA } from '../fixtures.js';
-import { AUDIENCE, ISSUER, issueToken, testVerifier, tokens } from '../support/tokens.js';
+import { AUDIENCE, ISSUER, issueToken, testKeys, testVerifier, tokens } from '../support/tokens.js';
 
 const request = (token?: string): Request =>
   new Request('http://localhost/graphql', { headers: token ? { authorization: `Bearer ${token}` } : {} });
@@ -63,6 +63,23 @@ describe('JWT authentication (Keycloak realm nabd)', () => {
     });
     expect(await codeOf(verifier.verify(await tokens.medecin()))).toBe('UPSTREAM_UNAVAILABLE');
     expect(logged).toEqual(['identity provider keys unavailable: token cannot be validated']);
+  });
+
+  it('does not report a claim-mapping failure as an identity-provider outage', async () => {
+    const logged: string[] = [];
+    const bug = new TypeError('claim mapping bug');
+    const verifier = new JoseTokenVerifier({
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      keys: testKeys,
+      logger: { error: (_details, message) => void logged.push(message) },
+      mapClaims: () => {
+        throw bug;
+      },
+    });
+
+    await expect(verifier.verify(await tokens.medecin())).rejects.toBe(bug);
+    expect(logged).toEqual([]);
   });
 
   it('rejects a malformed Authorization header', async () => {

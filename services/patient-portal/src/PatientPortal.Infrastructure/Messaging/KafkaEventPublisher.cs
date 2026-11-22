@@ -21,14 +21,14 @@ public sealed class KafkaEventPublisher : IEventPublisher, IDisposable
     public KafkaEventPublisher(string bootstrapServers, ILogger<KafkaEventPublisher> logger)
     {
         _producer = new Lazy<IProducer<string, byte[]>>(() => new ProducerBuilder<string, byte[]>(new ProducerConfig
-            {
-                BootstrapServers = bootstrapServers,
-                ClientId = "patient-portal",
-                EnableIdempotence = true,
-                Acks = Acks.All,
-                MessageTimeoutMs = 15_000,
-                LingerMs = 5,
-            })
+        {
+            BootstrapServers = bootstrapServers,
+            ClientId = "patient-portal",
+            EnableIdempotence = true,
+            Acks = Acks.All,
+            MessageTimeoutMs = 15_000,
+            LingerMs = 5,
+        })
             .SetErrorHandler((_, error) => logger.LogWarning("Kafka producer error {Code}: {Reason}", error.Code, error.Reason))
             .Build());
     }

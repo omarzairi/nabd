@@ -46,4 +46,11 @@ public sealed class OutboxMessage
     public DateTime? NextAttemptAt { get; set; }
 
     public string? LastError { get; set; }
+
+    /// <summary>
+    /// Set when the message failed <see cref="OutboxOptions.MaxAttempts"/> times (poison message): the relay stops
+    /// retrying it and keeps the later events of the same key behind it until an operator replays it (clears the
+    /// column) or discards it.
+    /// </summary>
+    public DateTime? ParkedAt { get; set; }
 }
