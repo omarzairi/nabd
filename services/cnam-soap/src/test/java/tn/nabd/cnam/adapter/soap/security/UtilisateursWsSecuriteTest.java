@@ -37,6 +37,13 @@ class UtilisateursWsSecuriteTest {
     }
 
     @Test
+    void tout_type_autre_que_digest_est_traite_comme_texte_clair() throws Exception {
+        assertThat(motDePasseFourni("svc-hub", null)).isNull();
+        assertThat(motDePasseFourni("svc-hub", "urn:type-inconnu")).isNull();
+        assertThat(motDePasseFourni("svc-gateway", null)).isEqualTo("gateway-secret");
+    }
+
+    @Test
     void utilisateur_inconnu_ou_sans_mot_de_passe_ne_recoit_rien() throws Exception {
         assertThat(motDePasseFourni("svc-inconnu", WSS4JConstants.PASSWORD_DIGEST)).isNull();
         assertThat(motDePasseFourni("svc-desactive", WSS4JConstants.PASSWORD_DIGEST)).isNull();
