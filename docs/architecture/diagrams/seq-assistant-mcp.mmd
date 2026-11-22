@@ -1,0 +1,42 @@
+%% Séquence — assistant patient : IA, MCP et échange de jeton
+sequenceDiagram
+  autonumber
+  actor Pa as Patient
+  participant W as web
+  participant KC as Keycloak
+  participant G as api-gateway
+  participant A as ai-copilot
+  participant L as LlmProvider (Claude ou règles)
+  participant M as mcp-server
+  participant P as patient-portal
+
+  Pa->>W: connexion
+  W->>KC: Authorization Code + PKCE, portée delegate-ai
+  KC-->>W: jeton (aud : nabd-api, svc-ai)
+  Pa->>W: « Je voudrais un rendez-vous avec mon cardiologue »
+  W->>G: POST /api/ai/v1/assistant/messages + jeton patient
+  G->>A: requête (JWT validé à la périphérie)
+  A->>A: revalide le JWT, pseudonymise le contexte
+  A->>KC: échange de jeton (RFC 8693) vers le serveur MCP
+  KC-->>A: jeton délégué (même sujet, même patient_id)
+  A->>L: message + outils MCP autorisés pour un patient
+  L-->>A: appel d'outil find_available_slots
+  A->>M: MCP tools/call + jeton (aud : svc-mcp, portée delegate-mcp)
+  M->>M: vérifie l'audience et la portée, confine au patient_id
+  M->>KC: échange de jeton vers l'audience nabd-api
+  KC-->>M: jeton aval, jamais le jeton entrant
+  M->>G: GET /api/portal/... (créneaux)
+  G->>P: requête + jeton aval
+  P-->>M: créneaux disponibles
+  M-->>A: résultat de l'outil
+  A->>L: résultat
+  L-->>A: proposition de créneau
+  A-->>Pa: proposition, demande de confirmation
+  Pa->>A: confirmation
+  A->>M: book_appointment (Idempotency-Key déterministe)
+  M->>G: POST /api/portal/... (réservation)
+  G->>P: réservation au nom du patient
+  P-->>M: 201 Created
+  M-->>A: rendez-vous confirmé
+  A-->>Pa: confirmation
+  Note over A,L: modèle absent, refus, délai ou sortie invalide :<br/>bascule sur l'adaptateur de règles, l'assistant répond toujours

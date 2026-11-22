@@ -1,0 +1,48 @@
+%% Vue de déploiement — Docker Compose sur un poste de développement
+flowchart TB
+  user(["Navigateur, agent IA<br/>http://localhost:8000"])
+
+  subgraph host["Poste Windows 11 — Docker Desktop (WSL2, VM de 10 Go)"]
+    subgraph net["Réseau Docker « nabd »"]
+      subgraph core["Profil core (par défaut) — limites : environ 2,4 Go"]
+        gw["api-gateway<br/>APISIX 3.20.0 — 256 Mo<br/>port publié 8000"]
+        kc["keycloak 26.8.2 — 896 Mo"]
+        pg[("postgres 18.7 — 384 Mo<br/>127.0.0.1:5432")]
+        kafka[("kafka 4.4.0 natif — 512 Mo<br/>127.0.0.1:9094")]
+        temporal["temporal 1.10.1 — 384 Mo<br/>127.0.0.1:7233, UI 8233"]
+      end
+      subgraph apps["Profil apps — limites : environ 2,5 Go"]
+        jvm["cnam-soap :8081<br/>integration-hub :8082 / :9082<br/>512 Mo chacun"]
+        mid["patient-portal :8083<br/>clinical-dashboard :4000<br/>ai-copilot :8086<br/>mcp-server :8087<br/>256 Mo chacun"]
+        go["telemetry :9090 / :8084<br/>care-orchestrator :8085<br/>128 Mo chacun"]
+        small["device-simulator :8088<br/>web :8080<br/>64 Mo chacun"]
+      end
+      subgraph obs["Profil observability — 2 Go"]
+        lgtm["otel-lgtm 0.41.0<br/>Grafana 127.0.0.1:3000<br/>OTLP 4317 / 4318"]
+      end
+      subgraph tools["Profils tools et ai-local"]
+        kui["kafka-ui v1.5.0 — 384 Mo<br/>127.0.0.1:8090"]
+        oll["ollama 0.40.16 — 4 Go<br/>127.0.0.1:11434"]
+      end
+    end
+  end
+
+  user --> gw
+  gw --> kc
+  gw --> jvm
+  gw --> mid
+  gw --> go
+  gw --> small
+  apps --> pg
+  apps --> kafka
+  go --> temporal
+  apps -. OTLP .-> lgtm
+  gw -. OTLP .-> lgtm
+  kc --> pg
+
+  classDef svc fill:#1f6f8b,stroke:#0b3c5d,color:#fff
+  classDef infra fill:#e8eef2,stroke:#5c6068,color:#1b1f24
+  classDef person fill:#0b3c5d,stroke:#062436,color:#fff
+  class gw,kc,jvm,mid,go,small svc
+  class pg,kafka,temporal,lgtm,kui,oll infra
+  class user person

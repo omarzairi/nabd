@@ -1,0 +1,27 @@
+%% C4 niveau 1 — contexte du système Nabd
+flowchart TB
+  patient(["<b>Patient</b><br/>suivi à domicile, rendez-vous,<br/>ordonnances, assistant"])
+  soignant(["<b>Médecin / infirmier</b><br/>tableau de bord, alertes,<br/>fiches d'intervention"])
+  admin(["<b>Administrateur</b><br/>simulateur, explorateur SOAP,<br/>laboratoire de protocoles"])
+  agent(["<b>Agent IA externe</b><br/>Claude Desktop, Claude Code"])
+
+  nabd["<b>Nabd</b><br/>[Système logiciel]<br/>Plateforme d'hôpital connecté<br/>et de suivi de santé à domicile"]
+
+  capteurs["<b>Capteurs médicaux connectés</b><br/>[Système externe, simulé]<br/>constantes vitales, accéléromètre"]
+  cnam["<b>CNAM et DPI certifié</b><br/>[Système legacy, simulé]<br/>droits, feuilles de soins, historique"]
+  llm["<b>API Anthropic</b><br/>[Système externe, optionnel]<br/>modèle de langage"]
+
+  patient -- "HTTPS (navigateur)" --> nabd
+  soignant -- "HTTPS (navigateur)" --> nabd
+  admin -- "HTTPS (navigateur)" --> nabd
+  agent -- "MCP (Streamable HTTP, OAuth 2.1)" --> nabd
+  capteurs -- "gRPC bidirectionnel" --> nabd
+  nabd -- "SOAP + WS-Security" --> cnam
+  nabd -. "HTTPS, données pseudonymisées<br/>(repli par règles si indisponible)" .-> llm
+
+  classDef person fill:#0b3c5d,stroke:#062436,color:#fff
+  classDef system fill:#1f6f8b,stroke:#0b3c5d,color:#fff
+  classDef external fill:#8a8f98,stroke:#5c6068,color:#fff
+  class patient,soignant,admin,agent person
+  class nabd system
+  class capteurs,cnam,llm external

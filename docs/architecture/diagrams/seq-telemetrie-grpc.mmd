@@ -1,0 +1,31 @@
+%% Séquence — flux gRPC bidirectionnel, alerte et diffusion au navigateur
+sequenceDiagram
+  autonumber
+  participant S as device-simulator (Rust)
+  participant T as telemetry (Go)
+  participant DB as PostgreSQL (base telemetry)
+  participant K as Kafka
+  participant G as api-gateway
+  participant W as web (navigateur)
+
+  S->>T: DeviceGateway.Connect : ouverture du flux bidirectionnel + JWT
+  loop à chaque échantillon
+    S->>T: DeviceMessage : VitalSample ou MotionSample
+    T->>T: protovalidate, score NEWS2, automate de chute
+    T-->>S: ServerMessage : Ack
+    T->>K: lot de constantes (Protobuf) sur vitals.v1
+  end
+  W->>G: MonitoringService.WatchVitals (gRPC-Web)
+  G->>T: gRPC (HTTP/2)
+  T-->>W: flux de VitalSample (courbes en direct)
+
+  Note over T: dégradation confirmée sur plusieurs échantillons
+  T-->>S: ServerMessage : IncreaseSamplingRate
+  S->>T: échantillons plus fréquents
+  T->>DB: alerte + événement d'outbox (même transaction)
+  T->>K: alert.raised (CloudEvents, clé = patientId)
+  T-->>W: AlertService.SubscribeAlerts : Alert
+
+  Note over S,T: retour à la normale (hystérésis)
+  T-->>S: ServerMessage : RestoreSamplingRate
+  Note over S,T: coupure : le capteur se reconnecte et rejoue son tampon,<br/>la session est reprise côté serveur
