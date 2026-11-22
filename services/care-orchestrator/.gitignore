@@ -1,0 +1,6 @@
+# Binaires et artefacts de build
+/bin/
+/care-orchestrator
+/care-orchestrator.exe
+*.test
+*.out
