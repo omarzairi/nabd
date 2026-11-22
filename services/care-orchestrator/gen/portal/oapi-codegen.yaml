@@ -1,0 +1,11 @@
+package: portal
+output: portal/portal.gen.go
+generate:
+  client: true
+  models: true
+output-options:
+  include-operation-ids:
+    - bookEmergencyAppointment
+    - dispatchAmbulance
+    - cancelAmbulanceDispatch
+    - cancelAppointment

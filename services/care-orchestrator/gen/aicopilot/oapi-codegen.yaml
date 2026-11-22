@@ -1,0 +1,8 @@
+package: aicopilot
+output: aicopilot/aicopilot.gen.go
+generate:
+  client: true
+  models: true
+output-options:
+  include-operation-ids:
+    - createBriefing

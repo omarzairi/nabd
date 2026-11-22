@@ -1,0 +1,18 @@
+# Génération du client gRPC CoverageService (integration-hub) à partir du contrat partagé
+# `contracts/proto/nabd/coverage/v1/coverage.proto`. Commande : `go generate ./gen/...` (voir gen/generate.go).
+version: v2
+managed:
+  enabled: true
+  disable:
+    # Le module protovalidate garde son propre go_package (module Go publié par le Buf Schema Registry).
+    - module: buf.build/bufbuild/protovalidate
+  override:
+    - file_option: go_package_prefix
+      value: github.com/nabd/platform/services/care-orchestrator/gen/proto
+plugins:
+  - local: ["go", "tool", "protoc-gen-go"]
+    out: gen/proto
+    opt: paths=source_relative
+  - local: ["go", "tool", "protoc-gen-go-grpc"]
+    out: gen/proto
+    opt: paths=source_relative
