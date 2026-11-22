@@ -1,7 +1,9 @@
 # In-process tests: H2 in PostgreSQL mode runs the same Flyway migrations; seed read from the repository.
+# One database per Spring test context (random name): data written by one test class never leaks into another,
+# whatever the execution order.
 spring:
   datasource:
-    url: jdbc:h2:mem:cnam;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    url: jdbc:h2:mem:cnam-${random.uuid};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
     username: sa
     password: ""
 
