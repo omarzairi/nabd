@@ -79,7 +79,7 @@ autre corps, et `400` pour un curseur opaque fabriqué (ST202).
 
 | Variable | Défaut local | Rôle |
 |---|---|---|
-| `ASPNETCORE_URLS` | `http://+:8083` | Adresse d'écoute (compose : `http://+:8083`). |
+| `ASPNETCORE_HTTP_PORTS` / `ASPNETCORE_URLS` | `8083` / — | Port ou adresse d'écoute ; l'image fixe `ASPNETCORE_HTTP_PORTS=8083`, compose ne le redéfinit pas. |
 | `ConnectionStrings__Portal` | `Host=localhost;Port=5432;Database=portal;Username=portal` | Base PostgreSQL (compose : mot de passe `PORTAL_DB_PASSWORD`). |
 | `Database__Provider` | `Postgres` | `Postgres` ou `Sqlite` — `Sqlite` est refusé au démarrage hors de l'environnement `Testing`. |
 | `KAFKA_BOOTSTRAP` | `localhost:9094` | Courtier Kafka (compose : `kafka:9092`). |
