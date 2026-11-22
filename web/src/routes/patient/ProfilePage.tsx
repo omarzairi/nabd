@@ -18,6 +18,7 @@ const ERROR_TEXT: Record<NonNullable<ContactErrors[keyof ContactErrors]>, Messag
   postalCode: 'patient.profile.invalidPostalCode',
   addressPair: 'patient.profile.addressPair',
   emergencyPair: 'patient.profile.emergencyPair',
+  cannotClear: 'patient.profile.cannotClear',
 };
 
 export function ProfilePage() {
@@ -81,7 +82,7 @@ function ContactPanel({ patientId, current }: { patientId: string; current: Vers
 
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
-    const found = validateContact(form);
+    const found = validateContact(form, current.value);
     setErrors(found);
     if (Object.keys(found).length === 0 && patch) mutation.mutate(patch);
   };
@@ -109,7 +110,7 @@ function ContactPanel({ patientId, current }: { patientId: string; current: Vers
         <Field label={t('patient.profile.postalCode')} error={errorOf('postalCode')}>
           {(ids) => <Input inputMode="numeric" autoComplete="postal-code" value={form.postalCode} onChange={set('postalCode')} {...ids} />}
         </Field>
-        <Field label={t('patient.profile.governorate')}>
+        <Field label={t('patient.profile.governorate')} error={errorOf('governorate')}>
           {(ids) => <Input autoComplete="address-level1" value={form.governorate} onChange={set('governorate')} {...ids} />}
         </Field>
         <Field label={t('patient.profile.language')}>
@@ -129,7 +130,7 @@ function ContactPanel({ patientId, current }: { patientId: string; current: Vers
           <Field label={t('patient.profile.emergencyName')} error={errorOf('emergencyName')}>
             {(ids) => <Input value={form.emergencyName} onChange={set('emergencyName')} {...ids} />}
           </Field>
-          <Field label={t('patient.profile.emergencyRelationship')}>
+          <Field label={t('patient.profile.emergencyRelationship')} error={errorOf('emergencyRelationship')}>
             {(ids) => <Input value={form.emergencyRelationship} onChange={set('emergencyRelationship')} {...ids} />}
           </Field>
           <Field label={t('patient.profile.emergencyPhone')} error={errorOf('emergencyPhone')}>

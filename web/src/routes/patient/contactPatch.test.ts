@@ -35,11 +35,23 @@ describe('contactPatch', () => {
     expect(contactPatch(patient, form)).toEqual({ email: null });
   });
 
-  it('replaces the address as a whole and drops empty optional parts', () => {
-    const form = { ...contactFormOf(patient), city: 'La Marsa', postalCode: '' };
-    expect(contactPatch(patient, form)).toEqual({
-      address: { line: '12 rue de la Liberté', city: 'La Marsa', postalCode: undefined, governorate: 'Tunis' },
-    });
+  it('sends the address members that have a value and never an undefined key', () => {
+    const form = { ...contactFormOf(patient), city: 'La Marsa', postalCode: '2070' };
+    const patch = contactPatch(patient, form);
+    expect(patch).toEqual({ address: { line: '12 rue de la Liberté', city: 'La Marsa', postalCode: '2070', governorate: 'Tunis' } });
+    expect(JSON.stringify(patch)).not.toContain('null');
+  });
+
+  it('leaves out an optional nested member that was never set (merge keeps it absent)', () => {
+    const bare = { ...patient, address: { line: '1 rue A', city: 'Tunis' } };
+    const patch = contactPatch(bare, { ...contactFormOf(bare), city: 'Sfax' });
+    expect(patch).toEqual({ address: { line: '1 rue A', city: 'Sfax' } });
+    expect(Object.keys(patch?.address ?? {})).toEqual(['line', 'city']);
+  });
+
+  it('deletes the whole address when street and city are cleared', () => {
+    const form = { ...contactFormOf(patient), addressLine: '', city: '', postalCode: '', governorate: '' };
+    expect(contactPatch(patient, form)).toEqual({ address: null });
   });
 
   it('deletes the emergency contact when its required members are cleared', () => {
@@ -59,6 +71,17 @@ describe('validateContact', () => {
 
   it('requires street and city together', () => {
     expect(validateContact({ ...contactFormOf(patient), city: '' })).toEqual({ city: 'addressPair' });
+  });
+
+  it('refuses to empty an optional nested member alone: a merge patch cannot clear it under the contract', () => {
+    expect(validateContact({ ...contactFormOf(patient), postalCode: '' }, patient)).toEqual({ postalCode: 'cannotClear' });
+    expect(validateContact({ ...contactFormOf(patient), governorate: ' ' }, patient)).toEqual({ governorate: 'cannotClear' });
+    expect(validateContact({ ...contactFormOf(patient), emergencyRelationship: '' }, patient)).toEqual({ emergencyRelationship: 'cannotClear' });
+  });
+
+  it('allows emptying those members when the whole object is removed', () => {
+    const form = { ...contactFormOf(patient), addressLine: '', city: '', postalCode: '', governorate: '' };
+    expect(validateContact(form, patient)).toEqual({});
   });
 
   it('requires a phone number for the emergency contact', () => {
