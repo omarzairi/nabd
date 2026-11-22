@@ -1,0 +1,8 @@
+# TACHYCARDIA — fréquence cardiaque durablement élevée (alerte TACHYCARDIA).
+# Cible du jeu de données pour la patiente 4 (fibrillation auriculaire) ; profil générique pour les autres.
+scenario: TACHYCARDIA
+label: Tachycardie persistante
+onsetSeconds: 20
+genericTarget: {heartRate: 125, respiratoryRate: 22, spo2: 95}
+consciousness: ALERT
+onSupplementalOxygen: false
