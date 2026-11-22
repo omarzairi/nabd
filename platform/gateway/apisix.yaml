@@ -1,0 +1,512 @@
+# =====================================================================================================================
+# Nabd — API gateway routes (Apache APISIX 3.20, file-driven standalone; loaded by config.yaml)
+# =====================================================================================================================
+# Single entry point on http://localhost:8000 (design spec §3, §9). Responsibilities at the edge:
+#   * authentication — every /api route validates the Keycloak JWT locally (JWKS): signature, `exp`, issuer
+#     `http://localhost:8000/auth/realms/nabd` and audience `nabd-api`. Role checks are repeated inside each service
+#     (defence in depth, zero trust); the gateway checks roles itself only where the upstream cannot
+#     (cnam-soap has no JWT support: WS-Security only);
+#   * CORS restricted to the web origins, rate limiting, body-size cap, security headers, request ids;
+#   * protocol mediation: gRPC-Web → gRPC (telemetry) and JSON → SOAP → JSON (CNAM edge-translation demo);
+#   * OpenTelemetry spans + W3C trace context propagation, Prometheus metrics.
+#
+# Environment placeholders (dollar sign + double braces around a variable name, see CORS below) are replaced by
+# APISIX when the file is loaded, comments included. YAML anchors (&name / *name / <<:) keep the shared plugin
+# settings in one place.
+# =====================================================================================================================
+
+# --- Shared plugin settings ------------------------------------------------------------------------------------------
+x-plugins:
+  # Edge JWT validation (bearer only, local JWKS verification — no introspection round trip per request).
+  oidc: &oidc
+    client_id: nabd-api
+    discovery: http://keycloak:8080/auth/realms/nabd/.well-known/openid-configuration
+    bearer_only: true
+    use_jwks: true
+    realm: nabd
+    token_signing_alg_values_expected: RS256
+    claim_validator:
+      issuer:
+        valid_issuers:
+          - http://localhost:8000/auth/realms/nabd
+      audience:
+        match_with_client_id: true          # `aud` must contain `nabd-api`
+    # The original bearer token is forwarded untouched: every service re-validates it.
+    set_access_token_header: true
+    access_token_in_authorization_header: true
+    set_userinfo_header: false
+    set_id_token_header: false
+    timeout: 5
+
+  cors: &cors
+    allow_origins: "${{CORS_ALLOWED_ORIGINS}}"
+    allow_methods: "GET,POST,PUT,PATCH,DELETE,OPTIONS"
+    allow_headers: "Authorization,Content-Type,Accept,Accept-Language,Idempotency-Key,If-Match,If-None-Match,traceparent,tracestate,X-Request-Id"
+    expose_headers: "ETag,Location,Link,Retry-After,X-Request-Id,X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset"
+    max_age: 600
+    allow_credential: false                 # bearer tokens, no cookies
+
+  # API responses carry personal health data: no caching, no framing, no MIME sniffing, no referrer leak.
+  api-headers: &api_headers
+    headers:
+      set:
+        X-Content-Type-Options: nosniff
+        X-Frame-Options: DENY
+        Referrer-Policy: no-referrer
+        Cache-Control: no-store
+
+# --- Upstreams (Docker service names and internal ports, design spec §4) ---------------------------------------------
+upstreams:
+  - id: keycloak
+    nodes: { "keycloak:8080": 1 }
+    type: roundrobin
+    pass_host: pass                         # Keycloak sees Host: localhost:8000 (frontend URL)
+    timeout: { connect: 3, send: 30, read: 30 }
+  - id: patient-portal
+    nodes: { "patient-portal:8083": 1 }
+    type: roundrobin
+    timeout: { connect: 3, send: 15, read: 15 }
+  - id: clinical-dashboard
+    nodes: { "clinical-dashboard:4000": 1 }
+    type: roundrobin
+    timeout: { connect: 3, send: 15, read: 3600 }   # GraphQL subscriptions over SSE stay open
+  - id: telemetry
+    nodes: { "telemetry:9090": 1 }
+    type: roundrobin
+    scheme: grpc                            # HTTP/2 cleartext to the gRPC server
+    timeout: { connect: 3, send: 3600, read: 3600 } # server-streaming RPCs (WatchVitals, SubscribeAlerts)
+  - id: integration-hub
+    nodes: { "integration-hub:8082": 1 }
+    type: roundrobin
+    timeout: { connect: 3, send: 15, read: 30 }
+  - id: ai-copilot
+    nodes: { "ai-copilot:8086": 1 }
+    type: roundrobin
+    timeout: { connect: 3, send: 15, read: 60 }      # LLM calls
+  - id: device-simulator
+    nodes: { "device-simulator:8088": 1 }
+    type: roundrobin
+    timeout: { connect: 3, send: 10, read: 10 }
+  - id: cnam-soap
+    nodes: { "cnam-soap:8081": 1 }
+    type: roundrobin
+    timeout: { connect: 3, send: 15, read: 15 }
+  - id: mcp-server
+    nodes: { "mcp-server:8087": 1 }
+    type: roundrobin
+    timeout: { connect: 3, send: 30, read: 300 }     # Streamable HTTP may answer with an SSE stream
+  - id: web
+    nodes: { "web:8080": 1 }
+    type: roundrobin
+    timeout: { connect: 3, send: 15, read: 15 }
+
+# --- Plugins applied to every request ---------------------------------------------------------------------------------
+global_rules:
+  - id: edge-defaults
+    plugins:
+      request-id:
+        header_name: X-Request-Id
+        include_in_response: true
+        algorithm: uuid
+      client-control:
+        max_body_size: 2097152              # 2 MiB: no Nabd API accepts larger bodies
+      opentelemetry:
+        sampler:
+          name: parent_base
+          options:
+            root:
+              name: always_on
+        additional_attributes:
+          - route_id
+          - request_id
+      prometheus:
+        prefer_name: true
+
+# --- Plugin metadata (shared by every use of a plugin) ----------------------------------------------------------------
+plugin_metadata:
+  - id: opentelemetry
+    resource:
+      service.name: api-gateway
+      service.namespace: nabd
+      deployment.environment.name: dev
+    collector:
+      address: otel-lgtm:4318               # OTLP/HTTP; the collector only runs with the `observability` profile
+      request_timeout: 3
+    batch_span_processor:
+      drop_on_queue_full: true              # a missing collector must never back up the gateway
+      max_queue_size: 1024
+      batch_timeout: 2
+      inactive_timeout: 1
+      max_export_batch_size: 64
+
+# --- Routes -----------------------------------------------------------------------------------------------------------
+routes:
+  # Keycloak (OIDC endpoints, login pages, admin console). Keycloak runs with KC_HTTP_RELATIVE_PATH=/auth, so the
+  # path is forwarded unchanged.
+  - id: keycloak
+    name: keycloak
+    uris: ["/auth", "/auth/*"]
+    priority: 100
+    upstream_id: keycloak
+
+  # S2 patient-portal (REST, OpenAPI 3.1): /api/portal/v1/... → /api/v1/...
+  - id: patient-portal
+    name: patient-portal
+    uri: /api/portal/*
+    priority: 50
+    upstream_id: patient-portal
+    plugins:
+      openid-connect: *oidc
+      cors: *cors
+      limit-count:
+        count: 600
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+        show_limit_quota_header: true
+      proxy-rewrite:
+        regex_uri: ["^/api/portal/(.*)", "/api/$1"]
+      response-rewrite: *api_headers
+
+  # S3 clinical-dashboard (GraphQL + SSE subscriptions): /api/graphql[/...] → /graphql[/...]
+  - id: clinical-dashboard
+    name: clinical-dashboard
+    uris: ["/api/graphql", "/api/graphql/*"]
+    priority: 50
+    upstream_id: clinical-dashboard
+    plugins:
+      openid-connect: *oidc
+      cors: *cors
+      proxy-buffering:
+        disable_proxy_buffering: true       # stream SSE events as soon as they are emitted
+      proxy-rewrite:
+        regex_uri: ["^/api/graphql(.*)", "/graphql$1"]
+      response-rewrite: *api_headers
+
+  # S4 telemetry (gRPC): browsers speak gRPC-Web, translated to native gRPC here.
+  # /api/telemetry/nabd.telemetry.v1.MonitoringService/WatchVitals → /nabd.telemetry.v1.MonitoringService/WatchVitals
+  - id: telemetry-grpc-web
+    name: telemetry-grpc-web
+    uri: /api/telemetry/*
+    priority: 50
+    upstream_id: telemetry
+    plugins:
+      openid-connect: *oidc
+      cors: *cors
+      grpc-web:
+        # grpc-web rewrites the pre-flight headers: Authorization must be listed here too.
+        cors_allow_headers: "content-type,x-grpc-web,x-user-agent,grpc-timeout,authorization,traceparent,tracestate"
+
+  # S5 integration-hub (REST/FHIR + translation lab): /api/hub/... → /...
+  - id: integration-hub
+    name: integration-hub
+    uri: /api/hub/*
+    priority: 50
+    upstream_id: integration-hub
+    plugins:
+      openid-connect: *oidc
+      cors: *cors
+      proxy-rewrite:
+        regex_uri: ["^/api/hub/(.*)", "/$1"]
+      response-rewrite: *api_headers
+
+  # S7 ai-copilot: /api/ai/... → /...  (tight rate limit: every call may reach a paid LLM API)
+  - id: ai-copilot
+    name: ai-copilot
+    uri: /api/ai/*
+    priority: 50
+    upstream_id: ai-copilot
+    plugins:
+      openid-connect: *oidc
+      cors: *cors
+      limit-count:
+        count: 60
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+        show_limit_quota_header: true
+      proxy-rewrite:
+        regex_uri: ["^/api/ai/(.*)", "/$1"]
+      response-rewrite: *api_headers
+
+  # S9 device-simulator control API (admin only): /api/simulator/... → /...
+  - id: device-simulator
+    name: device-simulator
+    uri: /api/simulator/*
+    priority: 50
+    upstream_id: device-simulator
+    plugins:
+      openid-connect:
+        <<: *oidc
+        claim_schema:                       # realm role `admin` required
+          type: object
+          required: [realm_access]
+          properties:
+            realm_access:
+              type: object
+              required: [roles]
+              properties:
+                roles:
+                  type: array
+                  contains: { const: admin }
+      cors: *cors
+      proxy-rewrite:
+        regex_uri: ["^/api/simulator/(.*)", "/$1"]
+      response-rewrite: *api_headers
+
+  # Edge translation demo (Message Translator at the gateway): JSON in → SOAP 1.1 `verifierDroitsCNAM` with a
+  # WS-Security header (UsernameToken `svc-gateway`, PasswordText + Timestamp) → cnam-soap → SOAP response → JSON.
+  # cnam-soap does not validate JWTs, so the gateway is the only token check: staff roles only (read-only operation).
+  - id: cnam-json-droits
+    name: cnam-json-droits
+    uri: /api/cnam-json/droits
+    methods: ["POST", "OPTIONS"]
+    priority: 60
+    upstream_id: cnam-soap
+    plugins:
+      openid-connect:
+        <<: *oidc
+        claim_schema:                       # one of the staff realm roles required
+          type: object
+          required: [realm_access]
+          properties:
+            realm_access:
+              type: object
+              required: [roles]
+              properties:
+                roles:
+                  type: array
+                  contains: { enum: [medecin, infirmier, admin] }
+      cors: *cors
+      limit-count:
+        count: 120
+        time_window: 60
+        key_type: var
+        key: remote_addr
+        policy: local
+        rejected_code: 429
+        show_limit_quota_header: true
+      # The JSON request is validated at the edge (same facets as cnam.xsd) before any SOAP is built;
+      # unknown properties are rejected so they can never shadow template helpers.
+      request-validation:
+        rejected_code: 400
+        body_schema:
+          type: object
+          additionalProperties: false
+          required: [identifiantUnique]
+          properties:
+            identifiantUnique: { type: string, pattern: "^[0-9A-Z]{10}$" }
+            qualite: { type: string, enum: [ASSURE_SOCIAL, CONJOINT, ENFANT, ASCENDANT] }
+            rang: { type: integer, minimum: 0, maximum: 20 }
+            dateSoins: { type: string, pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+            codeConventionnel: { type: string, pattern: "^[0-9A-Z][0-9A-Z/\\-]{3,19}$" }
+            typePrestation:
+              type: string
+              enum: [CONSULTATION, ACTE_MEDICAL, PARAMEDICAL, RADIOLOGIE, BIOLOGIE, DENTAIRE,
+                     MEDICAMENT_V, MEDICAMENT_E, MEDICAMENT_I, TRANSPORT_SANITAIRE]
+      body-transformer:
+        request:
+          input_format: json
+          template: |
+            {%
+            -- Defaults follow the seed (contracts/seed/seed-data.yaml): Hôpital Nabd queries as CNV-ETB-0001.
+            local function x(v, default)
+              if v == nil or v == ngx.null then v = default end
+              if v == nil then return "" end
+              return (_escape_xml(tostring(v)))
+            end
+            local now = ngx.time()
+            local created = os.date("!%Y-%m-%dT%H:%M:%SZ", now)
+            local expires = os.date("!%Y-%m-%dT%H:%M:%SZ", now + 300)
+            local nonce = ngx.encode_base64(require("resty.random").bytes(16))
+            local rid = ngx.var.request_id
+            local password = os.getenv("CNAM_WS_PASSWORD_GATEWAY") or ""
+            %}
+            <soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/envelope/" xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd" xmlns:cnam="http://nabd.tn/cnam/v1">
+              <soapenv:Header>
+                <wsse:Security soapenv:mustUnderstand="1">
+                  <wsu:Timestamp wsu:Id="TS-{*rid*}">
+                    <wsu:Created>{*created*}</wsu:Created>
+                    <wsu:Expires>{*expires*}</wsu:Expires>
+                  </wsu:Timestamp>
+                  <wsse:UsernameToken wsu:Id="UT-{*rid*}">
+                    <wsse:Username>svc-gateway</wsse:Username>
+                    <wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText">{*x(password)*}</wsse:Password>
+                    <wsse:Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">{*nonce*}</wsse:Nonce>
+                    <wsu:Created>{*created*}</wsu:Created>
+                  </wsse:UsernameToken>
+                </wsse:Security>
+              </soapenv:Header>
+              <soapenv:Body>
+                <cnam:verifierDroitsCNAM>
+                  <cnam:identifiantUnique>{*x(identifiantUnique)*}</cnam:identifiantUnique>
+                  <cnam:qualite>{*x(qualite, "ASSURE_SOCIAL")*}</cnam:qualite>
+                  <cnam:rang>{*x(rang, 0)*}</cnam:rang>
+                  <cnam:dateSoins>{*x(dateSoins, os.date("!%Y-%m-%d", now))*}</cnam:dateSoins>
+                  <cnam:codeConventionnel>{*x(codeConventionnel, "CNV-ETB-0001")*}</cnam:codeConventionnel>
+                  <cnam:typePrestation>{*x(typePrestation, "CONSULTATION")*}</cnam:typePrestation>
+                </cnam:verifierDroitsCNAM>
+              </soapenv:Body>
+            </soapenv:Envelope>
+        response:
+          input_format: xml                 # namespace prefixes are stripped by the plugin
+          template: |
+            {%
+            local cjson = require("cjson.safe")
+            local function text(v)
+              if type(v) == "table" then v = v[1] end
+              if v == nil or v == "" then return nil end
+              return v
+            end
+            local function num(v)
+              local t = text(v)
+              if t == nil then return nil end
+              return tonumber(t)
+            end
+            local function bool(v)
+              local t = text(v)
+              if t == nil then return nil end
+              return t == "true"
+            end
+            local function list(v)
+              if type(v) ~= "table" then return {} end
+              if v[1] ~= nil then return v end
+              return { v }
+            end
+            local function tbl(v)
+              if type(v) == "table" then return v end
+              return {}
+            end
+            local result
+            local body = tbl(tbl(Envelope).Body)
+            if body.Fault ~= nil then
+              local f = tbl(body.Fault)
+              local detail = tbl(tbl(f.detail or f.Detail).cnamFault)
+              result = {
+                fault = {
+                  faultcode = text(f.faultcode) or text(tbl(f.Code).Value),
+                  message = text(f.faultstring) or text(tbl(f.Reason).Text),
+                  codeErreur = text(detail.codeErreur),
+                  detail = text(detail.message),
+                  identifiantUnique = text(detail.identifiantUnique),
+                },
+                upstreamStatus = tonumber(_ctx.var.status),
+              }
+            else
+              local d = tbl(body.verifierDroitsCNAMResponse).droitsAssurance
+              if type(d) ~= "table" then
+                result = { fault = { message = "Réponse SOAP inattendue du service CNAM." },
+                           upstreamStatus = tonumber(_ctx.var.status) }
+              else
+                local apci = setmetatable({}, cjson.array_mt)
+                for _, a in ipairs(list(tbl(d.apciActives).decisionAPCI)) do
+                  apci[#apci + 1] = {
+                    numeroDecision = text(a.numeroDecision), codeAPCI = num(a.codeAPCI),
+                    libelle = text(a.libelle), diagnosticCIM10 = text(a.diagnosticCIM10),
+                    dateDebut = text(a.dateDebut), dureeMois = num(a.dureeMois),
+                    statut = text(a.statut), codeMedecinTraitant = text(a.codeMedecinTraitant),
+                  }
+                end
+                local b, c, p = tbl(d.beneficiaire), d.carteSoins, d.plafond
+                result = {
+                  identifiantUnique = text(d.identifiantUnique),
+                  beneficiaire = { qualite = text(b.qualite), rang = num(b.rang) },
+                  droitsOuverts = bool(d.droitsOuverts),
+                  motifFermeture = text(d.motifFermeture),
+                  caisseAffiliation = text(d.caisseAffiliation),
+                  filiere = text(d.filiere),
+                  codeMedecinFamille = text(d.codeMedecinFamille),
+                  carteSoins = type(c) == "table" and {
+                    numero = text(c.numero), couleur = text(c.couleur), dateValidite = text(c.dateValidite),
+                  } or nil,
+                  exerciceAnnuel = num(d.exerciceAnnuel),
+                  plafond = type(p) == "table" and {
+                    plafondAnnuelMillimes = num(p.plafondAnnuel),
+                    montantConsommeMillimes = num(p.montantConsomme),
+                    reliquatMillimes = num(p.reliquat),
+                  } or nil,
+                  apciActives = apci,
+                  typePrestation = text(d.typePrestation),
+                  tauxApplicable = num(d.tauxApplicable),
+                  horsPlafond = bool(d.horsPlafond),
+                  dateVerification = text(d.dateVerification),
+                }
+              end
+            end
+            %}
+            {* cjson.encode(result) *}
+      proxy-rewrite:
+        uri: /ws/cnam
+        method: POST
+        headers:
+          set:
+            Content-Type: "text/xml; charset=utf-8"
+            SOAPAction: '"http://nabd.tn/cnam/v1/verifierDroitsCNAM"'
+          remove:
+            - Authorization                 # the legacy system never sees the user's JWT
+      response-rewrite:
+        headers:
+          set:
+            Content-Type: application/json; charset=utf-8
+            X-Content-Type-Options: nosniff
+            X-Frame-Options: DENY
+            Referrer-Policy: no-referrer
+            Cache-Control: no-store
+
+  # Raw SOAP explorer (admin only), one path per WSDL port: /soap/cnam → /ws/cnam (SOAP 1.1),
+  # /soap/cnam/soap12 → /ws/cnam/soap12 (SOAP 1.2), /soap/cnam.wsdl → /ws/cnam.wsdl. The caller provides the
+  # full envelope, including its own WS-Security header; the gateway is the only JWT check on this path.
+  - id: cnam-soap-explorer
+    name: cnam-soap-explorer
+    uris: ["/soap/cnam", "/soap/cnam/soap12", "/soap/cnam.wsdl"]
+    priority: 60
+    upstream_id: cnam-soap
+    plugins:
+      openid-connect:
+        <<: *oidc
+        claim_schema:                       # realm role `admin` required
+          type: object
+          required: [realm_access]
+          properties:
+            realm_access:
+              type: object
+              required: [roles]
+              properties:
+                roles:
+                  type: array
+                  contains: { const: admin }
+      cors: *cors
+      proxy-rewrite:
+        regex_uri: ["^/soap/(cnam(/soap12|\\.wsdl)?)$", "/ws/$1"]
+        headers:
+          remove:
+            - Authorization
+      response-rewrite: *api_headers
+
+  # S8 mcp-server: OAuth 2.1 protected resource (RFC 9728). The server answers 401 + WWW-Authenticate itself (MCP
+  # authorization spec), so the gateway does not authenticate here.
+  - id: mcp-server
+    name: mcp-server
+    uris: ["/mcp", "/mcp/*", "/.well-known/oauth-protected-resource*"]
+    priority: 40
+    upstream_id: mcp-server
+    plugins:
+      cors:
+        <<: *cors
+        allow_methods: "GET,POST,DELETE,OPTIONS"
+        allow_headers: "Authorization,Content-Type,Accept,Mcp-Protocol-Version,Mcp-Method,Mcp-Name,Last-Event-ID,traceparent,tracestate"
+        expose_headers: "WWW-Authenticate,Mcp-Protocol-Version,X-Request-Id"
+      proxy-buffering:
+        disable_proxy_buffering: true
+
+  # W web client (React, served by nginx) — catch-all, lowest priority.
+  - id: web
+    name: web
+    uri: /*
+    priority: 0
+    upstream_id: web
+#END

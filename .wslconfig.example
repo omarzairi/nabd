@@ -1,0 +1,22 @@
+# =====================================================================================================================
+# Nabd — WSL2 resources for Docker Desktop on Windows (design spec §1.5, research 02 §8)
+# =====================================================================================================================
+# Copy to %UserProfile%\.wslconfig, then run `wsl --shutdown` and restart Docker Desktop.
+# Without this file WSL2 takes 50 % of the host RAM and all logical CPUs (Microsoft defaults).
+#
+# Sizing for a 16 GB laptop:
+#   core profile (Keycloak, Kafka, PostgreSQL, Temporal, APISIX)  ≈ 2.4 GB of container limits
+#   + observability (grafana/otel-lgtm)                            ≈ 2 GB
+#   + apps (ten application services)                              ≈ 2.5 GB
+#   + build caches, page cache, Docker Desktop itself              ≈ 2 GB
+# 10 GB covers everything except the optional `ai-local` profile (Ollama, 4 GB more).
+# =====================================================================================================================
+
+[wsl2]
+memory=10GB
+processors=6
+swap=4GB
+# Return freed memory to Windows progressively instead of keeping it in the VM.
+[experimental]
+autoMemoryReclaim=gradual
+sparseVhd=true
