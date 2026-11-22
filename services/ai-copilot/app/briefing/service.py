@@ -85,6 +85,10 @@ class BriefingService:
         except ValidationError:
             self._breaker.record_failure()
             return None, "invalid_output"
+        except Exception as error:  # an AI failure must never fail an emergency (spec §8.1)
+            self._breaker.record_failure()
+            _log.exception("échec inattendu du modèle, repli par règles", extra={"error_class": type(error).__name__})
+            return None, "unexpected_error"
         self._breaker.record_success()
         return result, "ok"
 
