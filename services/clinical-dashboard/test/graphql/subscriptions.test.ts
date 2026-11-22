@@ -147,6 +147,27 @@ describe('Subscription.alertRaised', () => {
     await stream.close();
   });
 
+  it('reports UPSTREAM_UNAVAILABLE per event, only for the events that degraded', async () => {
+    const app = await createTestApp();
+    const stream = await subscribe(app, `subscription { alertRaised { id patient { news2 { total } } } }`, {
+      token: await tokens.medecin(),
+    });
+    await waitFor(() => app.eventTarget.listeners('alert:raised') > 0);
+
+    app.telemetry.down = true;
+    await app.projector.project(alertRaised('0190a000-0000-7000-8009-000000000301', '0190a000-0000-7000-8005-000000000031', AHMED));
+    const degraded = await stream.nth(1);
+    expect(degraded.data.alertRaised.patient.news2).toBeNull();
+    expect(degraded.errors?.map((e) => [e.extensions?.code, e.extensions?.datasource])).toEqual([['UPSTREAM_UNAVAILABLE', 'telemetry']]);
+
+    app.telemetry.down = false;
+    await app.projector.project(alertRaised('0190a000-0000-7000-8009-000000000302', '0190a000-0000-7000-8005-000000000032', AHMED));
+    const recovered = await stream.nth(2);
+    expect(recovered.data.alertRaised.patient.news2).toEqual({ total: 9 });
+    expect(recovered.errors).toBeUndefined();
+    await stream.close();
+  });
+
   it('refuses a patient subscribing to another patient’s alerts', async () => {
     const app = await createTestApp();
     const stream = await subscribe(app, `subscription { alertRaised(patientId: "${FATMA}") { id } }`, {
