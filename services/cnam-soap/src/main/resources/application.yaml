@@ -58,3 +58,9 @@ cnam:
     keystore: ${CNAM_SIGNING_KEYSTORE:}
     keystore-password: ${CNAM_SIGNING_KEYSTORE_PASSWORD:}
     key-alias: ${CNAM_SIGNING_KEY_ALIAS:cnam-nabd-demo}
+
+# One JSON object per line: timestamp, level, service, trace_id, span_id, correlation_id, message.
+logging:
+  structured:
+    format:
+      console: tn.nabd.cnam.config.logging.JsonLogFormatter
