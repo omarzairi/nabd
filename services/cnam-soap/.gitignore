@@ -1,0 +1,15 @@
+# Build output (JAXB sources, copied contract, jars, OpenTelemetry agent)
+target/
+
+# Local signing keystores and environment files are never committed
+*.p12
+*.pfx
+*.jks
+*.pem
+*.key
+.env
+
+# IDE
+.idea/
+*.iml
+.vscode/

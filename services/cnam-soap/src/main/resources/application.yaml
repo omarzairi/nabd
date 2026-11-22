@@ -1,0 +1,68 @@
+# cnam-soap — configuration (every value can be overridden by environment variables, see README.md)
+spring:
+  application:
+    name: cnam-soap
+  main:
+    banner-mode: off
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/cnam}
+    username: ${SPRING_DATASOURCE_USERNAME:cnam}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+    hikari:
+      maximum-pool-size: 8
+      connection-timeout: 5000
+  flyway:
+    locations: classpath:db/migration
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+server:
+  port: ${SERVER_PORT:8081}
+  shutdown: graceful
+
+# Probes: GET /health/live (process alive) and GET /health/ready (seed loaded + database reachable).
+management:
+  endpoints:
+    web:
+      base-path: /
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        live:
+          include: livenessState
+        ready:
+          include: readinessState,db
+
+cnam:
+  seed:
+    # Shared fictitious data set (contracts/seed/seed-data.yaml); the image sets SEED_DATA_PATH.
+    path: ${SEED_DATA_PATH:../../contracts/seed/seed-data.yaml}
+  ws-security:
+    # A user whose password variable is empty is disabled (no default password).
+    users:
+      svc-hub:
+        password: ${CNAM_WS_PASSWORD_HUB:}
+        plain-text-allowed: false
+      svc-gateway:
+        password: ${CNAM_WS_PASSWORD_GATEWAY:}
+        # Ruling R3: the APISIX edge-translation route builds the header in Lua and sends PasswordText (with a Nonce)
+        # and only ever calls verifierDroitsCNAM.
+        plain-text-allowed: true
+        operations: [verifierDroitsCNAM]
+    timestamp-time-to-live: 300
+    future-time-to-live: 60
+  signing:
+    # PKCS#12 keystore of the certificate signing the care sheets; empty = demo key generated in memory at start-up.
+    keystore: ${CNAM_SIGNING_KEYSTORE:}
+    keystore-password: ${CNAM_SIGNING_KEYSTORE_PASSWORD:}
+    key-alias: ${CNAM_SIGNING_KEY_ALIAS:cnam-nabd-demo}
+
+# One JSON object per line: timestamp, level, service, trace_id, span_id, correlation_id, message.
+logging:
+  structured:
+    format:
+      console: tn.nabd.cnam.config.logging.JsonLogFormatter
