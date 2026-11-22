@@ -695,7 +695,6 @@ services:
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
       KAFKA_BOOTSTRAP: kafka:9092
       MCP_SERVER_URL: http://mcp-server:8087/mcp
-      GATEWAY_BASE_URL: http://api-gateway:9080
       KEYCLOAK_CLIENT_ID: svc-ai
       KEYCLOAK_CLIENT_SECRET: ${SVC_AI_CLIENT_SECRET:?set SVC_AI_CLIENT_SECRET in deploy/compose/.env}
       SEED_DATA_PATH: /app/seed/seed-data.yaml

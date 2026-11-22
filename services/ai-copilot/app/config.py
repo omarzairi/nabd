@@ -40,8 +40,6 @@ class Settings(BaseSettings):
     mcp_token_audience: str = "svc-mcp"
     mcp_token_scope: str = "delegate-mcp"
     assistant_timeout_seconds: float = 25.0
-    # Declared by compose; ai-copilot reaches the platform only through the MCP server (kept for completeness).
-    gateway_base_url: str = "http://localhost:8000"
 
     # --- Keycloak (JWT validation + client credentials of svc-ai) ---
     keycloak_issuer: str = "http://localhost:8000/auth/realms/nabd"
