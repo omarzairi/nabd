@@ -20,7 +20,17 @@ import java.net.http.HttpTimeoutException
 import java.time.Duration
 
 /** A SOAP request ready to be sent: the operation decides the `SOAPAction` and whether it may be retried. */
-data class SoapRequest(val operation: CnamOperation, val envelope: String, val headers: Map<String, String> = emptyMap())
+/**
+ * The envelope is built anew for every attempt: a retried call must carry a fresh WS-Security nonce and timestamp,
+ * the CNAM rejects a replayed UsernameToken.
+ */
+class SoapRequest(
+    val operation: CnamOperation,
+    val headers: Map<String, String> = emptyMap(),
+    private val envelopeFactory: () -> String,
+) {
+    fun envelope(): String = envelopeFactory()
+}
 
 /** The raw HTTP reply of the CNAM (a SOAP fault comes back as HTTP 500). */
 data class SoapReply(val operation: CnamOperation, val status: Int, val body: String) {
@@ -52,7 +62,7 @@ class CnamSoapTransport(private val settings: CnamTransportSettings) {
             .header("Content-Type", "text/xml; charset=utf-8")
             .header("SOAPAction", "\"${request.operation.soapAction}\"")
             .apply { request.headers.forEach { (name, value) -> header(name, value) } }
-            .POST(HttpRequest.BodyPublishers.ofString(request.envelope, Charsets.UTF_8))
+            .POST(HttpRequest.BodyPublishers.ofString(request.envelope(), Charsets.UTF_8))
             .build()
         try {
             val response = client.send(http, HttpResponse.BodyHandlers.ofString(Charsets.UTF_8))

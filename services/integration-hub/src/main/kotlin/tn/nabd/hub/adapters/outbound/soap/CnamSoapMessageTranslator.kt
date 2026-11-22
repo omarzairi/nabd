@@ -24,7 +24,7 @@ class CnamSoapMessageTranslator(
 ) {
 
     fun toSoapRequest(operation: CnamOperation, message: BusinessMessage, headers: Map<String, String> = emptyMap()) =
-        SoapRequest(operation, envelopes.envelope(CnamJaxbTranslator.toJaxb(message)), headers)
+        CnamJaxbTranslator.toJaxb(message).let { root -> SoapRequest(operation, headers) { envelopes.envelope(root) } }
 
     fun fromSoapReply(reply: SoapReply): BusinessMessage {
         val soap = try {
