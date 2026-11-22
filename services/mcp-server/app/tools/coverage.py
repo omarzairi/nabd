@@ -14,6 +14,7 @@ from app.auth.caller import STAFF, current_caller, require_roles
 from app.tools.common import ToolDeps, delegated_token, downstream, result
 from app.tools.patients import READ_ONLY
 
+# `TypePrestation` of contracts/wsdl/cnam.xsd, i.e. the codes the integration hub accepts (domain/Vocabulary.kt).
 PrestationType = Literal[
     "CONSULTATION",
     "ACTE_MEDICAL",
@@ -21,7 +22,9 @@ PrestationType = Literal[
     "RADIOLOGIE",
     "BIOLOGIE",
     "DENTAIRE",
-    "MEDICAMENT",
+    "MEDICAMENT_V",
+    "MEDICAMENT_E",
+    "MEDICAMENT_I",
     "TRANSPORT_SANITAIRE",
 ]
 SourceContentType = Literal[
@@ -90,7 +93,15 @@ def register(server: MCPServer, deps: ToolDeps) -> None:
     )
     async def check_cnam_coverage(
         patientId: Annotated[UUID, Field(description="Identifiant plateforme du patient (UUID).")],
-        prestationType: Annotated[PrestationType, Field(description="Type de prestation CNAM.")] = "CONSULTATION",
+        prestationType: Annotated[
+            PrestationType,
+            Field(
+                description=(
+                    "Type de prestation CNAM. Médicaments selon leur catégorie : MEDICAMENT_V (vitaux), "
+                    "MEDICAMENT_E (essentiels), MEDICAMENT_I (intermédiaires)."
+                )
+            ),
+        ] = "CONSULTATION",
         careDate: Annotated[
             date | None, Field(description="Date des soins (AAAA-MM-JJ) ; défaut : aujourd'hui.")
         ] = None,
