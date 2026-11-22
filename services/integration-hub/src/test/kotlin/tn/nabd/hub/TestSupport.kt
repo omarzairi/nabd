@@ -113,6 +113,13 @@ class CnamStub : AutoCloseable {
 
     fun enqueue(response: MockResponse) = queue.add(response)
 
+    /** Forgets recorded requests and stubbed answers (stub shared by several test classes). */
+    fun reset() {
+        queue.clear()
+        requests.clear()
+        fallback = null
+    }
+
     /** HTTP 200 with the given element of `cnam.xsd` (contract example file content or generated XML). */
     fun ok(payloadXml: String): MockResponse =
         MockResponse.Builder().code(200).addHeader("Content-Type", "text/xml; charset=utf-8").body(envelopes.wrap(stripProlog(payloadXml))).build()
@@ -186,4 +193,45 @@ class TestHub(
     val lab = TranslationLab(producer)
 
     override fun close() = camel.stop()
+}
+
+/** `CoverageService` over an in-process gRPC server in front of a [TestHub], with a token-bearing client stub. */
+class GrpcHarness(hub: TestHub) : AutoCloseable {
+    private val name = io.grpc.inprocess.InProcessServerBuilder.generateName()
+    private val server = tn.nabd.hub.adapters.inbound.grpc.GrpcServerLifecycle(
+        0,
+        tn.nabd.hub.adapters.inbound.grpc.CoverageGrpcService(hub.mediator),
+        tn.nabd.hub.adapters.inbound.grpc.AuthServerInterceptor(TestTokens.verifier),
+    ) { io.grpc.inprocess.InProcessServerBuilder.forName(name).directExecutor() }.also { it.start() }
+    val channel: io.grpc.ManagedChannel = io.grpc.inprocess.InProcessChannelBuilder.forName(name).directExecutor().build()
+
+    fun stub(token: String = TestTokens.service()): nabd.coverage.v1.CoverageServiceGrpc.CoverageServiceBlockingStub {
+        val headers = io.grpc.Metadata().apply {
+            put(io.grpc.Metadata.Key.of("authorization", io.grpc.Metadata.ASCII_STRING_MARSHALLER), "Bearer $token")
+        }
+        return nabd.coverage.v1.CoverageServiceGrpc.newBlockingStub(channel)
+            .withInterceptors(io.grpc.stub.MetadataUtils.newAttachHeadersInterceptor(headers))
+    }
+
+    override fun close() {
+        channel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS)
+        server.stop()
+    }
+
+    companion object {
+        fun statusOf(call: () -> Any): io.grpc.StatusRuntimeException =
+            org.assertj.core.api.Assertions.catchThrowableOfType(io.grpc.StatusRuntimeException::class.java) { call() }
+
+        fun errorInfo(error: io.grpc.StatusRuntimeException): com.google.rpc.ErrorInfo =
+            io.grpc.protobuf.StatusProto.fromThrowable(error)!!.detailsList
+                .first { it.`is`(com.google.rpc.ErrorInfo::class.java) }.unpack(com.google.rpc.ErrorInfo::class.java)
+
+        fun checkRequest(patientId: String = Fixtures.FATMA): nabd.coverage.v1.CoverageOuterClass.CheckCoverageRequest =
+            nabd.coverage.v1.CoverageOuterClass.CheckCoverageRequest.newBuilder()
+                .setPatientId(patientId)
+                .setCareDate("2026-11-17")
+                .setProviderCode("CNV-ETB-0001")
+                .setPrestationType(nabd.coverage.v1.CoverageOuterClass.PrestationType.PRESTATION_TYPE_CONSULTATION)
+                .build()
+    }
 }

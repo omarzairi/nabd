@@ -1,99 +1,28 @@
 package tn.nabd.hub.adapters.inbound.rest
 
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 import io.grpc.ManagedChannelBuilder
 import io.grpc.health.v1.HealthCheckRequest
 import io.grpc.health.v1.HealthCheckResponse
 import io.grpc.health.v1.HealthGrpc
 import mockwebserver3.MockResponse
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.jupiter.api.AfterAll
-import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.test.context.TestConfiguration
-import org.springframework.boot.test.web.server.LocalServerPort
-import org.springframework.context.annotation.Bean
-import org.springframework.context.annotation.Primary
-import org.springframework.test.context.DynamicPropertyRegistry
-import org.springframework.test.context.DynamicPropertySource
-import tn.nabd.hub.CnamStub
 import tn.nabd.hub.Fixtures
 import tn.nabd.hub.TestTokens
 import tn.nabd.hub.adapters.inbound.grpc.GrpcServerLifecycle
 import tn.nabd.hub.domain.CnamErrorCode
-import tn.nabd.hub.security.TokenVerifier
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.util.concurrent.TimeUnit
 
 /**
  * The assembled service (Spring Boot, Camel, HTTP and gRPC servers) against a SOAP stub of the CNAM:
  * REST/FHIR façade and translation lab exactly as described by contracts/openapi/integration-hub.v1.yaml.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class HttpApiTest {
-
-    @TestConfiguration
-    class TestSecurity {
-        @Bean
-        @Primary
-        fun testTokenVerifier(): TokenVerifier = TestTokens.verifier
-    }
-
-    companion object {
-        private val cnam = CnamStub()
-
-        @JvmStatic
-        @DynamicPropertySource
-        fun properties(registry: DynamicPropertyRegistry) {
-            registry.add("nabd.cnam.soap-url") { cnam.url }
-            registry.add("nabd.cnam.ws-password") { "demo-password" }
-            registry.add("nabd.cnam.read-attempts") { "1" }
-            registry.add("nabd.grpc-port") { "0" }
-            registry.add("nabd.seed-data-path") { Fixtures.contractsDir.resolve("seed/seed-data.yaml").toString() }
-            registry.add("nabd.fhir-validation-enabled") { "true" }
-        }
-
-        @JvmStatic
-        @AfterAll
-        fun stopStub() = cnam.close()
-    }
-
-    @LocalServerPort
-    private var port: Int = 0
+class HttpApiTest : HttpApiTestBase() {
 
     @Autowired
     private lateinit var grpcServer: GrpcServerLifecycle
-
-    private val http = HttpClient.newHttpClient()
-
-    @BeforeEach
-    fun resetStub() {
-        cnam.requests.clear()
-        cnam.fallback = null
-    }
-
-    private fun send(method: String, path: String, token: String?, body: String? = null, contentType: String = "application/fhir+json"): HttpResponse<String> {
-        val builder = HttpRequest.newBuilder(URI("http://localhost:$port$path"))
-        token?.let { builder.header("Authorization", "Bearer $it") }
-        if (body != null) builder.header("Content-Type", contentType)
-        builder.method(method, if (body == null) HttpRequest.BodyPublishers.noBody() else HttpRequest.BodyPublishers.ofString(body))
-        return http.send(builder.build(), HttpResponse.BodyHandlers.ofString())
-    }
-
-    private fun json(response: HttpResponse<String>): JsonObject = JsonParser.parseString(response.body()).asJsonObject
-
-    private fun contentType(response: HttpResponse<String>) = response.headers().firstValue("Content-Type").orElse("")
-
-    private fun issue(response: HttpResponse<String>): JsonObject = json(response)["issue"].asJsonArray[0].asJsonObject
-
-    private val medecin get() = TestTokens.token("medecin")
-    private val service get() = TestTokens.service()
 
     private val eligibilityRequest = """
         {"resourceType":"CoverageEligibilityRequest","status":"active","purpose":["validation","benefits"],
