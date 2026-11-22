@@ -1,0 +1,41 @@
+name: care-orchestrator
+
+on:
+  push:
+    branches: [main]
+    paths: ['services/care-orchestrator/**', 'contracts/**', '.github/workflows/care-orchestrator.yml']
+  pull_request:
+    paths: ['services/care-orchestrator/**', 'contracts/**', '.github/workflows/care-orchestrator.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: services/care-orchestrator
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: services/care-orchestrator/go.mod
+          cache-dependency-path: services/care-orchestrator/go.sum
+      - run: 'test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }'
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  docker:
+    needs: lint-and-test
+    uses: ./.github/workflows/_docker-build.yml
+    with:
+      dockerfile: services/care-orchestrator/Dockerfile
+      image: care-orchestrator
