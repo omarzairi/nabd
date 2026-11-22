@@ -12,6 +12,8 @@ export interface JwtSettings {
   audience: string;
   keys: JWTVerifyGetKey;
   logger?: { error(details: Record<string, unknown>, message: string): void };
+  /** Claims → principal mapping; defaults to the Keycloak realm `nabd` layout. */
+  mapClaims?: (payload: JWTPayload) => Principal;
 }
 
 const KNOWN_ROLES: ReadonlySet<string> = new Set(ROLES);
@@ -45,6 +47,13 @@ export class JoseTokenVerifier implements TokenVerifier {
   }
 
   async verify(token: string): Promise<Principal> {
+    // Only the verification itself is classified below: a failure while mapping the verified claims is a bug of this
+    // service, not an identity-provider outage, and must not surface as UPSTREAM_UNAVAILABLE (503).
+    const payload = await this.verifiedPayload(token);
+    return (this.settings.mapClaims ?? toPrincipal)(payload);
+  }
+
+  private async verifiedPayload(token: string): Promise<JWTPayload> {
     try {
       const { payload } = await jwtVerify(token, this.settings.keys, {
         issuer: this.settings.issuer,
@@ -52,7 +61,7 @@ export class JoseTokenVerifier implements TokenVerifier {
         algorithms: ['RS256', 'PS256', 'ES256'],
         clockTolerance: 30,
       });
-      return toPrincipal(payload);
+      return payload;
     } catch (error) {
       const keysUnavailable =
         error instanceof joseErrors.JWKSTimeout ||
