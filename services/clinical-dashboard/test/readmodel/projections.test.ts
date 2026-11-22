@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { AlertRecord, InterventionRecord } from '../../src/domain/model.js';
+import type { AlertRecord, AnomalyRecord, InterventionRecord } from '../../src/domain/model.js';
 import type { ChangeNotifier } from '../../src/application/ports.js';
 import { InMemoryReadModelRepository } from '../../src/readmodel/memory-repository.js';
 import { ReadModelProjector, type InboundEvent } from '../../src/readmodel/projections.js';
@@ -10,12 +10,41 @@ const ALERT = '0190a000-0000-7000-8005-000000000001';
 class RecordingNotifier implements ChangeNotifier {
   readonly alerts: AlertRecord[] = [];
   readonly interventions: InterventionRecord[] = [];
+  readonly anomalies: AnomalyRecord[] = [];
   alertRaised(alert: AlertRecord): void {
     this.alerts.push(alert);
   }
   interventionUpdated(intervention: InterventionRecord): void {
     this.interventions.push(intervention);
   }
+  anomalyDetected(anomaly: AnomalyRecord): void {
+    this.anomalies.push(anomaly);
+  }
+}
+
+function anomalyDetected(ceId: string): InboundEvent {
+  return {
+    id: ceId,
+    type: 'tn.nabd.ai.anomaly.detected.v1',
+    source: '/nabd/ai-copilot',
+    subject: AHMED,
+    time: '2026-11-17T10:18:05Z',
+    correlationId: '0190a000-0000-7000-8007-000000000003',
+    data: {
+      anomalyId: '0190a000-0000-7000-8007-000000000003',
+      patientId: AHMED,
+      deviceId: 'NBD-DEV-0001',
+      detector: 'half-space-trees/1',
+      score: 0.87,
+      severity: 'WATCH',
+      vitalTypes: ['HEART_RATE'],
+      windowStart: '2026-11-17T10:13:00Z',
+      windowEnd: '2026-11-17T10:18:00Z',
+      explanation: 'Fréquence cardiaque inhabituellement élevée au repos.',
+      decisional: false,
+      detectedAt: '2026-11-17T10:18:05Z',
+    },
+  };
 }
 
 function stepChanged(ceId: string, sequence: number, step = 'AMBULANCE_DISPATCH'): InboundEvent {
@@ -120,6 +149,33 @@ describe('ReadModelProjector — Idempotent Consumer on ce_id', () => {
     expect(alert).toMatchObject({ status: 'ACTIVE', risk: 'HIGH', type: 'SUSPECTED_CARDIAC_EVENT' });
     expect(alert?.news2?.computedAt).toBe('2026-11-17T10:20:30Z');
     expect(notifier.alerts).toHaveLength(1);
+  });
+
+  it('stores an AI pre-alert and pushes anomalyDetected once, even when re-published under a new ce_id (R21)', async () => {
+    expect(await projector.project(anomalyDetected('0190a000-0000-7000-8009-000000000a01'))).toBe('applied');
+    expect(await projector.project(anomalyDetected('0190a000-0000-7000-8009-000000000a01'))).toBe('duplicate');
+    expect(await projector.project(anomalyDetected('0190a000-0000-7000-8009-000000000a02'))).toBe('applied');
+
+    const [stored] = await repository.listAnomaliesForPatients([AHMED], { first: 10 });
+    expect(stored).toEqual([
+      {
+        id: '0190a000-0000-7000-8007-000000000003',
+        patientId: AHMED,
+        deviceId: 'NBD-DEV-0001',
+        detector: 'half-space-trees/1',
+        score: 0.87,
+        severity: 'WATCH',
+        vitalTypes: ['HEART_RATE'],
+        windowStart: '2026-11-17T10:13:00Z',
+        windowEnd: '2026-11-17T10:18:00Z',
+        explanation: 'Fréquence cardiaque inhabituellement élevée au repos.',
+        detectedAt: '2026-11-17T10:18:05Z',
+      },
+    ]);
+    expect(notifier.anomalies.map((a) => a.id)).toEqual(['0190a000-0000-7000-8007-000000000003']);
+    // Never decisional: a pre-alert creates no alert and no intervention.
+    expect(notifier.alerts).toHaveLength(0);
+    expect(notifier.interventions).toHaveLength(0);
   });
 
   it('acknowledges a known alert', async () => {

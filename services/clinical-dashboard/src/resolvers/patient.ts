@@ -4,6 +4,9 @@ import type { PatientResolvers } from '../generated/graphql.js';
 import type { GraphQLContext } from './context.js';
 import { orDegraded } from './upstream.js';
 
+/** Upper bound of `Patient.aiAnomalies(first)` (contract: « `first` est limité à 50 »). */
+const AI_ANOMALIES_MAX = 50;
+
 type Identity = Pick<PatientProfile, 'cnamIdentifier' | 'givenName' | 'familyName' | 'birthDate' | 'sex'>;
 
 /** Identity from the patient portal (source of truth), falling back to the read-model copy when it is down. */
@@ -35,6 +38,8 @@ export const Patient: PatientResolvers<GraphQLContext> = {
   alerts: (p, { status, first }, ctx) =>
     ctx.loaders.alertsByPatient.load({ patientId: p.id, status: status ?? null, first: Math.max(0, Math.min(first, 100)) }),
   interventions: (p, { status }, ctx) => ctx.loaders.interventionsByPatient.load({ patientId: p.id, status: status ?? null }),
+  aiAnomalies: (p, { first }, ctx) =>
+    ctx.loaders.anomaliesByPatient.load({ patientId: p.id, first: Math.max(0, Math.min(first, AI_ANOMALIES_MAX)) }),
 
   currentTreatment: (p, _args, ctx) =>
     orDegraded(ctx, 'patient-portal', () => ctx.loaders.treatments.load(p.id), []),

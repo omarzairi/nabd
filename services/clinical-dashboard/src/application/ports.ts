@@ -51,6 +51,7 @@ export interface ReadModelTransaction {
   saveAppointment(appointment: AppointmentRecord): Promise<void>;
   getDispatch(id: string): Promise<DispatchRecord | null>;
   saveDispatch(dispatch: DispatchRecord): Promise<void>;
+  getAnomaly(id: string): Promise<AnomalyRecord | null>;
   saveAnomaly(anomaly: AnomalyRecord): Promise<void>;
 }
 
@@ -85,6 +86,9 @@ export interface ReadModelRepository {
 
   listAppointmentsForPatient(patientId: string, range?: TimeRange): Promise<AppointmentRecord[]>;
 
+  /** AI pre-alerts (ruling R21), most recent first, at most `first` per patient; one list per requested patient. */
+  listAnomaliesForPatients(patientIds: readonly string[], options: { first: number }): Promise<AnomalyRecord[][]>;
+
   /** Liveness of the store (readiness probe). */
   ping(): Promise<void>;
 }
@@ -93,6 +97,8 @@ export interface ReadModelRepository {
 export interface ChangeNotifier {
   alertRaised(alert: AlertRecord): void;
   interventionUpdated(intervention: InterventionRecord): void;
+  /** A new AI pre-alert (never decisional: display only). */
+  anomalyDetected(anomaly: AnomalyRecord): void;
 }
 
 // ----------------------------------------------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import { SlidingBuffer } from '@repeaterjs/repeater';
 import { createPubSub } from 'graphql-yoga';
-import type { AlertRecord, InterventionRecord, VitalsUpdateEvent } from '../domain/model.js';
+import type { AlertRecord, AnomalyRecord, InterventionRecord, VitalsUpdateEvent } from '../domain/model.js';
 import type { ChangeNotifier } from '../application/ports.js';
 
 /**
@@ -15,6 +15,7 @@ export function createDashboardPubSub(eventTarget?: EventTarget) {
     'alert:raised': [alert: AlertRecord];
     'intervention:updated': [intervention: InterventionRecord];
     'vitals:updated': [patientId: string, update: VitalsUpdateEvent];
+    'anomaly:detected': [anomaly: AnomalyRecord];
   }>({
     ...(eventTarget ? { eventTarget: eventTarget as never } : {}),
     repeaterBuffer: new SlidingBuffer(256),
@@ -30,5 +31,9 @@ export class PubSubChangeNotifier implements ChangeNotifier {
 
   interventionUpdated(intervention: InterventionRecord): void {
     this.pubsub.publish('intervention:updated', intervention);
+  }
+
+  anomalyDetected(anomaly: AnomalyRecord): void {
+    this.pubsub.publish('anomaly:detected', anomaly);
   }
 }
