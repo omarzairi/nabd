@@ -121,7 +121,8 @@ type Engine struct {
 	consciousness   domain.Consciousness
 	consciousnessAt time.Time
 	counters        map[domain.AlertType]int
-	lastAt          time.Time // instant of the last evaluated snapshot
+	countedAt       map[domain.AlertType]time.Time // tick last counted per finding (a tick counts once)
+	lastAt          time.Time                      // instant of the last evaluated snapshot
 
 	risks []domain.RiskLevel // NEWS2-derived risk of the last N snapshots
 
@@ -134,10 +135,11 @@ type Engine struct {
 // NewEngine returns the engine of one patient.
 func NewEngine(cfg Config, profile domain.PatientProfile) *Engine {
 	return &Engine{
-		cfg:      cfg,
-		profile:  profile,
-		latest:   make(map[domain.VitalType]domain.VitalSample),
-		counters: make(map[domain.AlertType]int),
+		cfg:       cfg,
+		profile:   profile,
+		latest:    make(map[domain.VitalType]domain.VitalSample),
+		counters:  make(map[domain.AlertType]int),
+		countedAt: make(map[domain.AlertType]time.Time),
 	}
 }
 
@@ -191,7 +193,8 @@ func (e *Engine) Evidence(t domain.AlertType, at time.Time) []domain.VitalSample
 }
 
 // Evaluate ingests one snapshot and returns the decision. A snapshot older than the last evaluated one (late
-// delivery) updates nothing: persistence only counts measurements in chronological order.
+// delivery) updates nothing: persistence only counts measurements in chronological order. A snapshot with the
+// same effective time as the previous one completes the same tick: it never counts twice.
 func (e *Engine) Evaluate(s Snapshot) Decision {
 	if !e.lastAt.IsZero() && s.At.Before(e.lastAt) {
 		d := Decision{News2: e.News2(e.lastAt)}
@@ -200,6 +203,7 @@ func (e *Engine) Evaluate(s Snapshot) Decision {
 		}
 		return d
 	}
+	newTick := e.lastAt.IsZero() || s.At.After(e.lastAt)
 	e.lastAt = s.At
 	present := make(map[domain.VitalType]bool, len(s.Samples))
 	for _, sample := range s.Samples {
@@ -216,14 +220,19 @@ func (e *Engine) Evaluate(s Snapshot) Decision {
 		switch {
 		case !findings[t]:
 			e.counters[t] = 0
-		case triggered[t]:
+		case triggered[t] && !e.countedAt[t].Equal(s.At):
 			e.counters[t]++
+			e.countedAt[t] = s.At
 		}
 	}
 
-	// Debounced NEWS2 risk: the lowest risk of the last N snapshots, so a single spike never raises it.
+	// Debounced NEWS2 risk: the lowest risk of the last N ticks, so a single spike never raises it.
 	instant := news2.PartialRisk(score)
-	e.risks = append(e.risks, instant)
+	if newTick || len(e.risks) == 0 {
+		e.risks = append(e.risks, instant)
+	} else {
+		e.risks[len(e.risks)-1] = instant // the tick is now complete
+	}
 	if len(e.risks) > e.cfg.PersistenceSamples {
 		e.risks = e.risks[len(e.risks)-e.cfg.PersistenceSamples:]
 	}
@@ -239,7 +248,9 @@ func (e *Engine) Evaluate(s Snapshot) Decision {
 		// A more specific finding, or a higher risk, is being confirmed right now: wait for it (at most N−1
 		// snapshots) rather than labelling the alert from a value that may be a spike.
 		case (e.moreSpecificPending(best, findings) || instant > debounced) && e.deferred < e.cfg.PersistenceSamples-1:
-			e.deferred++
+			if newTick {
+				e.deferred++
+			}
 		default:
 			e.deferred = 0
 			e.episodeOpen = true
@@ -256,7 +267,9 @@ func (e *Engine) Evaluate(s Snapshot) Decision {
 			d.Raise = &raise
 		}
 		if !anyHeld(findings) && e.recovered(s.At, score) {
-			e.recovery++
+			if newTick {
+				e.recovery++
+			}
 		} else {
 			e.recovery = 0
 		}
