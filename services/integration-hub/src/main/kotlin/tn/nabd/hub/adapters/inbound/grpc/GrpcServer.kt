@@ -104,7 +104,10 @@ class GrpcServerLifecycle(
     private val port: Int,
     private val coverage: BindableService,
     private val auth: ServerInterceptor,
-    private val builderFactory: (Int) -> ServerBuilder<*> = { NettyServerBuilder.forPort(it) },
+    // One virtual thread per call: a handler blocks on the SOAP call and must not hold a pooled platform thread.
+    private val builderFactory: (Int) -> ServerBuilder<*> = {
+        NettyServerBuilder.forPort(it).executor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor())
+    },
 ) : SmartLifecycle {
 
     private val log = LoggerFactory.getLogger(javaClass)
@@ -135,4 +138,10 @@ class GrpcServerLifecycle(
     }
 
     override fun isRunning(): Boolean = server != null
+}
+
+/** Deadline of the gRPC call being served on the current thread, if any (none for HTTP requests). */
+object GrpcCallDeadline {
+    fun remaining(): java.time.Duration? =
+        Context.current().deadline?.let { java.time.Duration.ofNanos(it.timeRemaining(TimeUnit.NANOSECONDS)) }
 }
