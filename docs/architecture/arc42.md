@@ -420,24 +420,26 @@ l'intégration continue (`.github/workflows/`, un workflow par composant et un w
 sont écrits mais n'ont pas encore tourné : seules leurs vérifications statiques ont été faites (liste des
 scénarios, compilation TypeScript, syntaxe des scripts k6, YAML et épinglage des actions par SHA). Restent à
 confirmer au premier lancement : les sélecteurs Playwright face au vrai client Web, la génération du descripteur
-protobuf (`buf export`) et un client Keycloak à mot de passe direct pour k6, et les contrôles de formatage de la CI,
-qui peuvent échouer au premier passage.
+protobuf (`buf export`), le client `nabd-e2e` (mot de passe direct) pour k6, et les contrôles de formatage de la CI,
+qui peuvent échouer au premier passage. La liste de contrôle du premier lancement conteneurs (points que la revue
+finale n'a pas pu prouver sur les fichiers seuls) est dans `tests/README.md`.
 
 ### 11.2 Dette par composant
 
 | Composant | Dette connue |
 |---|---|
-| Passerelle | Limitation de débit indexée sur l'adresse distante (globale derrière le NAT Docker) ; métriques Prometheus de la passerelle non collectées |
-| Plateforme | `kafka-init` atteint 768 Mio en pointe, non documenté |
+| Passerelle | Métriques Prometheus de la passerelle non collectées ; compteurs de limitation de débit en mémoire locale (`policy: local`), valables pour une seule instance |
+| Plateforme | `kafka-init` atteint 768 Mio en pointe : limite commentée dans `compose.yaml`, absente du tableau de budget mémoire du README de déploiement |
+| Dépôt | Règles `.gitignore` larges (`build/`, `bin/`, `dist/`, `target/`, `obj/`) qui pourraient masquer un futur dossier source ; quelques commits intermédiaires non verts isolément ou regroupant deux sujets (historique non réécrit) |
 | Contrats | Pas de WS-SecurityPolicy dans le WSDL (prose seulement) ; validateurs sans tests négatifs |
 | `cnam-soap` | Le chargement du jeu de données ne supprime jamais les lignes de référence retirées |
-| `patient-portal` | Pas de clés étrangères ; créneau d'urgence toujours pris chez le premier praticien ; un message d'outbox mis de côté (« poison », après 10 échecs) retient les événements suivants du même patient jusqu'à l'intervention d'un opérateur |
-| `telemetry` | La clôture d'un épisode exige toutes les constantes normales (une SpO2 chronique à 94–95 la bloque) ; confirmation de chute fondée sur les échantillons et non sur l'horloge ; le rôle `service` lit toute la télémétrie |
-| `integration-hub` | Une réponse HTTP 200 invalide n'est pas comptée par le disjoncteur ; délai dépassé de `/translate` en 504 ; « panne technique » détectée en partie par heuristique de texte ; `GET /fhir/Patient` sans identifiant plateforme ; lettres mortes en mémoire seulement |
-| `care-orchestrator` | Pas de résultat `CANCELLED` dans le contrat (publié `FAILED`) ; boîte d'envoi interne limitée à 256 événements ; clés d'idempotence absentes sur les POST d'annulation, de publication GraphQL et d'IA ; une panne du hub retarde l'envoi d'environ 1,5 min (ordre de la spécification) ; une erreur de la boucle de consommation n'arrête pas le processus |
-| `clinical-dashboard` | Liste blanche des documents persistés non activée dans Compose ; diffusion des abonnements limitée à une seule instance |
-| `ai-copilot`, `mcp-server` | Drapeau d'essai du disjoncteur libéré sans condition (une sonde de trop, sans gravité) ; l'assistant n'envoie pas d'identifiant de requête (protégé par le 409 du portail) |
-| `web` | Fusion des alertes comparant l'horloge du serveur à celle du client ; rendu XML « joli » qui perd commentaires et CDATA ; les pré-alertes IA arrivent avec la vue 360°, sans abonnement `anomalyDetected` en direct |
+| `patient-portal` | Pas de clés étrangères ; créneau d'urgence toujours pris chez le premier praticien, même presque écoulé ; un message d'outbox mis de côté (« poison », après 10 échecs) retient les événements suivants du même patient jusqu'à l'intervention d'un opérateur ; pas de test de concurrence sur un vrai PostgreSQL ni de test de bout en bout du relais Kafka (phase conteneurs) |
+| `telemetry` | La clôture d'un épisode exige toutes les constantes normales (une SpO2 chronique à 94–95 la bloque) ; confirmation de chute fondée sur les échantillons et non sur l'horloge ; le rôle `service` lit toute la télémétrie ; l'alerte `NEWS2_THRESHOLD` couvre aussi un seul paramètre « rouge » (choix documenté dans l'ADR de la télémétrie) |
+| `integration-hub` | Une réponse HTTP 200 invalide n'est pas comptée par le disjoncteur ; délai dépassé de `/translate` en 504 ; « panne technique » détectée en partie par heuristique de texte ; `GET /fhir/Patient` sans identifiant plateforme ; lettres mortes en mémoire seulement ; pas de test dédié du validateur WSS4J ; l'échéance de l'appelant gRPC (`GrpcCallDeadline`) n'est lue que sur le fil qui sert l'appel |
+| `care-orchestrator` | Pas de résultat `CANCELLED` dans le contrat (publié `FAILED`) ; boîte d'envoi interne limitée à 256 événements ; clés d'idempotence absentes sur les POST d'annulation, de publication GraphQL et d'IA ; une panne du hub retarde l'envoi d'environ 1,5 min (ordre de la spécification) ; une erreur de la boucle de consommation n'arrête pas le processus ; `Token()` garde son verrou pendant l'appel à Keycloak, et un 401 tardif peut invalider un jeton tout juste renouvelé ; branche `BILLING_STATUS_REJECTED` morte : le hub transforme une feuille rejetée en faute métier, l'intervention se termine « à régulariser » (R14) et `intervention.completed` ne porte jamais `REJECTED` ; le détail de l'étape `COVERAGE_CHECK` attribue tout échec à la CNAM (« CNAM injoignable »), y compris un patient inconnu du hub (statut `UNKNOWN` correct, R11) |
+| `clinical-dashboard` | Liste blanche des documents persistés non activée dans Compose ; diffusion des abonnements limitée à une seule instance ; `ConsumerLoop.stop()` attend la fin de la pause de reprise en cours ; reprise après redémarrage d'un vrai courtier non testée (phase conteneurs) |
+| `ai-copilot`, `mcp-server` | Drapeau d'essai du disjoncteur libéré sans condition (une sonde de trop, sans gravité) ; l'assistant n'envoie pas d'identifiant de requête (protégé par le 409 du portail) ; le worker d'anomalies appelle `discard_pending` sur le service concret et non par un port ; l'URL de ressource MCP (`http://localhost:8000/mcp`) est acceptée comme audience mais jamais émise par le realm (seul `aud: svc-mcp` l'est), et aucun client MCP tiers n'est enregistré dans Keycloak (seuls `nabd-web`, `nabd-e2e` et `svc-ai` ont la portée `delegate-mcp`) |
+| `web` | Fusion des alertes comparant l'horloge du serveur à celle du client ; rendu XML « joli » qui perd commentaires et CDATA ; les pré-alertes IA arrivent avec la vue 360°, sans abonnement `anomalyDetected` en direct ; valeur `UNSPECIFIED` des énumérations d'alerte non traitée explicitement ; échappement `sed` (BusyBox) du script qui écrit `config.js` non revérifié |
 
 ### 11.3 Limites de conception assumées
 
