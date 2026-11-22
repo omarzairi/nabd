@@ -102,6 +102,25 @@ def test_after_three_failures_the_record_goes_to_the_dead_letter_topic() -> None
     assert b"dlq_failed_at" in [name.encode() for name in headers]
 
 
+class MetadataConsumer:
+    def __init__(self, reachable: bool) -> None:
+        self.reachable = reachable
+
+    def list_topics(self, topic: str | None = None, timeout: float = -1) -> object:
+        if not self.reachable:
+            raise RuntimeError("KafkaError{code=_TRANSPORT}")
+        return object()
+
+
+def test_readiness_follows_the_broker_metadata_probe() -> None:
+    worker = _worker(FlakyService(failures=0), FakeProducer())
+    assert not worker.is_up(), "not ready before the first successful probe"
+    worker.probe(MetadataConsumer(reachable=True))  # type: ignore[arg-type]
+    assert worker.is_up()
+    worker.probe(MetadataConsumer(reachable=False))  # type: ignore[arg-type]
+    assert not worker.is_up()
+
+
 def test_publisher_sends_binary_cloudevents_keyed_by_patient() -> None:
     producer = FakeProducer()
     event = OutboundEvent(topic="nabd.ai.anomalies.v1", key="p-1", value=b"{}", headers=[("ce_id", b"1")])
