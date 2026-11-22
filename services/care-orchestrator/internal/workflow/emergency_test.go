@@ -321,7 +321,7 @@ func TestAIFailure_PublishesDeterministicFallbackSheet(t *testing.T) {
 	require.Len(t, h.sheets, 1)
 	published := h.sheets[0].Sheet
 	assert.Equal(t, domain.BriefingRules, published.Source)
-	assert.Contains(t, published.Summary, "SUSPECTED_CARDIAC_EVENT")
+	assert.Contains(t, published.Summary, "suspicion d'événement cardiaque")
 	assert.False(t, published.GeneratedAt.IsZero())
 	assert.Equal(t, dispatchID, h.sheets[0].DispatchID)
 

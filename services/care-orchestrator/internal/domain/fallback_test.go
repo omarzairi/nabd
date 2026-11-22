@@ -50,7 +50,8 @@ func TestFallbackSheet_IsDeterministicAndSourcedFromRules(t *testing.T) {
 	assert.Equal(t, domain.BriefingRules, sheet.Source)
 	assert.Empty(t, sheet.Model)
 	assert.Equal(t, at, sheet.GeneratedAt)
-	assert.Contains(t, sheet.Summary, "SUSPECTED_CARDIAC_EVENT")
+	assert.True(t, strings.HasPrefix(sheet.Summary, "Alerte : suspicion d'événement cardiaque, risque élevé."), sheet.Summary)
+	assert.NotContains(t, sheet.Summary, "SUSPECTED_CARDIAC_EVENT", "French text for physicians: no raw enum")
 	assert.Contains(t, sheet.Summary, "NEWS2 = 9")
 	assert.Contains(t, sheet.Summary, "ambulance")
 
