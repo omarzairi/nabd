@@ -15,6 +15,7 @@ import {
   type AnomalyDetectedPayload,
   type AppointmentBookedPayload,
   type AppointmentCancelledPayload,
+  type AppointmentRescheduledPayload,
   type InboundCloudEvent,
   type News2ScorePayload,
 } from './events.js';
@@ -88,6 +89,8 @@ export class ReadModelProjector {
         return this.onAppointmentBooked(tx, event.data as AppointmentBookedPayload, pending);
       case EVENT_TYPES.appointmentCancelled:
         return this.onAppointmentCancelled(tx, event.data as AppointmentCancelledPayload);
+      case EVENT_TYPES.appointmentRescheduled:
+        return this.onAppointmentRescheduled(tx, event.data as AppointmentRescheduledPayload);
       case EVENT_TYPES.ambulanceDispatched:
         return this.onAmbulanceDispatched(tx, event.data as AmbulanceDispatchedPayload, pending);
       case EVENT_TYPES.ambulanceCancelled:
@@ -177,6 +180,27 @@ export class ReadModelProjector {
     const existing = await tx.getAppointment(data.appointmentId);
     if (!existing) return; // booked event never seen (outside retention): nothing to show
     await tx.saveAppointment({ ...existing, status: 'CANCELLED', reason: existing.reason ?? data.reason ?? null });
+  }
+
+  /**
+   * Ruling R20: the event carries the whole new placement, so the projection also creates an appointment whose
+   * booking it never saw. Events of one patient arrive in order (partition key = patientId); a later move never
+   * resurrects a cancelled appointment.
+   */
+  private async onAppointmentRescheduled(tx: ReadModelTransaction, data: AppointmentRescheduledPayload) {
+    const existing = await tx.getAppointment(data.appointmentId);
+    await tx.saveAppointment({
+      id: data.appointmentId,
+      patientId: data.patientId,
+      practitionerId: data.practitionerId,
+      start: data.start,
+      end: data.end,
+      status: existing?.status ?? 'BOOKED',
+      type: data.type,
+      mode: data.mode,
+      reason: data.reason ?? existing?.reason ?? null,
+      interventionId: data.interventionId ?? existing?.interventionId ?? null,
+    });
   }
 
   private async onAmbulanceDispatched(

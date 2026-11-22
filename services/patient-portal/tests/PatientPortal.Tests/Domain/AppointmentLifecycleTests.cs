@@ -156,7 +156,7 @@ public sealed class AppointmentLifecycleTests
         var other = FreeSlot(Now.AddDays(2));
 
         var cancel = Assert.Throws<BusinessRuleException>(() => appointment.Cancel(slot, null, "x", Guid.CreateVersion7(), Now));
-        var modify = Assert.Throws<BusinessRuleException>(() => appointment.Reschedule(slot, other, "Suivi", ConsultationMode.InPerson, Now));
+        var modify = Assert.Throws<BusinessRuleException>(() => appointment.Reschedule(slot, other, "Suivi", ConsultationMode.InPerson, "x", Guid.CreateVersion7(), Now));
 
         Assert.Equal(DomainErrorCodes.AppointmentNotCancellable, cancel.Code);
         Assert.Equal(DomainErrorCodes.AppointmentNotModifiable, modify.Code);
@@ -167,9 +167,12 @@ public sealed class AppointmentLifecycleTests
     {
         var oldSlot = FreeSlot(Now.AddDays(1));
         var newSlot = FreeSlot(Now.AddDays(2), ConsultationMode.Teleconsultation);
-        var appointment = Appointment.BookRoutine(Guid.CreateVersion7(), Guid.CreateVersion7(), PatientId, oldSlot, "Suivi", null, Now);
+        var bookingEventId = Guid.CreateVersion7();
+        var appointment = Appointment.BookRoutine(Guid.CreateVersion7(), bookingEventId, PatientId, oldSlot, "Suivi", null, Now);
+        appointment.ClearDomainEvents();
+        var eventId = Guid.CreateVersion7();
 
-        appointment.Reschedule(oldSlot, newSlot, "Contrôle", ConsultationMode.Teleconsultation, Now.AddMinutes(1));
+        appointment.Reschedule(oldSlot, newSlot, "Contrôle", ConsultationMode.Teleconsultation, "dr.belhadj", eventId, Now.AddMinutes(1));
 
         Assert.Equal(SlotStatus.Free, oldSlot.Status);
         Assert.Equal(SlotStatus.Booked, newSlot.Status);
@@ -179,6 +182,20 @@ public sealed class AppointmentLifecycleTests
         Assert.Equal(ConsultationMode.Teleconsultation, appointment.Mode);
         Assert.Equal(2, appointment.Version);
         Assert.Equal(Now.AddMinutes(1), appointment.UpdatedAt);
+
+        // R20: a move is a fact other services project (tn.nabd.portal.appointment.rescheduled.v1).
+        var moved = Assert.IsType<AppointmentRescheduled>(Assert.Single(appointment.DomainEvents));
+        Assert.Equal(eventId, moved.EventId);
+        Assert.Equal(bookingEventId, moved.CorrelationId); // derived event keeps the booking chain
+        Assert.Equal(newSlot.Id, moved.SlotId);
+        Assert.Equal(oldSlot.Id, moved.PreviousSlotId);
+        Assert.Equal(newSlot.Start, moved.Start);
+        Assert.Equal(oldSlot.Start, moved.PreviousStart);
+        Assert.Equal(oldSlot.End, moved.PreviousEnd);
+        Assert.Equal(PractitionerId, moved.PreviousPractitionerId);
+        Assert.Equal(ConsultationMode.Teleconsultation, moved.Mode);
+        Assert.Equal("dr.belhadj", moved.RescheduledBy);
+        Assert.Equal(Now.AddMinutes(1), moved.OccurredAt);
     }
 
     [Fact]
@@ -186,11 +203,13 @@ public sealed class AppointmentLifecycleTests
     {
         var slot = FreeSlot(Now.AddDays(1));
         var appointment = Appointment.BookRoutine(Guid.CreateVersion7(), Guid.CreateVersion7(), PatientId, slot, "Suivi", null, Now);
+        appointment.ClearDomainEvents();
 
-        appointment.Reschedule(slot, slot, "Nouveau motif", ConsultationMode.InPerson, Now);
+        appointment.Reschedule(slot, slot, "Nouveau motif", ConsultationMode.InPerson, "x", Guid.CreateVersion7(), Now);
 
         Assert.Equal(SlotStatus.Booked, slot.Status);
         Assert.Equal("Nouveau motif", appointment.Reason);
+        Assert.Empty(appointment.DomainEvents); // no move, no event
     }
 
     [Fact]
@@ -200,7 +219,7 @@ public sealed class AppointmentLifecycleTests
         var taken = Slot.Create(Guid.CreateVersion7(), PractitionerId, Now.AddDays(2), 30, ConsultationMode.InPerson, false, SlotStatus.Booked);
         var appointment = Appointment.BookRoutine(Guid.CreateVersion7(), Guid.CreateVersion7(), PatientId, oldSlot, "Suivi", null, Now);
 
-        var error = Assert.Throws<BusinessRuleException>(() => appointment.Reschedule(oldSlot, taken, "Suivi", ConsultationMode.InPerson, Now));
+        var error = Assert.Throws<BusinessRuleException>(() => appointment.Reschedule(oldSlot, taken, "Suivi", ConsultationMode.InPerson, "x", Guid.CreateVersion7(), Now));
 
         Assert.Equal(DomainErrorCodes.SlotUnavailable, error.Code);
         Assert.Equal(SlotStatus.Booked, oldSlot.Status);

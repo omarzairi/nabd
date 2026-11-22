@@ -1,0 +1,17 @@
+{
+  "appointmentId": "0190a000-0000-7000-8003-000000000001",
+  "patientId": "0190a000-0000-7000-8000-000000000001",
+  "practitionerId": "0190a000-0000-7000-8001-000000000001",
+  "slotId": "0190a000-0000-7000-8002-000000000002",
+  "start": "2026-11-18T08:30:00Z",
+  "end": "2026-11-18T09:00:00Z",
+  "previousPractitionerId": "0190a000-0000-7000-8001-000000000001",
+  "previousSlotId": "0190a000-0000-7000-8002-000000000001",
+  "previousStart": "2026-11-18T08:00:00Z",
+  "previousEnd": "2026-11-18T08:30:00Z",
+  "type": "ROUTINE",
+  "mode": "IN_PERSON",
+  "reason": "Consultation de suivi — insuffisance cardiaque",
+  "rescheduledBy": "patient",
+  "rescheduledAt": "2026-11-17T09:12:00Z"
+}
