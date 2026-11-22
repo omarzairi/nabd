@@ -6,7 +6,7 @@ invalid output, open circuit). Every finding cites its source path in the contex
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from app.briefing.labels import (
@@ -18,7 +18,8 @@ from app.briefing.labels import (
     format_number,
 )
 from app.briefing.models import BriefingSheet, Finding
-from app.llm.port import BriefingContext, LlmBriefing
+from app.llm.port import BriefingContext, LlmBriefing, ToolSpec
+from app.llm.rules_assistant import RulesConversation
 
 RULES_MODEL = "rules"
 
@@ -138,3 +139,13 @@ class RulesAdapter:
 
     async def generate_briefing(self, context: BriefingContext) -> LlmBriefing:
         return LlmBriefing(sheet=write_rules_sheet(context.payload), model=RULES_MODEL)
+
+    def start_conversation(
+        self,
+        *,
+        system: str,
+        history: Sequence[tuple[str, str]],
+        user_message: str,
+        tools: Sequence[ToolSpec],
+    ) -> RulesConversation:
+        return RulesConversation(user_message, tools)
