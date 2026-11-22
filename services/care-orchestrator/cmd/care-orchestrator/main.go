@@ -205,6 +205,7 @@ func run(ctx context.Context, cfg config.Config, logger *slog.Logger) error {
 			StartRule:         reference.StartRule,
 			EscalationTimeout: escalation,
 			BriefingTimeout:   cfg.BriefingTimeout,
+			MaxAlertAge:       cfg.AlertMaxAge,
 		}, consumer.NewTemporalGateway(temporalClient, cfg.TemporalTaskQueue), producer, logger)
 
 		kafkaConsumer, err := kafka.NewConsumer(cfg.KafkaBootstrap, consumer.Group,

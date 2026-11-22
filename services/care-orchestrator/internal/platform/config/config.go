@@ -32,6 +32,8 @@ type Config struct {
 	// the reference data).
 	EscalationTimeout time.Duration
 	BriefingTimeout   time.Duration // AI_BRIEFING_TIMEOUT
+	// AlertMaxAge is the oldest alert (raisedAt) that still starts a process (ALERT_MAX_AGE).
+	AlertMaxAge time.Duration
 
 	KeycloakTokenURL     string // KEYCLOAK_TOKEN_URL
 	KeycloakClientID     string // KEYCLOAK_CLIENT_ID
@@ -80,6 +82,7 @@ func load(getenv func(string) string) (Config, error) {
 		AICopilotURL:         get("AI_COPILOT_URL", "http://localhost:8086"),
 		EscalationTimeout:    duration("ESCALATION_TIMEOUT", 0),
 		BriefingTimeout:      duration("AI_BRIEFING_TIMEOUT", 10*time.Second),
+		AlertMaxAge:          duration("ALERT_MAX_AGE", 24*time.Hour),
 		KeycloakTokenURL:     get("KEYCLOAK_TOKEN_URL", "http://localhost:8000/auth/realms/nabd/protocol/openid-connect/token"),
 		KeycloakClientID:     get("KEYCLOAK_CLIENT_ID", "svc-orchestrator"),
 		KeycloakClientSecret: getenv("KEYCLOAK_CLIENT_SECRET"),

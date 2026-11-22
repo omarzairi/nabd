@@ -37,6 +37,9 @@ const (
 	// TypeFalseAlarm becomes the `falseAlarm` signal.
 	TypeFalseAlarm = "tn.nabd.care.intervention.false-alarm.v1"
 
+	// DefaultMaxAlertAge is the default staleness limit of an alert.
+	DefaultMaxAlertAge = 24 * time.Hour
+
 	headerID   = "ce_id"
 	headerType = "ce_type"
 )
@@ -59,6 +62,12 @@ type Config struct {
 	StartRule         domain.StartRule
 	EscalationTimeout time.Duration
 	BriefingTimeout   time.Duration
+	// MaxAlertAge is the oldest `raisedAt` that still starts a process (default 24 h). A new
+	// consumer group reads from the earliest offset and Temporal forgets closed workflows after
+	// the namespace retention: an old alert replayed after that must not look like a new emergency.
+	MaxAlertAge time.Duration
+	// Now is the clock (default time.Now).
+	Now func() time.Time
 	// MaxAttempts bounds the processing attempts before the dead letter channel (default 3).
 	MaxAttempts int
 	// Backoff is the initial delay between attempts, doubled each time (default 500 ms).
@@ -81,6 +90,12 @@ func NewHandler(cfg Config, gateway WorkflowGateway, dlq kafka.Producer, logger 
 	}
 	if cfg.Backoff <= 0 {
 		cfg.Backoff = 500 * time.Millisecond
+	}
+	if cfg.MaxAlertAge <= 0 {
+		cfg.MaxAlertAge = DefaultMaxAlertAge
+	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
 	}
 	return &Handler{cfg: cfg, gateway: gateway, dlq: dlq, logger: logger, seen: newRecentIDs(10_000)}
 }
@@ -171,6 +186,14 @@ func (h *Handler) onAlertRaised(ctx context.Context, record kafka.Record) error 
 	if !h.cfg.StartRule.ShouldStart(alert) {
 		h.logger.InfoContext(ctx, "alert below the start threshold, dashboard only",
 			"alert_id", alert.AlertID, "risk", string(alert.Risk), "alert_type", string(alert.Type))
+		return nil
+	}
+
+	if age := h.cfg.Now().Sub(alert.RaisedAt); age > h.cfg.MaxAlertAge {
+		// Not a poison message: the alert was valid, it is simply too old to be an emergency.
+		h.logger.WarnContext(ctx, "stale alert ignored: raised too long ago to start an emergency process",
+			"alert_id", alert.AlertID, "raised_at", alert.RaisedAt.UTC().Format(time.RFC3339),
+			"age", age.Round(time.Second).String(), "max_age", h.cfg.MaxAlertAge.String())
 		return nil
 	}
 

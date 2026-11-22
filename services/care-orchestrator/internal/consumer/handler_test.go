@@ -95,6 +95,7 @@ func newHandler(gateway *fakeGateway, dlq *fakeDLQ) *consumer.Handler {
 		},
 		EscalationTimeout: 2 * time.Minute,
 		MaxAttempts:       3,
+		Now:               func() time.Time { return time.Date(2026, 11, 17, 10, 21, 0, 0, time.UTC) },
 		Backoff:           time.Millisecond,
 	}, gateway, dlq, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
