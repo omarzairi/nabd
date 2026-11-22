@@ -505,7 +505,6 @@ services:
     environment:
       <<: [*otel-env, *auth-env]
       OTEL_SERVICE_NAME: patient-portal
-      ASPNETCORE_URLS: http://+:8083
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__Portal: Host=postgres;Port=5432;Database=portal;Username=portal;Password=${PORTAL_DB_PASSWORD:?set PORTAL_DB_PASSWORD in deploy/compose/.env}
       KAFKA_BOOTSTRAP: kafka:9092
