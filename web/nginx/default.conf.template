@@ -13,8 +13,8 @@ log_format nabd_json escape=json
     '"status":$status,"bytes":$body_bytes_sent,"duration_s":$request_time}';
 
 server {
+    # IPv4 only: an explicit [::] listener makes nginx fail to start on hosts where IPv6 is disabled.
     listen 8080;
-    listen [::]:8080;
     server_name _;
 
     root /usr/share/nginx/html;
