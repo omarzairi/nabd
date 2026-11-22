@@ -1,0 +1,695 @@
+# =====================================================================================================================
+# Nabd — local deployment (Docker Compose)          design spec §12 · roadmap Task 2 (M2)
+# =====================================================================================================================
+#   docker compose -f deploy/compose/compose.yaml up -d                          # core infrastructure (default)
+#   docker compose -f deploy/compose/compose.yaml --profile observability up -d  # + Grafana / OTel LGTM
+#   docker compose -f deploy/compose/compose.yaml --profile tools up -d          # + Kafka UI (kafbat)
+#   docker compose -f deploy/compose/compose.yaml --profile ai-local up -d       # + Ollama (local LLM)
+#   docker compose -f deploy/compose/compose.yaml --profile apps up -d           # + the ten application services
+#
+# Secrets come from deploy/compose/.env (git-ignored; template: .env.example, or `scripts/dev.sh init`).
+# Only the gateway (8000) is published on all interfaces; developer ports are bound to 127.0.0.1.
+# Memory: core ≈ 2.4 GiB of limits (Keycloak, Kafka, PostgreSQL, Temporal, APISIX) — see README.md.
+# Target engine: Docker Engine 20.10 / Compose v2.23 (no healthcheck start_interval).
+# =====================================================================================================================
+name: nabd
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Shared fragments
+# ---------------------------------------------------------------------------------------------------------------------
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+
+# OpenTelemetry SDK configuration (standard env vars, every language). The collector lives in the `observability`
+# profile; services must keep working when it is absent (roadmap global constraint).
+x-otel-env: &otel-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  OTEL_PROPAGATORS: tracecontext,baggage
+  OTEL_TRACES_SAMPLER: parentbased_always_on
+  OTEL_METRIC_EXPORT_INTERVAL: "15000"
+  OTEL_RESOURCE_ATTRIBUTES: service.namespace=nabd,deployment.environment.name=dev
+  OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-false}
+
+# JWT validation (design spec §9): issuer = public URL, keys fetched on the internal network.
+x-auth-env: &auth-env
+  KEYCLOAK_ISSUER: http://localhost:8000/auth/realms/nabd
+  KEYCLOAK_JWKS_URL: http://keycloak:8080/auth/realms/nabd/protocol/openid-connect/certs
+  KEYCLOAK_TOKEN_URL: http://keycloak:8080/auth/realms/nabd/protocol/openid-connect/token
+  KEYCLOAK_AUDIENCE: nabd-api
+
+# Application services: built from the repo root (Dockerfiles read contracts/), started with `--profile apps`.
+x-app: &app
+  profiles: ["apps"]
+  restart: unless-stopped
+  logging: *logging
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+
+x-app-healthcheck: &app-healthcheck
+  interval: 10s
+  timeout: 3s
+  retries: 12
+  start_period: 40s
+
+networks:
+  default:
+    name: nabd
+
+volumes:
+  postgres-data:
+  kafka-data:
+  temporal-data:
+  otel-lgtm-data:
+  ollama-data:
+
+services:
+  # ===================================================================================================================
+  # Core infrastructure (no profile: started by a plain `docker compose up -d`)
+  # ===================================================================================================================
+
+  # PostgreSQL 18 — one database + one role per service (platform/postgres/init, run on first start only).
+  postgres:
+    image: postgres:18.7-alpine3.24
+    restart: unless-stopped
+    logging: *logging
+    <<: *hardening
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - max_connections=150
+      - -c
+      - log_min_duration_statement=1000
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/compose/.env (see .env.example)}
+      KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD in deploy/compose/.env}
+      CNAM_DB_PASSWORD: ${CNAM_DB_PASSWORD:?set CNAM_DB_PASSWORD in deploy/compose/.env}
+      PORTAL_DB_PASSWORD: ${PORTAL_DB_PASSWORD:?set PORTAL_DB_PASSWORD in deploy/compose/.env}
+      TELEMETRY_DB_PASSWORD: ${TELEMETRY_DB_PASSWORD:?set TELEMETRY_DB_PASSWORD in deploy/compose/.env}
+      DASHBOARD_DB_PASSWORD: ${DASHBOARD_DB_PASSWORD:?set DASHBOARD_DB_PASSWORD in deploy/compose/.env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ../../platform/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      # TCP probe: the temporary server used by the init scripts only listens on the Unix socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  # Kafka 4.4 — single KRaft node (broker + controller), GraalVM native image. Auto topic creation is OFF:
+  # topics come from kafka-init (contracts/asyncapi/nabd-events.v1.yaml).
+  kafka:
+    image: apache/kafka-native:4.4.0
+    restart: unless-stopped
+    logging: *logging
+    <<: *hardening
+    cap_drop:
+      - ALL
+    environment:
+      CLUSTER_ID: TmFiZEthZmthQ2x1c3RlcjA
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      # The volume is mounted on the image's home directory so that it belongs to the non-root `appuser`.
+      KAFKA_LOG_DIRS: /home/appuser/kraft-logs
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # Share groups (KIP-932) on a single broker.
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_SHARE_COORDINATOR_STATE_TOPIC_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_RETENTION_HOURS: 168
+    volumes:
+      - kafka-data:/home/appuser
+    ports:
+      - "127.0.0.1:9094:9094"              # host tools / tests: bootstrap localhost:9094
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "9092"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # One-shot: creates the AsyncAPI topics and DLQs (idempotent), then exits 0.
+  kafka-init:
+    image: apache/kafka:4.4.0
+    restart: "no"
+    logging: *logging
+    <<: *hardening
+    cap_drop:
+      - ALL
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["bash", "/opt/nabd/create-topics.sh"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_HEAP_OPTS: -Xms32m -Xmx128m
+      KAFKA_JVM_PERFORMANCE_OPTS: -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+    volumes:
+      - ../../platform/kafka/create-topics.sh:/opt/nabd/create-topics.sh:ro
+    deploy:
+      resources:
+        limits:
+          memory: 768M                     # up to 4 short-lived kafka-topics.sh JVMs at once
+
+  # Temporal — CLI development server (SQLite file on a volume) with the Web UI on :8233; namespace `nabd`.
+  temporal:
+    image: temporalio/temporal:1.10.1
+    restart: unless-stopped
+    logging: *logging
+    <<: *hardening
+    cap_drop:
+      - ALL
+    command:
+      - server
+      - start-dev
+      - --ip=0.0.0.0
+      - --port=7233
+      - --ui-ip=0.0.0.0
+      - --ui-port=8233
+      - --ui-disable-news-fetch
+      - --namespace=nabd
+      - --db-filename=/home/temporal/temporal.db
+      - --log-level=warn
+    volumes:
+      - temporal-data:/home/temporal
+    ports:
+      - "127.0.0.1:7233:7233"              # gRPC frontend (workers run on the host during development)
+      - "127.0.0.1:8233:8233"              # Temporal Web UI
+    healthcheck:
+      test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  # Keycloak 26.8 — realm `nabd` imported on first start (platform/keycloak/nabd-realm.json).
+  # Served under /auth behind the gateway: issuer http://localhost:8000/auth/realms/nabd for everyone, while
+  # containers reach http://keycloak:8080/auth/... (hostname v2 + dynamic backchannel).
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    restart: unless-stopped
+    logging: *logging
+    <<: *hardening
+    cap_drop:
+      - ALL
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?set KEYCLOAK_DB_PASSWORD in deploy/compose/.env}
+      KC_DB_POOL_MAX_SIZE: 10
+      KC_HTTP_RELATIVE_PATH: /auth
+      KC_HOSTNAME: http://localhost:8000/auth
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_METRICS_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set KEYCLOAK_ADMIN_PASSWORD in deploy/compose/.env}
+      JAVA_OPTS_KC_HEAP: -XX:MaxRAMPercentage=60 -XX:InitialRAMPercentage=25 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30
+      # Placeholders resolved inside nabd-realm.json at import time (service-account client secrets).
+      SVC_ORCHESTRATOR_CLIENT_SECRET: ${SVC_ORCHESTRATOR_CLIENT_SECRET:?set SVC_ORCHESTRATOR_CLIENT_SECRET in deploy/compose/.env}
+      SVC_HUB_CLIENT_SECRET: ${SVC_HUB_CLIENT_SECRET:?set SVC_HUB_CLIENT_SECRET in deploy/compose/.env}
+      SVC_DASHBOARD_CLIENT_SECRET: ${SVC_DASHBOARD_CLIENT_SECRET:?set SVC_DASHBOARD_CLIENT_SECRET in deploy/compose/.env}
+      SVC_AI_CLIENT_SECRET: ${SVC_AI_CLIENT_SECRET:?set SVC_AI_CLIENT_SECRET in deploy/compose/.env}
+      SVC_MCP_CLIENT_SECRET: ${SVC_MCP_CLIENT_SECRET:?set SVC_MCP_CLIENT_SECRET in deploy/compose/.env}
+      SVC_SIMULATOR_CLIENT_SECRET: ${SVC_SIMULATOR_CLIENT_SECRET:?set SVC_SIMULATOR_CLIENT_SECRET in deploy/compose/.env}
+    volumes:
+      - ../../platform/keycloak/nabd-realm.json:/opt/keycloak/data/import/nabd-realm.json:ro
+    healthcheck:
+      # No curl in the image: plain HTTP over bash /dev/tcp on the management port.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /auth/health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+          grep -q '"status": "UP"' <&3
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    deploy:
+      resources:
+        limits:
+          memory: 896M
+
+  # API gateway — Apache APISIX 3.20, standalone (platform/gateway). Single public entry point: localhost:8000.
+  api-gateway:
+    image: apache/apisix:3.20.0-debian
+    restart: unless-stopped
+    logging: *logging
+    <<: *hardening
+    cap_drop:
+      - ALL
+    environment:
+      CNAM_WS_PASSWORD_GATEWAY: ${CNAM_WS_PASSWORD_GATEWAY:?set CNAM_WS_PASSWORD_GATEWAY in deploy/compose/.env}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8000,http://localhost:5173}
+    volumes:
+      - ../../platform/gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
+      - ../../platform/gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
+    ports:
+      - "8000:9080"
+    healthcheck:
+      # No curl in the image (and /bin/sh is dash): bash /dev/tcp on the status port.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/7085 &&
+          printf 'GET /status/ready HTTP/1.0\r\n\r\n' >&3 &&
+          grep -q '200 OK' <&3
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  # ===================================================================================================================
+  # Profile `observability` — OpenTelemetry collector + Prometheus + Tempo + Loki + Pyroscope + Grafana
+  # ===================================================================================================================
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.41.0
+    profiles: ["observability"]
+    restart: unless-stopped
+    logging: *logging
+    <<: *hardening
+    environment:
+      # Anonymous read-only access (the image default is anonymous Admin); viewers may still use Explore
+      # (traces, logs). Administration: user `admin` / GRAFANA_ADMIN_PASSWORD.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_VIEWERS_CAN_EDIT: "true"
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in deploy/compose/.env}
+    volumes:
+      - otel-lgtm-data:/data
+      - ../../platform/observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/nabd.yaml:ro
+      - ../../platform/observability/grafana/dashboards:/otel-lgtm/nabd-dashboards:ro
+    ports:
+      - "127.0.0.1:3000:3000"              # Grafana
+      - "127.0.0.1:4317:4317"              # OTLP gRPC (services run on the host during development)
+      - "127.0.0.1:4318:4318"              # OTLP HTTP
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 2G                       # the image README recommends at least 2 GB
+
+  # ===================================================================================================================
+  # Profile `tools` — Kafka web UI
+  # ===================================================================================================================
+  kafka-ui:
+    image: kafbat/kafka-ui:v1.5.0          # kafbat's Docker Hub image (same release as ghcr.io/kafbat/kafka-ui)
+    profiles: ["tools"]
+    restart: unless-stopped
+    logging: *logging
+    <<: *hardening
+    cap_drop:
+      - ALL
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_CLUSTERS_0_NAME: nabd
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "false"
+      JAVA_OPTS: -XX:MaxRAMPercentage=70
+    ports:
+      - "127.0.0.1:8090:8080"
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+
+  # ===================================================================================================================
+  # Profile `ai-local` — Ollama (optional local LLM adapter of ai-copilot; Anthropic API is the default)
+  # ===================================================================================================================
+  ollama:
+    image: ollama/ollama:0.40.16
+    profiles: ["ai-local"]
+    restart: unless-stopped
+    logging: *logging
+    <<: *hardening
+    volumes:
+      - ollama-data:/root/.ollama
+    ports:
+      - "127.0.0.1:11434:11434"
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+
+  # ===================================================================================================================
+  # Profile `apps` — application services (S1–S9, W). Built from the repo root; each image must run as a non-root
+  # user and answer the health check below on GET /health/ready (README.md, "Contract for application images").
+  # ===================================================================================================================
+
+  # S1 — legacy CNAM + DPI, SOAP 1.1/1.2 + WS-Security (Java 25, Spring-WS). No JWT: WS-Security users only.
+  cnam-soap:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: services/cnam-soap/Dockerfile
+    image: nabd/cnam-soap:dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *otel-env
+      OTEL_SERVICE_NAME: cnam-soap
+      SERVER_PORT: 8081
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/cnam
+      SPRING_DATASOURCE_USERNAME: cnam
+      SPRING_DATASOURCE_PASSWORD: ${CNAM_DB_PASSWORD:?set CNAM_DB_PASSWORD in deploy/compose/.env}
+      # WS-Security UsernameToken users accepted by the SOAP endpoint.
+      CNAM_WS_PASSWORD_HUB: ${CNAM_WS_PASSWORD_HUB:?set CNAM_WS_PASSWORD_HUB in deploy/compose/.env}
+      CNAM_WS_PASSWORD_GATEWAY: ${CNAM_WS_PASSWORD_GATEWAY:?set CNAM_WS_PASSWORD_GATEWAY in deploy/compose/.env}
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/health/ready"]
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # S2 — patient portal, REST + OpenAPI 3.1 (C# / .NET 10), transactional outbox to Kafka.
+  patient-portal:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: services/patient-portal/Dockerfile
+    image: nabd/patient-portal:dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    environment:
+      <<: [*otel-env, *auth-env]
+      OTEL_SERVICE_NAME: patient-portal
+      ASPNETCORE_URLS: http://+:8083
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Portal: Host=postgres;Port=5432;Database=portal;Username=portal;Password=${PORTAL_DB_PASSWORD:?set PORTAL_DB_PASSWORD in deploy/compose/.env}
+      KAFKA_BOOTSTRAP: kafka:9092
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8083/health/ready"]
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  # S3 — clinical dashboard, GraphQL + SSE (TypeScript, GraphQL Yoga), CQRS read model fed by Kafka.
+  clinical-dashboard:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: services/clinical-dashboard/Dockerfile
+    image: nabd/clinical-dashboard:dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    environment:
+      <<: [*otel-env, *auth-env]
+      OTEL_SERVICE_NAME: clinical-dashboard
+      PORT: 4000
+      NODE_ENV: production
+      DATABASE_URL: postgres://dashboard:${DASHBOARD_DB_PASSWORD:?set DASHBOARD_DB_PASSWORD in deploy/compose/.env}@postgres:5432/dashboard
+      KAFKA_BOOTSTRAP: kafka:9092
+      PORTAL_BASE_URL: http://patient-portal:8083/api/v1
+      TELEMETRY_GRPC_ADDRESS: telemetry:9090
+      HUB_BASE_URL: http://integration-hub:8082
+      KEYCLOAK_CLIENT_ID: svc-dashboard
+      KEYCLOAK_CLIENT_SECRET: ${SVC_DASHBOARD_CLIENT_SECRET:?set SVC_DASHBOARD_CLIENT_SECRET in deploy/compose/.env}
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:4000/health/ready"]
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  # S4 — telemetry, gRPC (Go): IoT ingestion, NEWS2 / fall detection, alerts. gRPC 9090, HTTP health 8084.
+  telemetry:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: services/telemetry/Dockerfile
+    image: nabd/telemetry:dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    environment:
+      <<: [*otel-env, *auth-env]
+      OTEL_SERVICE_NAME: telemetry
+      GRPC_PORT: 9090
+      HTTP_PORT: 8084
+      DATABASE_URL: postgres://telemetry:${TELEMETRY_DB_PASSWORD:?set TELEMETRY_DB_PASSWORD in deploy/compose/.env}@postgres:5432/telemetry?sslmode=disable
+      KAFKA_BOOTSTRAP: kafka:9092
+    healthcheck:
+      <<: *app-healthcheck
+      # Distroless image: the service binary probes its own /health/ready.
+      test: ["CMD", "/app/telemetry", "healthcheck", "http://127.0.0.1:8084/health/ready"]
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  # S5 — integration hub (Kotlin, Apache Camel, HAPI FHIR): anti-corruption layer around CNAM, REST/FHIR + gRPC.
+  integration-hub:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: services/integration-hub/Dockerfile
+    image: nabd/integration-hub:dev
+    depends_on:
+      cnam-soap:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    environment:
+      <<: [*otel-env, *auth-env]
+      OTEL_SERVICE_NAME: integration-hub
+      SERVER_PORT: 8082
+      GRPC_PORT: 9082
+      CNAM_SOAP_URL: http://cnam-soap:8081/ws/cnam
+      CNAM_WS_USERNAME: svc-hub
+      CNAM_WS_PASSWORD: ${CNAM_WS_PASSWORD_HUB:?set CNAM_WS_PASSWORD_HUB in deploy/compose/.env}
+      KEYCLOAK_CLIENT_ID: svc-hub
+      KEYCLOAK_CLIENT_SECRET: ${SVC_HUB_CLIENT_SECRET:?set SVC_HUB_CLIENT_SECRET in deploy/compose/.env}
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8082/health/ready"]
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # S6 — care orchestrator (Go + Temporal): EmergencyCareWorkflow saga, task queue `emergency-care`.
+  care-orchestrator:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: services/care-orchestrator/Dockerfile
+    image: nabd/care-orchestrator:dev
+    depends_on:
+      temporal:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    environment:
+      <<: [*otel-env, *auth-env]
+      OTEL_SERVICE_NAME: care-orchestrator
+      HTTP_PORT: 8085
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: nabd
+      TEMPORAL_TASK_QUEUE: emergency-care
+      KAFKA_BOOTSTRAP: kafka:9092
+      COVERAGE_GRPC_ADDRESS: integration-hub:9082
+      PORTAL_BASE_URL: http://patient-portal:8083/api/v1
+      DASHBOARD_GRAPHQL_URL: http://clinical-dashboard:4000/graphql
+      AI_COPILOT_URL: http://ai-copilot:8086
+      ESCALATION_TIMEOUT: 2m
+      KEYCLOAK_CLIENT_ID: svc-orchestrator
+      KEYCLOAK_CLIENT_SECRET: ${SVC_ORCHESTRATOR_CLIENT_SECRET:?set SVC_ORCHESTRATOR_CLIENT_SECRET in deploy/compose/.env}
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "/app/care-orchestrator", "healthcheck", "http://127.0.0.1:8085/health/ready"]
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  # S7 — AI copilot (Python, FastAPI): intervention sheets, patient assistant, streaming anomaly detection.
+  ai-copilot:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: services/ai-copilot/Dockerfile
+    image: nabd/ai-copilot:dev
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+    environment:
+      <<: [*otel-env, *auth-env]
+      OTEL_SERVICE_NAME: ai-copilot
+      PORT: 8086
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      LLM_MODEL: ${LLM_MODEL:-claude-opus-5-5}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-8}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3.5:4b}
+      KAFKA_BOOTSTRAP: kafka:9092
+      MCP_SERVER_URL: http://mcp-server:8087/mcp
+      GATEWAY_BASE_URL: http://api-gateway:9080
+      KEYCLOAK_CLIENT_ID: svc-ai
+      KEYCLOAK_CLIENT_SECRET: ${SVC_AI_CLIENT_SECRET:?set SVC_AI_CLIENT_SECRET in deploy/compose/.env}
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8086/health/ready"]
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  # S8 — MCP server (Python, MCP 2026-07-28 Streamable HTTP), OAuth 2.1 protected resource; token exchange → nabd-api.
+  mcp-server:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: services/mcp-server/Dockerfile
+    image: nabd/mcp-server:dev
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    environment:
+      <<: [*otel-env, *auth-env]
+      OTEL_SERVICE_NAME: mcp-server
+      PORT: 8087
+      MCP_RESOURCE_URL: http://localhost:8000/mcp
+      MCP_AUTHORIZATION_SERVER: http://localhost:8000/auth/realms/nabd
+      GATEWAY_BASE_URL: http://api-gateway:9080
+      TOKEN_EXCHANGE_AUDIENCE: nabd-api
+      KEYCLOAK_CLIENT_ID: svc-mcp
+      KEYCLOAK_CLIENT_SECRET: ${SVC_MCP_CLIENT_SECRET:?set SVC_MCP_CLIENT_SECRET in deploy/compose/.env}
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8087/health/ready"]
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  # S9 — virtual IoT devices (Rust, tokio/tonic): gRPC client of telemetry + small REST control API.
+  device-simulator:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: services/device-simulator/Dockerfile
+    image: nabd/device-simulator:dev
+    depends_on:
+      telemetry:
+        condition: service_healthy
+    environment:
+      <<: [*otel-env, *auth-env]
+      OTEL_SERVICE_NAME: device-simulator
+      HTTP_PORT: 8088
+      TELEMETRY_GRPC_URL: http://telemetry:9090
+      KEYCLOAK_CLIENT_ID: svc-simulator
+      KEYCLOAK_CLIENT_SECRET: ${SVC_SIMULATOR_CLIENT_SECRET:?set SVC_SIMULATOR_CLIENT_SECRET in deploy/compose/.env}
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "/app/device-simulator", "healthcheck", "http://127.0.0.1:8088/health/ready"]
+    deploy:
+      resources:
+        limits:
+          memory: 64M
+
+  # W — web client (React 19 + Vite), static files served by unprivileged nginx on 8080, behind the gateway.
+  web:
+    <<: *app
+    build:
+      context: ../..
+      dockerfile: web/Dockerfile
+    image: nabd/web:dev
+    healthcheck:
+      <<: *app-healthcheck
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
+    deploy:
+      resources:
+        limits:
+          memory: 64M
