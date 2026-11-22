@@ -35,10 +35,10 @@ public static class HttpExtensions
         return client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 
-    public static Task<HttpResponseMessage> GetAsync(this HttpClient client, string path) =>
+    public static Task<HttpResponseMessage> GetPathAsync(this HttpClient client, string path) =>
         client.GetAsync(new Uri(path, UriKind.Relative), TestContext.Current.CancellationToken);
 
-    public static Task<HttpResponseMessage> DeleteAsync(this HttpClient client, string path) =>
+    public static Task<HttpResponseMessage> DeletePathAsync(this HttpClient client, string path) =>
         client.DeleteAsync(new Uri(path, UriKind.Relative), TestContext.Current.CancellationToken);
 
     public static Task<string> BodyAsync(this HttpResponseMessage response) =>
