@@ -27,13 +27,13 @@ Sans les scripts : `cp deploy/compose/.env.example deploy/compose/.env` (puis re
 | `observability` | `otel-lgtm` (collecteur OTel, Prometheus, Tempo, Loki, Pyroscope, Grafana) | 2 Go |
 | `tools` | `kafka-ui` (Kafbat) | 384 Mo |
 | `ai-local` | `ollama` (adaptateur LLM local, optionnel) | 4 Go |
-| `apps` | `cnam-soap`, `integration-hub` 512 Mo · `patient-portal`, `clinical-dashboard`, `ai-copilot`, `mcp-server` 256 Mo · `telemetry`, `care-orchestrator` 128 Mo · `device-simulator`, `web` 64 Mo | ≈ 2,5 Go |
+| `apps` | `cnam-soap`, `integration-hub` 512 Mo · `ai-copilot` 320 Mo · `patient-portal`, `clinical-dashboard`, `mcp-server` 256 Mo · `telemetry`, `care-orchestrator` 128 Mo · `device-simulator`, `web` 64 Mo | ≈ 2,5 Go |
 
 ## 3. Points d'accès
 
 | URL / adresse | Usage |
 |---|---|
-| `http://localhost:8000` | **Passerelle** : client Web, API, Keycloak (`/auth`), MCP — seul port publié sur toutes les interfaces |
+| `http://localhost:8000` | **Passerelle** : client Web, API, Keycloak (`/auth`), MCP — liée à `127.0.0.1` comme les autres ports (`GATEWAY_BIND=0.0.0.0` dans `.env` pour l'exposer sur le réseau local) |
 | `http://localhost:8000/auth/admin/` | Console d'administration Keycloak (compte `admin`, mot de passe `KEYCLOAK_ADMIN_PASSWORD` du `.env`) |
 | `http://localhost:8233` | Interface Web Temporal (namespace `nabd`) |
 | `localhost:7233` | Temporal gRPC (workers lancés sur l'hôte) |
@@ -208,6 +208,38 @@ Chaque service est déjà déclaré ; la tâche qui l'implémente n'ajoute que s
 - ports internes de la spécification §4 : cnam-soap 8081 · integration-hub 8082/9082 · patient-portal 8083 ·
   telemetry 9090 (+8084 santé) · care-orchestrator 8085 · ai-copilot 8086 · mcp-server 8087 ·
   device-simulator 8088 · clinical-dashboard 4000 · web 8080.
+
+### Variables ajoutées à l'intégration (Tâche 11)
+
+Variables demandées par les services (README de chaque service) et câblées dans `compose.yaml`. Celles qui portent
+une valeur par défaut `${VAR:-…}` peuvent être surchargées dans `deploy/compose/.env` sans être obligatoires (les
+`.env` existants restent valides) :
+
+| Variable | Services | Valeur compose | Rôle |
+|---|---|---|---|
+| `SEED_DATA_PATH` | tous sauf `web` | chemin du jeu de données copié dans l'image | jeu de données de référence (`contracts/seed/seed-data.yaml`) |
+| `LOG_LEVEL` | clinical-dashboard, telemetry, care-orchestrator, device-simulator | `${LOG_LEVEL:-info}` | niveau des journaux JSON |
+| `AI_BRIEFING_TIMEOUT` | care-orchestrator | `10s` | délai maximal de la fiche IA avant repli |
+| `ALERT_MAX_AGE` | care-orchestrator | `24h` | âge maximal d'une alerte pour démarrer un processus |
+| `PSEUDONYM_SALT` | care-orchestrator | `${PSEUDONYM_SALT:-nabd-dev-pseudonym-salt}` | sel du pseudonyme patient envoyé à l'IA — **à définir dans `.env` hors démonstration** |
+| `FHIR_VALIDATION_ENABLED` | integration-hub | `${FHIR_VALIDATION_ENABLED:-false}` | validation HAPI des ressources FHIR produites (journalise les écarts) |
+| `GATEWAY_BASE_URL` | ai-copilot, mcp-server | `http://api-gateway:9080` | passerelle interne (nom retenu, pas `GATEWAY_URL`) |
+| `NABD_GATEWAY_URL`, `NABD_OIDC_AUTHORITY`, `NABD_OIDC_CLIENT_ID`, `NABD_GRAFANA_URL`, `NABD_TEMPORAL_UI_URL`, `NABD_KAFKA_UI_URL` | web | URL publiques `localhost` | écrites dans `/config.js` au démarrage du conteneur |
+| `NABD_DEMO_MODE` | web | `${NABD_DEMO_MODE:-true}` | l'écran de connexion liste les comptes fictifs de démonstration ; `false` hors démonstration |
+
+**Clé de signature CNAM partagée.** Le service ponctuel `cnam-signing-init` (profil `apps`, image JRE Temurin) génère
+une seule fois, dans le volume `cnam-signing`, un keystore PKCS#12 RSA 3072 (`cnam-signing.p12`, alias
+`cnam-nabd-demo`, propriétaire uid 10001, mode 0400) et son certificat PEM (`cnam-signing.crt`, 0444). `cnam-soap`
+signe les feuilles de soins avec ce keystore (`CNAM_SIGNING_KEYSTORE`, `CNAM_SIGNING_KEYSTORE_PASSWORD`,
+`CNAM_SIGNING_KEY_ALIAS`) ; `integration-hub` vérifie la signature avec ce certificat (`CNAM_SIGNING_CERT_PATH`), donc
+l'identité du signataire et pas seulement l'intégrité. Les deux montent le volume en lecture seule sous
+`/run/nabd/signing`. `CNAM_SIGNING_KEYSTORE_PASSWORD` vaut `nabd-demo-signing` par défaut (clé de démonstration) ; le
+changer dans `.env` impose de supprimer le volume (`docker volume rm nabd_cnam-signing` ou `scripts/dev.sh reset --yes`)
+pour régénérer la clé.
+
+Autres réglages : limite mémoire d'`ai-copilot` portée à **320M** (budget du profil `apps` : +64 Mo) ; l'image de
+`clinical-dashboard` est construite avec `NODE_IMAGE=node:24.22.3-alpine3.24` (argument de build), car le client
+Kafka `@platformatic/kafka` exige Node ≥ 22.22.
 
 ## 12. Images épinglées (vérifiées sur les registres le 2026-11-17)
 
