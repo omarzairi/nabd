@@ -51,6 +51,7 @@ plugins:
   - body-transformer
   - proxy-rewrite
   - response-rewrite
+  - fault-injection                       # only to answer 404 on unknown /api/* and /.well-known/* (apisix.yaml)
   - grpc-web
   - opentelemetry
   - prometheus
