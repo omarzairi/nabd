@@ -26,12 +26,12 @@ import org.springframework.ws.client.support.interceptor.ClientInterceptor;
 import org.springframework.ws.soap.client.SoapFaultClientException;
 import org.springframework.ws.soap.security.wss4j2.Wss4jSecurityInterceptor;
 import org.w3c.dom.Document;
-import tn.nabd.cnam.HorlogeDeTest;
+import tn.nabd.cnam.InfrastructureDeTest;
 
 /** The service over real HTTP (embedded Tomcat): SOAP 1.1 / 1.2 URLs, contract documents, probes, correlation id. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
-@Import(HorlogeDeTest.class)
+@Import(InfrastructureDeTest.class)
 class HttpSurfaceTest {
 
     private static final String DROITS = """

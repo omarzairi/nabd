@@ -23,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ws.soap.soap12.Soap12Fault;
 import org.springframework.ws.test.server.MockWebServiceClient;
 import org.w3c.dom.Document;
-import tn.nabd.cnam.HorlogeDeTest;
+import tn.nabd.cnam.InfrastructureDeTest;
 
 /**
  * The five operations through the real Spring-WS stack (WS-Security, XSD validation of requests and responses,
@@ -31,7 +31,7 @@ import tn.nabd.cnam.HorlogeDeTest;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("test")
-@Import(HorlogeDeTest.class)
+@Import(InfrastructureDeTest.class)
 class CnamEndpointTest {
 
     @Autowired

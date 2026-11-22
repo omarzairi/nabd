@@ -27,7 +27,7 @@ import org.springframework.ws.soap.soap12.Soap12Fault;
 import org.springframework.ws.test.server.MockWebServiceClient;
 import org.springframework.ws.test.server.RequestCreators;
 import org.springframework.ws.test.server.ResponseMatcher;
-import tn.nabd.cnam.HorlogeDeTest;
+import tn.nabd.cnam.InfrastructureDeTest;
 import tn.nabd.cnam.adapter.soap.security.CnamWsSecurityInterceptor;
 
 /**
@@ -36,7 +36,7 @@ import tn.nabd.cnam.adapter.soap.security.CnamWsSecurityInterceptor;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @ActiveProfiles("test")
-@Import(HorlogeDeTest.class)
+@Import(InfrastructureDeTest.class)
 class WsSecurityTest {
 
     private static final String DROITS_AHMED = """
