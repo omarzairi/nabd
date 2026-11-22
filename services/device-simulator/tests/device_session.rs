@@ -267,3 +267,25 @@ async fn device_reconnects_with_backoff_and_resends_unacknowledged_samples() {
     stop.send(true).unwrap();
     tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap();
 }
+
+/// Review fix 3: a backlog larger than the outbound channel must neither block the reconnection nor the shutdown.
+#[tokio::test]
+async fn reconnect_with_a_backlog_larger_than_the_channel_does_not_deadlock() {
+    let (url, mut rx) =
+        start_fake(vec![Script::AckFirstTickThenClose { close_after: 20 }, Script::AckAndCommand]).await;
+    let handle = device();
+    let (stop, shutdown) = watch::channel(false);
+    let cfg = SessionConfig { channel_capacity: 4, ..config(url) };
+    let task = tokio::spawn(device::run(handle.clone(), Arc::new(StaticToken("test-token".into())), cfg, shutdown));
+
+    // 18 unacknowledged samples are re-sent through a 4-message channel, then new ticks follow.
+    let events = collect(&mut rx, |ev| vital_sequences(&messages(ev, 1)).len() >= 24).await;
+    let first = vital_sequences(&messages(&events, 0));
+    let second = vital_sequences(&messages(&events, 1));
+    let unacked: Vec<u64> = first.iter().copied().filter(|s| *s > first[1]).collect();
+    assert!(unacked.len() > 4, "the backlog must exceed the channel capacity");
+    assert_eq!(&second[..unacked.len()], &unacked[..], "the whole backlog is re-sent, in order");
+
+    stop.send(true).unwrap();
+    tokio::time::timeout(Duration::from_secs(5), task).await.expect("shutdown must not hang").unwrap();
+}
