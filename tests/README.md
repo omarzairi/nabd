@@ -8,7 +8,7 @@ conteneurs.
 
 ```bash
 scripts/dev.sh init                                   # une seule fois : crée deploy/compose/.env
-docker compose -f deploy/compose/compose.yaml up -d --build --wait
+docker compose -f deploy/compose/compose.yaml --profile apps up -d --build --wait
 ```
 
 Le seed (`contracts/seed/seed-data.yaml`) doit être chargé : les scénarios utilisent Ahmed Ben Salah
