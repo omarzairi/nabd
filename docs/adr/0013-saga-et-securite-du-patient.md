@@ -42,7 +42,7 @@ Option 3 : **la sécurité du patient passe avant la symétrie transactionnelle.
   cardiaque ; les alertes plus faibles restent sur le tableau de bord.
 - **R15** — une alerte non traitée après 3 tentatives (Temporal durablement indisponible) va en file de lettres
   mortes ; un opérateur la rejoue, sans risque de double démarrage puisque l'identifiant du workflow est l'`alertId`.
-- Idempotence : `Idempotency-Key` = `{workflowId}:{étape}` sur les réservations [IDEMP-KEY].
+- Idempotence : `Idempotency-Key` = `{interventionId}:ambulance-dispatch` ou `{interventionId}:emergency-appointment` sur les réservations [IDEMP-KEY].
 
 ## Conséquences
 

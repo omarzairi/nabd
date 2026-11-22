@@ -338,7 +338,7 @@ Règle commune : **un résultat métier n'est pas une erreur** (ADR-0014).
 |---|---|---|
 | Démarrage de la saga | Identifiant du workflow = `alertId` | Une alerte rejouée ne démarre jamais un second processus |
 | POST REST de création | `Idempotency-Key` [IDEMP-KEY] | Réponse d'origine rejouée ; corps différent → 422 |
-| Réservations de l'orchestrateur | `{workflowId}:{étape}` | Un réessai d'activité ne crée pas une seconde ambulance |
+| Réservations de l'orchestrateur | `{interventionId}:ambulance-dispatch`, `{interventionId}:emergency-appointment` | Un réessai d'activité ne crée pas une seconde ambulance |
 | Réservation par l'assistant | `uuid5(sujet, patient, créneau)` | Une relance de l'agent ne crée pas deux rendez-vous |
 | Feuille de soins | `referenceEmetteur` côté CNAM | Pas de double facturation |
 | Consommateurs Kafka | `ce_id` | Livraison « au moins une fois » sans double effet |
