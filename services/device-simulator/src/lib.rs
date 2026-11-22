@@ -2,5 +2,7 @@
 //! `nabd.telemetry.v1.DeviceGateway/Connect` to telemetry and streams vital signs and accelerometer samples that
 //! follow a clinical scenario; a small admin REST API switches scenarios during the demonstration.
 
+pub mod fleet;
 pub mod proto;
 pub mod scenario;
+pub mod seed;
