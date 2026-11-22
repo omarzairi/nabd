@@ -33,5 +33,20 @@ export function useUpstreamDegradation(): Plugin<GraphQLContext> {
         },
       };
     },
+    /** Subscriptions: each event reports the datasources that failed while resolving that event only. */
+    onSubscribe({ args }) {
+      return {
+        onSubscribeResult() {
+          return {
+            onNext({ result, setResult }) {
+              const context = args.contextValue as GraphQLContext;
+              if (context.degraded.size === 0) return;
+              setResult({ ...result, errors: [...(result.errors ?? []), ...upstreamErrors(context.degraded)] });
+              context.degraded.clear();
+            },
+          };
+        },
+      };
+    },
   };
 }

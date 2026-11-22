@@ -39,8 +39,10 @@ export async function buildContext(
     services,
     loaders: createLoaders(sources),
     degraded: new Set(),
-    renewLoaders() {
-      context.loaders = createLoaders(sources);
+    // `this`: Yoga hands resolvers a merged copy of this object, which is the one to refresh.
+    renewLoaders(this: GraphQLContext) {
+      this.loaders = createLoaders(sources);
+      this.degraded.clear();
     },
   };
   return context;
