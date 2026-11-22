@@ -40,7 +40,9 @@ et dessiner ce flux sans dégrader l'interface ?
 - Positives : le protocole gRPC est réellement exercé depuis le navigateur ; le rendu reste fluide quel que soit
   le débit ; le tampon se teste sans navigateur ni réseau.
 - Négatives : uPlot n'a pas d'intégration React (cycle de vie géré dans un `useEffect`) ; le canvas ne se teste
-  pas sous jsdom — la logique testée est celle du tampon et de la conversion des messages.
+  pas sous jsdom. Sont testés : la conversion des messages générés (`telemetry.test.ts`, messages construits
+  avec `create(…Schema)`), le tampon, et le moniteur alimenté par un vrai appel Connect sur un transport en
+  mémoire (`createRouterTransport`, `VitalsMonitor.test.tsx`) — le tracé lui-même n'est pas testé.
 - Le score NEWS2 est relu par l'appel unaire `GetVitalsWindow` toutes les cinq secondes plutôt que recalculé dans
   le navigateur : la règle clinique reste à un seul endroit, le service de télémétrie.
 

@@ -183,6 +183,7 @@
     },
     "spo2Scale": { "SCALE_1": "Échelle SpO2 n° 1", "SCALE_2": "Échelle SpO2 n° 2 (hypercapnie)" },
     "alertType": {
+      "UNSPECIFIED": "Alerte",
       "TACHYCARDIA": "Tachycardie",
       "BRADYCARDIA": "Bradycardie",
       "HYPOXEMIA": "Hypoxémie",
@@ -191,7 +192,7 @@
       "SUSPECTED_CARDIAC_EVENT": "Suspicion d’événement cardiaque",
       "NEWS2_THRESHOLD": "Seuil NEWS2 dépassé"
     },
-    "alertStatus": { "ACTIVE": "Active", "ACKNOWLEDGED": "Acquittée", "RESOLVED": "Résolue" },
+    "alertStatus": { "UNSPECIFIED": "État inconnu", "ACTIVE": "Active", "ACKNOWLEDGED": "Acquittée", "RESOLVED": "Résolue" },
     "coverageStatus": { "COVERED": "Droits ouverts", "CLOSED": "Droits fermés", "UNKNOWN": "Droits non vérifiés" },
     "billingStatus": { "ACCEPTED": "Facturation acceptée", "REJECTED": "Facturation rejetée", "TO_REGULARIZE": "À régulariser" },
     "pathway": { "PUBLIC": "Filière publique", "PRIVATE": "Filière privée (médecin de famille)", "REIMBURSEMENT": "Remboursement des frais" },
