@@ -22,6 +22,7 @@ from typing import Any, Literal, cast
 from jsonschema import Draft202012Validator
 
 from app.assistant.conversations import Conversation, InMemoryConversationStore
+from app.assistant.formatting import french_datetime
 from app.assistant.models import (
     AssistantMessageRequest,
     AssistantMessageResponse,
@@ -64,10 +65,12 @@ class _TurnContext:
 
     principal: Principal
     conversation: Conversation
-    gateway: McpToolGateway
-    tools: Mapping[str, ToolSpec]
+    gateway: McpToolGateway | None = None
+    tools: Mapping[str, ToolSpec] = field(default_factory=dict)
     records: list[ToolCallRecord] = field(default_factory=list)
     bookings: int = 0
+    # The appointment booked during this turn, if any: a later failure must still confirm it.
+    booked: Mapping[str, Any] | None = None
 
 
 @dataclass
@@ -112,12 +115,14 @@ class AssistantService:
         if is_red_flag(request.message):
             turn = _Turn(text=EMERGENCY_REPLY, generated_by="RULES")
         else:
+            context = _TurnContext(principal, conversation)
             try:
                 async with asyncio.timeout(self._deadline):
-                    turn = await self._converse(principal, conversation, user_text)
+                    turn = await self._converse(context, user_text)
             except (TimeoutError, TokenExchangeError, McpUnavailableError) as error:
                 _log.warning("assistant indisponible, réponse de repli", extra={"reason": type(error).__name__})
-                turn = _Turn(text=UNAVAILABLE_REPLY, generated_by="RULES")
+                text = _booking_confirmation(context.booked) if context.booked else UNAVAILABLE_REPLY
+                turn = _Turn(text=text, generated_by="RULES", tool_calls=context.records)
         self._store.append(conversation, user_text, turn.text)
         _audit.info(
             "tour d'assistant",
@@ -136,12 +141,13 @@ class AssistantService:
             model=turn.model,
         )
 
-    async def _converse(self, principal: Principal, conversation: Conversation, user_text: str) -> _Turn:
+    async def _converse(self, turn: _TurnContext, user_text: str) -> _Turn:
+        principal, conversation = turn.principal, turn.conversation
         token = await self._exchanger.exchange(principal.token)
         async with self._mcp.open(token) as gateway:
             available = {tool.name: tool for tool in await gateway.list_tools() if tool.name in PATIENT_TOOLS}
             offered = [_without_patient_id(tool) for tool in available.values()]
-            turn = _TurnContext(principal, conversation, gateway, available)
+            turn.gateway, turn.tools = gateway, available
             records = turn.records
             if self._primary is not None and self._breaker.allow():
                 try:
@@ -155,6 +161,8 @@ class AssistantService:
                 except (LlmError, TimeoutError) as error:
                     self._breaker.record_failure()
                     _log.warning("assistant LLM inutilisable, repli par règles", extra={"reason": type(error).__name__})
+                    if turn.booked is not None:  # never leave a completed booking unconfirmed
+                        return _Turn(text=_booking_confirmation(turn.booked), generated_by="RULES", tool_calls=records)
                 else:
                     self._breaker.record_success()
                     return _Turn(text=text, generated_by="LLM", model=conversation_llm.model, tool_calls=records)
@@ -193,7 +201,11 @@ class AssistantService:
         refusal = self._guard(call, arguments, turn)
         if refusal is not None:
             return refusal
+        assert turn.gateway is not None
         outcome = await turn.gateway.call_tool(call.name, arguments)
+        if call.name == "book_appointment" and not outcome.is_error and isinstance(outcome.structured, Mapping):
+            appointment = outcome.structured.get("appointment")
+            turn.booked = appointment if isinstance(appointment, Mapping) else {}
         if call.name == "find_available_slots" and not outcome.is_error:
             turn.conversation.offered_slots.update(_slot_ids(outcome.structured))
         turn.records.append(
@@ -223,6 +235,12 @@ class AssistantService:
             )
         turn.bookings += 1
         return None
+
+
+def _booking_confirmation(appointment: Mapping[str, Any]) -> str:
+    start = appointment.get("start")
+    when = f" pour le {french_datetime(str(start))} (heure de Tunis)" if start else ""
+    return f"Votre rendez-vous est confirmé{when}. Vous le retrouverez dans la page Rendez-vous du portail."
 
 
 def _slot_ids(structured: Any) -> set[str]:
