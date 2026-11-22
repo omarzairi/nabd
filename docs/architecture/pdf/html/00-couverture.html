@@ -1,0 +1,101 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<title>Nabd — Dossier d'architecture</title><style>/* Feuille de style du dossier d'architecture Nabd (impression A4 par Chrome). */
+@page { size: A4; }
+:root {
+  --ink: #1b1f24; --muted: #5c6470; --rule: #cfd6dd; --accent: #0b3c5d; --accent-2: #1f6f8b;
+  --wash: #f3f6f9; --code: #f6f8fa;
+}
+* { box-sizing: border-box; }
+html { font-size: 10pt; }
+body {
+  margin: 0; color: var(--ink); line-height: 1.42;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+h1 {
+  font-size: 21pt; line-height: 1.15; color: var(--accent); margin: 0 0 5mm;
+  padding-bottom: 3mm; border-bottom: 1.6pt solid var(--accent);
+}
+h2 { font-size: 13pt; color: var(--accent); margin: 7mm 0 2.5mm; break-after: avoid; }
+h3 { font-size: 10.8pt; color: var(--accent-2); margin: 5mm 0 2mm; break-after: avoid; }
+p { margin: 0 0 2.6mm; text-align: left; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 2.6mm; padding-left: 5.5mm; }
+li { margin-bottom: 1mm; }
+a { color: inherit; text-decoration: none; }
+strong { color: #10151b; }
+code {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace; font-size: 0.88em;
+  background: var(--code); padding: 0 0.25em; border-radius: 2px; overflow-wrap: anywhere;
+}
+blockquote { margin: 0 0 3mm; padding: 2mm 4mm; border-left: 2.5pt solid var(--accent-2); background: var(--wash); color: var(--muted); }
+
+table.grid { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 8.4pt; line-height: 1.32; }
+table.grid th {
+  background: var(--accent); color: #fff; text-align: left; font-weight: 600; padding: 1.5mm 2mm;
+  border: 0.5pt solid var(--accent);
+}
+table.grid td { padding: 1.3mm 2mm; border: 0.5pt solid var(--rule); vertical-align: top; }
+table.grid tr:nth-child(even) td { background: var(--wash); }
+table.grid tr { break-inside: avoid; }
+table.grid thead { display: table-header-group; }
+table.grid code { background: transparent; padding: 0; }
+
+figure { margin: 3mm 0 4mm; }
+figure.diagram { text-align: center; break-inside: avoid; }
+figure.diagram img { max-width: 100%; max-height: 205mm; }
+@page wide { size: A4 landscape; }
+figure.diagram.wide { page: wide; margin: 0; }
+figure.diagram.wide img { width: 100%; height: 158mm; object-fit: contain; }
+figure.diagram figcaption, figure.excerpt figcaption { font-size: 8pt; color: var(--muted); margin-top: 1.5mm; }
+figure.excerpt { break-inside: avoid; }
+figure.excerpt figcaption { margin: 0 0 1mm; }
+pre {
+  margin: 0; padding: 2.5mm 3mm; background: var(--code); border: 0.5pt solid var(--rule);
+  border-left: 2.5pt solid var(--accent-2); font-size: 7.3pt; line-height: 1.36; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre code { background: transparent; padding: 0; font-size: inherit; }
+
+table.biblio { width: 100%; border-collapse: collapse; font-size: 8pt; line-height: 1.3; }
+table.biblio td { padding: 1.1mm 1.5mm; border-bottom: 0.4pt solid var(--rule); vertical-align: top; }
+table.biblio tr { break-inside: avoid; }
+table.biblio td.key { white-space: nowrap; font-weight: 600; color: var(--accent); width: 34mm; }
+table.biblio .url { color: var(--muted); font-size: 7.3pt; overflow-wrap: anywhere; }
+
+/* Sommaire */
+.toc-title { margin-bottom: 4mm; }
+table.toc { width: 100%; border-collapse: collapse; }
+table.toc td { padding: 0; }
+tr.toc-chapter td { padding-top: 1.9mm; font-weight: 600; font-size: 9.8pt; color: var(--accent); border-bottom: 0.4pt dotted var(--rule); }
+tr.toc-chapter td.num { text-align: right; width: 12mm; }
+tr.toc-section td { padding-left: 6mm; font-size: 7.9pt; line-height: 1.24; color: var(--muted); }
+
+/* Couverture */
+body.cover-page { background: var(--accent); }
+.cover {
+  width: 210mm; height: 297mm; padding: 22mm 20mm; color: #fff; display: flex; flex-direction: column;
+  justify-content: space-between; background: linear-gradient(160deg, #0b3c5d 0%, #14506f 55%, #1f6f8b 100%);
+}
+.cover-top, .cover-bottom { font-size: 9.5pt; letter-spacing: 0.04em; opacity: 0.85; }
+.cover-ar { font-size: 44pt; line-height: 1; opacity: 0.55; margin-bottom: 4mm; font-family: "Segoe UI", "Arabic Typesetting", Arial, sans-serif; }
+.cover h1 { font-size: 64pt; color: #fff; border: 0; margin: 0 0 6mm; padding: 0; letter-spacing: -0.02em; }
+.cover-sub { font-size: 17pt; line-height: 1.3; margin: 0 0 14mm; }
+.cover-doc { font-size: 13pt; text-transform: uppercase; letter-spacing: 0.18em; border-top: 1pt solid rgba(255,255,255,0.5); padding-top: 5mm; margin: 0 0 6mm; display: inline-block; }
+.cover-facts { list-style: none; padding: 0; margin: 0; font-size: 10.5pt; opacity: 0.92; }
+.cover-facts li { margin-bottom: 1.6mm; }
+</style></head><body class="cover-page">
+<div class="cover">
+  <div class="cover-top">ENICAR · 3ᵉ année ING GINF · Service Oriented Computing · 2026-2027</div>
+  <div class="cover-main">
+    <div class="cover-ar">نبض</div>
+    <h1>Nabd</h1>
+    <p class="cover-sub">Plateforme intelligente d'hôpital connecté<br>et de suivi de santé à domicile</p>
+    <p class="cover-doc">Dossier d'architecture</p>
+    <ul class="cover-facts">
+      <li>4 protocoles : SOAP · REST · GraphQL · gRPC</li>
+      <li>9 services en 7 langages, 1 client Web, 1 passerelle</li>
+      <li>Saga d'urgence durable · médiation FHIR R5 · IA et serveur MCP</li>
+    </ul>
+  </div>
+  <div class="cover-bottom">Version du 22 novembre 2026 · données de patients entièrement fictives</div>
+</div></body></html>

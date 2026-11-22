@@ -1,0 +1,32 @@
+%% Séquence — vérification de couverture : gRPC vers SOAP à travers le hub
+sequenceDiagram
+  autonumber
+  participant O as care-orchestrator
+  participant G as hub : CoverageService (gRPC)
+  participant M as hub : CoverageMediator
+  participant R as hub : routes Camel
+  participant C as cnam-soap
+
+  O->>G: CheckCoverage(patientId, prestation) + JWT de service
+  G->>G: valide le JWT, protovalidate
+  G->>M: requête canonique (FHIR CoverageEligibilityRequest)
+  M->>R: anti-corruption-layer.cnam-soap
+  R->>R: content-enricher : patientId vers identifiantUnique
+  R->>R: message-translator : FHIR vers enveloppe SOAP
+  R->>C: verifierDroitsCNAM + UsernameToken (digest) + Timestamp
+  alt réponse normale
+    C-->>R: DroitsAssurance (droitsOuverts vrai ou faux + motif)
+    R->>R: message-translator : SOAP vers FHIR
+    R-->>M: CoverageEligibilityResponse
+    M-->>G: OPEN ou CLOSED (+ motif)
+  else faute ASSURE_INCONNU
+    C-->>R: faute SOAP, detail/codeErreur
+    R-->>M: résultat métier
+    M-->>G: UNKNOWN
+  else panne (délai, connexion, disjoncteur ouvert)
+    C--xR: pas de réponse
+    R-->>M: échec technique
+    M-->>G: UNAVAILABLE ou DEADLINE_EXCEEDED
+  end
+  G-->>O: CheckCoverageResponse ou erreur réessayable
+  Note over O: après 4 tentatives infructueuses : couverture UNKNOWN,<br/>le processus continue, facturation TO_REGULARIZE

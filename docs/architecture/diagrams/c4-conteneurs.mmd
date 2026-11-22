@@ -1,0 +1,79 @@
+%% C4 niveau 2 — conteneurs de la plateforme Nabd
+flowchart TB
+  nav(["<b>Navigateur</b><br/>patient, soignant, administrateur"])
+  agent(["<b>Agent IA</b><br/>client MCP"])
+
+  subgraph edge["Périphérie"]
+    gw["<b>api-gateway</b><br/>[APISIX 3.20]<br/>JWT, CORS, débit,<br/>gRPC-Web, JSON vers SOAP"]
+    kc["<b>Keycloak 26.8</b><br/>[IAM]<br/>OIDC, échange de jeton"]
+    web["<b>web</b><br/>[React 19, nginx]<br/>client Web unique"]
+  end
+
+  subgraph metier["Services métier"]
+    portal["<b>patient-portal</b><br/>[C# / .NET 10]<br/>REST + OpenAPI 3.1"]
+    dash["<b>clinical-dashboard</b><br/>[TypeScript, Yoga]<br/>GraphQL + SSE"]
+    tele["<b>telemetry</b><br/>[Go 1.27]<br/>gRPC, NEWS2, alertes"]
+    cnam["<b>cnam-soap</b><br/>[Java 25, Spring-WS]<br/>SOAP + WS-Security"]
+  end
+
+  subgraph integ["Intégration et orchestration"]
+    hub["<b>integration-hub</b><br/>[Kotlin, Camel, HAPI FHIR]<br/>médiation, couche anti-corruption"]
+    orch["<b>care-orchestrator</b><br/>[Go + Temporal]<br/>saga d'urgence"]
+  end
+
+  subgraph ia["IA"]
+    ai["<b>ai-copilot</b><br/>[Python, FastAPI]<br/>fiche, assistant, anomalies"]
+    mcp["<b>mcp-server</b><br/>[Python, SDK MCP]<br/>outils pour agents"]
+  end
+
+  sim["<b>device-simulator</b><br/>[Rust, tonic]<br/>capteurs virtuels"]
+
+  subgraph infra["Infrastructure"]
+    kafka[("<b>Kafka 4.4</b><br/>événements CloudEvents")]
+    pg[("<b>PostgreSQL 18</b><br/>une base par service")]
+    temporal["<b>Temporal</b><br/>exécution durable"]
+    otel["<b>otel-lgtm</b><br/>traces, métriques, journaux"]
+  end
+
+  nav -- HTTPS --> gw
+  agent -- MCP --> gw
+  gw --> web
+  gw -- OIDC --> kc
+  gw -- REST --> portal
+  gw -- "GraphQL / SSE" --> dash
+  gw -- "gRPC-Web vers gRPC" --> tele
+  gw -- "REST / FHIR" --> hub
+  gw -- REST --> ai
+  gw -- MCP --> mcp
+  gw -- "SOAP (admin, démo JSON)" --> cnam
+
+  sim -- "gRPC bidirectionnel" --> tele
+  hub -- "SOAP + WS-Security" --> cnam
+  orch -- gRPC --> hub
+  orch -- REST --> portal
+  orch -- REST --> ai
+  orch -- GraphQL --> dash
+  orch --- temporal
+  mcp -- "outils via la passerelle<br/>(jeton échangé)" --> gw
+  ai -- "client MCP" --> mcp
+
+  tele -- alertes, constantes --> kafka
+  portal -- "rendez-vous, ambulances" --> kafka
+  orch -- "étapes d'intervention" --> kafka
+  ai -- "pré-alertes" --> kafka
+  kafka --> orch
+  kafka --> dash
+  kafka --> ai
+  dash -- "commandes médecin" --> kafka
+
+  portal --- pg
+  dash --- pg
+  tele --- pg
+  cnam --- pg
+
+  classDef person fill:#0b3c5d,stroke:#062436,color:#fff
+  classDef svc fill:#1f6f8b,stroke:#0b3c5d,color:#fff
+  classDef infra fill:#e8eef2,stroke:#5c6068,color:#1b1f24
+  class nav,agent person
+  class gw,kc,web,portal,dash,tele,cnam,hub,orch,ai,mcp,sim svc
+  class kafka,pg,temporal,otel infra

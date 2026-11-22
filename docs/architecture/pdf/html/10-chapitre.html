@@ -1,0 +1,311 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<title>Nabd — Dossier d'architecture</title><style>/* Feuille de style du dossier d'architecture Nabd (impression A4 par Chrome). */
+@page { size: A4; }
+:root {
+  --ink: #1b1f24; --muted: #5c6470; --rule: #cfd6dd; --accent: #0b3c5d; --accent-2: #1f6f8b;
+  --wash: #f3f6f9; --code: #f6f8fa;
+}
+* { box-sizing: border-box; }
+html { font-size: 10pt; }
+body {
+  margin: 0; color: var(--ink); line-height: 1.42;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+h1 {
+  font-size: 21pt; line-height: 1.15; color: var(--accent); margin: 0 0 5mm;
+  padding-bottom: 3mm; border-bottom: 1.6pt solid var(--accent);
+}
+h2 { font-size: 13pt; color: var(--accent); margin: 7mm 0 2.5mm; break-after: avoid; }
+h3 { font-size: 10.8pt; color: var(--accent-2); margin: 5mm 0 2mm; break-after: avoid; }
+p { margin: 0 0 2.6mm; text-align: left; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 2.6mm; padding-left: 5.5mm; }
+li { margin-bottom: 1mm; }
+a { color: inherit; text-decoration: none; }
+strong { color: #10151b; }
+code {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace; font-size: 0.88em;
+  background: var(--code); padding: 0 0.25em; border-radius: 2px; overflow-wrap: anywhere;
+}
+blockquote { margin: 0 0 3mm; padding: 2mm 4mm; border-left: 2.5pt solid var(--accent-2); background: var(--wash); color: var(--muted); }
+
+table.grid { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 8.4pt; line-height: 1.32; }
+table.grid th {
+  background: var(--accent); color: #fff; text-align: left; font-weight: 600; padding: 1.5mm 2mm;
+  border: 0.5pt solid var(--accent);
+}
+table.grid td { padding: 1.3mm 2mm; border: 0.5pt solid var(--rule); vertical-align: top; }
+table.grid tr:nth-child(even) td { background: var(--wash); }
+table.grid tr { break-inside: avoid; }
+table.grid thead { display: table-header-group; }
+table.grid code { background: transparent; padding: 0; }
+
+figure { margin: 3mm 0 4mm; }
+figure.diagram { text-align: center; break-inside: avoid; }
+figure.diagram img { max-width: 100%; max-height: 205mm; }
+@page wide { size: A4 landscape; }
+figure.diagram.wide { page: wide; margin: 0; }
+figure.diagram.wide img { width: 100%; height: 158mm; object-fit: contain; }
+figure.diagram figcaption, figure.excerpt figcaption { font-size: 8pt; color: var(--muted); margin-top: 1.5mm; }
+figure.excerpt { break-inside: avoid; }
+figure.excerpt figcaption { margin: 0 0 1mm; }
+pre {
+  margin: 0; padding: 2.5mm 3mm; background: var(--code); border: 0.5pt solid var(--rule);
+  border-left: 2.5pt solid var(--accent-2); font-size: 7.3pt; line-height: 1.36; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre code { background: transparent; padding: 0; font-size: inherit; }
+
+table.biblio { width: 100%; border-collapse: collapse; font-size: 8pt; line-height: 1.3; }
+table.biblio td { padding: 1.1mm 1.5mm; border-bottom: 0.4pt solid var(--rule); vertical-align: top; }
+table.biblio tr { break-inside: avoid; }
+table.biblio td.key { white-space: nowrap; font-weight: 600; color: var(--accent); width: 34mm; }
+table.biblio .url { color: var(--muted); font-size: 7.3pt; overflow-wrap: anywhere; }
+
+/* Sommaire */
+.toc-title { margin-bottom: 4mm; }
+table.toc { width: 100%; border-collapse: collapse; }
+table.toc td { padding: 0; }
+tr.toc-chapter td { padding-top: 1.9mm; font-weight: 600; font-size: 9.8pt; color: var(--accent); border-bottom: 0.4pt dotted var(--rule); }
+tr.toc-chapter td.num { text-align: right; width: 12mm; }
+tr.toc-section td { padding-left: 6mm; font-size: 7.9pt; line-height: 1.24; color: var(--muted); }
+
+/* Couverture */
+body.cover-page { background: var(--accent); }
+.cover {
+  width: 210mm; height: 297mm; padding: 22mm 20mm; color: #fff; display: flex; flex-direction: column;
+  justify-content: space-between; background: linear-gradient(160deg, #0b3c5d 0%, #14506f 55%, #1f6f8b 100%);
+}
+.cover-top, .cover-bottom { font-size: 9.5pt; letter-spacing: 0.04em; opacity: 0.85; }
+.cover-ar { font-size: 44pt; line-height: 1; opacity: 0.55; margin-bottom: 4mm; font-family: "Segoe UI", "Arabic Typesetting", Arial, sans-serif; }
+.cover h1 { font-size: 64pt; color: #fff; border: 0; margin: 0 0 6mm; padding: 0; letter-spacing: -0.02em; }
+.cover-sub { font-size: 17pt; line-height: 1.3; margin: 0 0 14mm; }
+.cover-doc { font-size: 13pt; text-transform: uppercase; letter-spacing: 0.18em; border-top: 1pt solid rgba(255,255,255,0.5); padding-top: 5mm; margin: 0 0 6mm; display: inline-block; }
+.cover-facts { list-style: none; padding: 0; margin: 0; font-size: 10.5pt; opacity: 0.92; }
+.cover-facts li { margin-bottom: 1.6mm; }
+</style></head><body class=""><h1>10. Tests et qualité</h1>
+<h2>10.1 Tests par composant</h2>
+<p>Comptes relevés dans le registre de réalisation au 2026-11-22, après les tours de revue. Tous ces tests
+s&#39;exécutent <strong>sans conteneur ni réseau</strong>, grâce aux adaptateurs en mémoire placés derrière les ports de chaque
+service.</p>
+<table class="grid">
+<thead>
+<tr>
+<th>Composant</th>
+<th>Outil</th>
+<th>Tests locaux</th>
+<th>Remarques</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>contracts</code></td>
+<td><code>validate-all.mjs</code> (XSD, Spectral, GraphQL, Buf, AsyncAPI, exemples, jeu de données)</td>
+<td>8 contrôles</td>
+<td>Tous verts</td>
+</tr>
+<tr>
+<td>Plateforme</td>
+<td>Vérification statique de Compose, Keycloak, APISIX</td>
+<td>213 contrôles</td>
+<td>Sans démarrage de la pile</td>
+</tr>
+<tr>
+<td><code>cnam-soap</code></td>
+<td>JUnit 5, <code>mvn verify</code></td>
+<td>165</td>
+<td>Dont validation XSD des messages et signature</td>
+</tr>
+<tr>
+<td><code>patient-portal</code></td>
+<td>xUnit, Schemathesis</td>
+<td>185</td>
+<td>3 tests réservés à la phase conteneurs</td>
+</tr>
+<tr>
+<td><code>telemetry</code></td>
+<td><code>go test</code></td>
+<td>89</td>
+<td>Essai local avec les binaires réels du simulateur</td>
+</tr>
+<tr>
+<td><code>device-simulator</code></td>
+<td><code>cargo test</code>, clippy</td>
+<td>35</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>integration-hub</code></td>
+<td>JUnit 5</td>
+<td>205</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>care-orchestrator</code></td>
+<td><code>go test</code>, environnement de test Temporal</td>
+<td>136</td>
+<td>Essai de bout en bout sur un serveur Temporal local</td>
+</tr>
+<tr>
+<td><code>clinical-dashboard</code></td>
+<td>Vitest</td>
+<td>144</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>ai-copilot</code></td>
+<td>pytest, ruff, mypy strict</td>
+<td>132</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>mcp-server</code></td>
+<td>pytest, client MCP officiel</td>
+<td>38</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>web</code></td>
+<td>Vitest</td>
+<td>135</td>
+<td>—</td>
+</tr>
+<tr>
+<td><strong>Total des services et du client</strong></td>
+<td></td>
+<td><strong>1 264</strong></td>
+<td></td>
+</tr>
+</tbody></table>
+<p>Chaque service a été relu par un relecteur indépendant, avec un à deux tours de corrections ; les points mineurs
+reportés sont listés au chapitre 12.</p>
+<h2>10.2 Niveaux de test</h2>
+<table class="grid">
+<thead>
+<tr>
+<th>Niveau</th>
+<th>État</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Unitaires et en processus</td>
+<td>Exécutés (table ci-dessus)</td>
+</tr>
+<tr>
+<td>Contrats</td>
+<td>Exécutés : validation de tous les contrats, <code>buf lint</code>, conventions OpenAPI, Schemathesis sur le portail</td>
+</tr>
+<tr>
+<td>Intégration (PostgreSQL, Kafka, Keycloak réels)</td>
+<td><strong>Écrits et étiquetés, non exécutés</strong> — phase conteneurs</td>
+</tr>
+<tr>
+<td>Bout en bout, charge, intégration continue</td>
+<td>Livrés par la tâche d&#39;intégration, menée en parallèle de ce document</td>
+</tr>
+</tbody></table>
+<p>La répartition suit la pyramide de tests [FOWLER-TESTPYR] : beaucoup de tests rapides près du domaine, peu de
+tests de bout en bout.</p>
+<h2>10.3 Scénarios de qualité</h2>
+<p>Scénarios selon les caractéristiques ISO/IEC 25010. La colonne « Vérification » dit honnêtement ce qui est déjà
+prouvé par des tests locaux et ce qui reste à mesurer en phase conteneurs.</p>
+<table class="grid">
+<thead>
+<tr>
+<th>Caractéristique</th>
+<th>Stimulus</th>
+<th>Réponse mesurable</th>
+<th>Vérification</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Performance</td>
+<td>Une alerte critique est levée</td>
+<td>Fiche affichée chez le médecin en &lt; 5 s (p95) ; métrique <code>nabd.alert_to_sheet.duration</code></td>
+<td>À mesurer en phase conteneurs</td>
+</tr>
+<tr>
+<td>Fiabilité — tolérance aux pannes</td>
+<td>Le modèle de langage ne répond pas</td>
+<td>Fiche de repli par règles, sans nouvelle tentative ; l&#39;urgence n&#39;attend pas</td>
+<td>Tests de <code>ai-copilot</code> et du workflow</td>
+</tr>
+<tr>
+<td>Fiabilité — tolérance aux pannes</td>
+<td>La CNAM est injoignable pendant la vérification</td>
+<td>4 tentatives, puis couverture <code>UNKNOWN</code> ; les secours sont engagés</td>
+<td>Tests du workflow et du hub</td>
+</tr>
+<tr>
+<td>Fiabilité — tolérance aux pannes</td>
+<td>Le portail refuse ou ne répond pas à l&#39;envoi d&#39;ambulance</td>
+<td>Réessais pendant 15 min (30 s au plus entre deux) ; ensuite fiche avec « action manuelle requise » et escalade</td>
+<td>Tests du workflow</td>
+</tr>
+<tr>
+<td>Fiabilité — récupérabilité</td>
+<td>L&#39;orchestrateur redémarre en cours de processus</td>
+<td>Reprise à l&#39;étape en cours, sans doublon (état Temporal, clés d&#39;idempotence)</td>
+<td>Environnement de test Temporal ; à confirmer en conteneurs</td>
+</tr>
+<tr>
+<td>Fiabilité — récupérabilité</td>
+<td>Temporal est indisponible à l&#39;arrivée d&#39;une alerte</td>
+<td>3 tentatives, puis file de lettres mortes ; rejeu par un opérateur sans double démarrage</td>
+<td>Tests du consommateur</td>
+</tr>
+<tr>
+<td>Fiabilité</td>
+<td>La même alerte est livrée deux fois</td>
+<td>Un seul workflow, une seule ambulance</td>
+<td>Tests du workflow et du portail</td>
+</tr>
+<tr>
+<td>Sécurité — confidentialité</td>
+<td>Un patient demande le dossier d&#39;un autre patient</td>
+<td>Refus ; contrôle sur <code>patient_id</code> dans le service, pas seulement à la passerelle</td>
+<td>Tests de chaque service d&#39;API</td>
+</tr>
+<tr>
+<td>Sécurité — authenticité</td>
+<td>Un jeton d&#39;audience <code>nabd-api</code> est présenté au serveur MCP</td>
+<td><code>401</code> ou <code>403</code> ; aucun appel aval</td>
+<td>Tests de <code>mcp-server</code></td>
+</tr>
+<tr>
+<td>Sécurité</td>
+<td>Le médecin ne répond pas</td>
+<td>Second médecin notifié après 2 min (démonstration) ; l&#39;attente continue</td>
+<td>Tests du workflow</td>
+</tr>
+<tr>
+<td>Interopérabilité</td>
+<td>Un message SOAP est soumis au laboratoire</td>
+<td>Rendu en XML, JSON, FHIR JSON et Protobuf</td>
+<td>Tests du hub</td>
+</tr>
+<tr>
+<td>Compatibilité</td>
+<td>Un champ est retiré d&#39;un <code>.proto</code></td>
+<td><code>buf breaking</code> échoue</td>
+<td>Contrôle de contrat</td>
+</tr>
+<tr>
+<td>Maintenabilité — testabilité</td>
+<td>Un développeur modifie une règle métier</td>
+<td>Tests du service exécutables sans conteneur ni réseau</td>
+<td>1 264 tests locaux au 2026-11-22 (répartition dans le README racine)</td>
+</tr>
+<tr>
+<td>Efficacité des ressources</td>
+<td>Démarrage des profils <code>core</code> et <code>apps</code></td>
+<td>Somme des limites ≈ 4,9 Go ; <code>core</code> mesuré à ≈ 1,1 Go au repos</td>
+<td>Limites dans <code>compose.yaml</code> ; mesure complète à faire</td>
+</tr>
+<tr>
+<td>Utilisabilité — explicabilité</td>
+<td>Le jury demande où en est une intervention</td>
+<td>Étape BPMN active surlignée dans le client Web</td>
+<td>Tests du client Web</td>
+</tr>
+</tbody></table>
+</body></html>

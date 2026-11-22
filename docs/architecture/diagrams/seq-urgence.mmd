@@ -1,0 +1,51 @@
+%% Séquence — prise en charge d'une urgence de bout en bout
+sequenceDiagram
+  autonumber
+  participant S as device-simulator
+  participant T as telemetry
+  participant K as Kafka
+  participant O as care-orchestrator
+  participant H as integration-hub
+  participant C as cnam-soap
+  participant P as patient-portal
+  participant A as ai-copilot
+  participant D as clinical-dashboard
+  actor M as Médecin
+
+  S->>T: gRPC Connect : constantes (flux)
+  T->>T: NEWS2, règles par épisode
+  T->>K: alert.raised (boîte d'envoi)
+  par deux consommateurs indépendants
+    K->>D: projection de l'alerte
+    D-->>M: alertRaised (SSE)
+  and
+    K->>O: alert.raised
+    O->>O: démarre le workflow (id = alertId)
+  end
+  O->>H: gRPC GetPatientRecord
+  H->>C: SOAP consulterDossierPatient
+  C-->>H: dossier certifié
+  H-->>O: dossier (modèle moderne)
+  O->>H: gRPC CheckCoverage
+  H->>C: SOAP verifierDroitsCNAM
+  C-->>H: droits (ouverts ou fermés)
+  H-->>O: OPEN, CLOSED ou UNKNOWN, jamais une erreur métier
+  alt risque élevé ou chute avec immobilité
+    O->>P: POST /emergency/ambulance-dispatches (Idempotency-Key)
+  else risque moyen
+    O->>P: POST /emergency/appointments (Idempotency-Key)
+  end
+  P-->>O: 201 Created
+  O->>A: POST /v1/briefings (contexte pseudonymisé)
+  A-->>O: fiche (modèle) ou fiche de repli (RULES)
+  O->>D: mutation publishInterventionSheet
+  D-->>M: interventionUpdated (SSE)
+  M->>D: acknowledgeIntervention
+  D->>K: intervention.acknowledge
+  K->>O: signal acknowledge
+  O->>H: gRPC IssueCareSheet
+  H->>C: SOAP emettreFeuilleDeSoins
+  C-->>H: feuille de soins signée (XMLDSig)
+  H-->>O: feuille émise ou TO_REGULARIZE
+  O->>K: intervention.completed
+  Note over O,K: chaque étape publie intervention.step.changed,<br/>le client Web surligne l'élément BPMN actif
