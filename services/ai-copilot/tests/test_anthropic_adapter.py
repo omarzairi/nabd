@@ -87,9 +87,11 @@ async def test_non_schema_output_is_invalid(context: BriefingContext) -> None:
 
 async def test_api_errors_are_not_retried_by_the_sdk(context: BriefingContext) -> None:
     api = FakeMessagesApi([529, 529])
-    with pytest.raises(LlmError):
+    with pytest.raises(LlmError) as raised:
         await _adapter(api).generate_briefing(context)
     assert len(api.requests) == 1
+    assert raised.value.status == 529
+    assert raised.value.error_class  # SDK exception class, for the logs
 
 
 async def test_conversation_round_trip_keeps_thinking_blocks_and_batches_tool_results() -> None:
