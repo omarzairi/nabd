@@ -60,3 +60,11 @@ async def test_refused_exchange_raises(status: int) -> None:
     exchanger = _exchanger(httpx2.MockTransport(lambda _: httpx2.Response(status, json={})), [0.0])
     with pytest.raises(TokenExchangeError):
         await exchanger.exchange("patient-token")
+
+
+async def test_an_echoed_patient_token_is_never_used_towards_mcp() -> None:
+    echo = httpx2.MockTransport(
+        lambda _: httpx2.Response(200, json={"access_token": "patient-token", "expires_in": 60})
+    )
+    with pytest.raises(TokenExchangeError):
+        await _exchanger(echo, [0.0]).exchange("patient-token")

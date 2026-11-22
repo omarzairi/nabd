@@ -72,6 +72,8 @@ class KeycloakTokenExchanger:
             expires_in = float(body.get("expires_in", 60))
         except (ValueError, KeyError, TypeError) as error:
             raise TokenExchangeError("réponse d'échange de jeton illisible") from error
+        if token == subject_token:
+            raise TokenExchangeError("le serveur d'autorisation a renvoyé le jeton du patient")
         self._cache[key] = (token, self._clock() + max(expires_in - 15.0, 0.0))
         if len(self._cache) > self._cache_size:
             self._cache.popitem(last=False)
