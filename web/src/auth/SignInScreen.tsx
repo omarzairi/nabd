@@ -1,20 +1,16 @@
 import { useAuth } from './AuthContext';
 import { PulseLine } from '@/components/PulseLine';
 import { Button } from '@/components/ui/button';
-import { t } from '@/i18n';
+import { config, type DemoAccount } from '@/config';
+import { t, tEnum } from '@/i18n';
 
-const DEMO_ACCOUNTS = [
-  { role: t('auth.demoPatient'), username: 'ahmed.bensalah', password: 'nabd-patient-2026' },
-  { role: t('auth.demoPhysician'), username: 'dr.belhadj', password: 'nabd-demo-2026' },
-  { role: t('auth.demoNurse'), username: 'inf.ayari', password: 'nabd-demo-2026' },
-  { role: t('auth.demoAdmin'), username: 'admin.nabd', password: 'nabd-admin-2026' },
-] as const;
 
 /**
  * Landing screen for anonymous visitors. The pulse trace is the one signature element of the product
  * (« nabd » means pulse); the rest stays quiet. Credentials are entered on the Keycloak page, never here.
+ * Demonstration accounts are listed only when the runtime configuration provides them (demo mode).
  */
-export function SignInScreen() {
+export function SignInScreen({ demoAccounts = config.demoAccounts }: { demoAccounts?: readonly DemoAccount[] }) {
   const auth = useAuth();
   return (
     <main className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,4fr)]">
@@ -42,14 +38,15 @@ export function SignInScreen() {
             {t('auth.signIn')}
           </Button>
         </div>
+        {demoAccounts.length > 0 ? (
         <div>
           <h2 className="text-base font-semibold">{t('auth.demoAccounts')}</h2>
           <table className="mt-3 w-full max-w-md text-left text-sm">
             <tbody>
-              {DEMO_ACCOUNTS.map((account) => (
+              {demoAccounts.map((account) => (
                 <tr key={account.username} className="border-t border-line">
                   <th scope="row" className="py-2 pr-4 font-normal text-ink-soft">
-                    {account.role}
+                    {tEnum('auth.roles', account.role)}
                   </th>
                   <td className="py-2 pr-4 font-mono text-xs">{account.username}</td>
                   <td className="py-2 font-mono text-xs">{account.password}</td>
@@ -58,6 +55,7 @@ export function SignInScreen() {
             </tbody>
           </table>
         </div>
+        ) : null}
       </section>
     </main>
   );

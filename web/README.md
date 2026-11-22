@@ -59,7 +59,7 @@ Node 22 ou plus récent. Depuis `web/` :
 
 ### Tests locaux
 
-`npm test` exécute 12 fichiers / 88 tests sans réseau ni conteneur : gardes par rôle, rendu des erreurs
+`npm test` exécute 20 fichiers / 135 tests sans réseau ni conteneur : gardes par rôle, rendu des erreurs
 (problem+json, GraphQL, gRPC), parcours couverture CNAM, rendez-vous (clé d'idempotence, `If-Match`), dossier
 (*merge-patch*), surlignage BPMN, tampon des constantes, enveloppes SOAP et WS-Security.
 
@@ -89,9 +89,21 @@ Rien n'est figé au build : `/config.js` définit `window.__NABD_CONFIG__`. En d
 | `NABD_GRAFANA_URL` | `http://localhost:3000` | Lien « Outils d'exploitation » |
 | `NABD_TEMPORAL_UI_URL` | `http://localhost:8233` | Lien « Outils d'exploitation » |
 | `NABD_KAFKA_UI_URL` | `http://localhost:8090` | Lien « Outils d'exploitation » |
+| `NABD_DEMO_MODE` | `false` | `true` : l'écran de connexion liste les comptes fictifs de démonstration (identifiants et mots de passe du realm de développement). Ces valeurs sont écrites dans `/config.js` au démarrage ; elles ne figurent jamais dans le bundle compilé |
 
 Le bloc `web` de `deploy/compose/compose.yaml` ne déclare aucune de ces variables : les valeurs par défaut de
 l'image correspondent au déploiement local. Elles ne sont à définir que pour un autre environnement.
+
+Pour activer le mode démonstration, ajouter au bloc `web` de `compose.yaml` (fichier hors du périmètre de ce
+dossier) :
+
+```yaml
+    environment:
+      NABD_DEMO_MODE: "true"
+```
+
+Sans cette variable, l'écran de connexion n'affiche aucun compte. En développement (`npm run dev`), la liste vient
+de `public/config.js`.
 
 ## Image
 
@@ -103,7 +115,11 @@ d'historique, gzip, cache immuable des fichiers empreintés, en-têtes de sécur
 ## Sécurité côté client
 
 - Jetons en `sessionStorage` (jamais `localStorage`), renouvellement par jeton de rafraîchissement, aucun secret
-  dans le bundle. Le mot de passe WS-Security de l'explorateur SOAP reste en mémoire.
+  ni mot de passe de démonstration dans le bundle. Le mot de passe WS-Security de l'explorateur SOAP reste en mémoire.
+- Un refus d'authentification (HTTP 401 en REST, GraphQL ou SSE, statut gRPC `UNAUTHENTICATED`) supprime la
+  session stockée ; au rechargement, un jeton d'accès expiré est d'abord renouvelé en silence.
+- Moindre privilège : la connexion ne demande que `openid profile email`. La portée `delegate-ai`, qui autorise
+  le copilote à agir au nom du patient, n'est demandée que lorsque le patient active l'assistant.
 - Les gardes par rôle relèvent de l'ergonomie : la passerelle et chaque service revalident le jeton.
 - La destination après connexion est limitée aux chemins relatifs de l'application (pas de redirection ouverte).
 - GraphQL toujours en `POST` : ni requête ni variables dans les URL.
