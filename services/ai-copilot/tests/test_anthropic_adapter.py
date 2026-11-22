@@ -135,3 +135,27 @@ async def test_conversation_round_trip_keeps_thinking_blocks_and_batches_tool_re
             }
         ],
     }
+
+
+async def test_tool_calls_before_a_mid_output_fallback_are_dropped() -> None:
+    fallback = {
+        "type": "content_block_start",
+        "index": 1,
+        "content_block": {"type": "fallback", "from": {"model": "claude-opus-5-5"}, "to": {"model": "claude-opus-4-8"}},
+    }
+    api = FakeMessagesApi(
+        [
+            [
+                message_start(),
+                *tool_use_block(0, "toolu_declined", "book_appointment", {"slotId": "x", "reason": "y"}),
+                fallback,
+                {"type": "content_block_stop", "index": 1},
+                *tool_use_block(2, "toolu_kept", "get_patient_summary", {}),
+                *message_end("tool_use"),
+            ]
+        ]
+    )
+    tools = [ToolSpec("get_patient_summary", "Résumé", {"type": "object", "properties": {}})]
+    conversation = _adapter(api).start_conversation(system="s", history=[], user_message="m", tools=tools)
+    step = await conversation.step()
+    assert [call.call_id for call in step.tool_calls] == ["toolu_kept"]
