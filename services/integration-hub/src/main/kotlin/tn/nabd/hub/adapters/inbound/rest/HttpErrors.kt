@@ -47,6 +47,10 @@ object HttpErrors {
     val FHIR_JSON: MediaType = MediaType.parseMediaType("application/fhir+json")
     const val FHIR_JSON_VALUE = "application/fhir+json"
 
+    /** Reason of a patient id unknown to the platform, on every protocol (the CNAM's own code is ASSURE_INCONNU). */
+    const val PATIENT_NOT_FOUND = "PATIENT_NOT_FOUND"
+    const val HUB_ERROR_SYSTEM = "https://nabd.tn/fhir/CodeSystem/hub-code-erreur"
+
     fun isFhirPath(path: String): Boolean = path.startsWith("/fhir/") || path == "/fhir"
 
     fun of(error: Throwable, retryAfterSeconds: Long, log: Logger): HttpError = when (error) {
@@ -122,6 +126,8 @@ object HttpErrors {
                 severity = if (error.status >= 500 && error.issueType == IssueType.EXCEPTION) IssueSeverity.FATAL else IssueSeverity.ERROR
                 code = error.issueType
                 error.cnamErrorCode?.let { details = concept(NabdSystems.ERROR_CODE, it.name) }
+                // Unknown to the platform (not to the CNAM): same reason as gRPC ErrorInfo and Problem.code.
+                if (error.code == PATIENT_NOT_FOUND) details = concept(HUB_ERROR_SYSTEM, PATIENT_NOT_FOUND)
                 diagnostics = error.detail
             }
         },

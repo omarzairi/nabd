@@ -104,7 +104,8 @@ object GrpcErrors {
 
     fun toStatusException(error: Throwable, log: org.slf4j.Logger): StatusRuntimeException = when (error) {
         is CnamBusinessFault -> status(codeOf(error.code), error.message ?: error.code.name, errorInfo(error.code.name))
-        is PatientNotFoundException -> status(Code.NOT_FOUND, error.message!!, errorInfo(CnamErrorCode.ASSURE_INCONNU.name))
+        // Unknown to the platform: PATIENT_NOT_FOUND on every protocol (ASSURE_INCONNU is the CNAM not knowing the insured).
+        is PatientNotFoundException -> status(Code.NOT_FOUND, error.message!!, errorInfo("PATIENT_NOT_FOUND"))
         is CnamTimeoutException -> status(Code.DEADLINE_EXCEEDED, error.message!!, errorInfo("CNAM_TIMEOUT"))
         is CnamUnavailableException ->
             status(Code.UNAVAILABLE, error.message!!, errorInfo(if (error.circuitOpen) "CNAM_CIRCUIT_OPEN" else "CNAM_UNAVAILABLE"))
