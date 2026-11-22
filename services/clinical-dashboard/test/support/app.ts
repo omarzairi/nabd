@@ -6,6 +6,7 @@ import { InMemoryReadModelRepository } from '../../src/readmodel/memory-reposito
 import { applySeed, loadSeedFile, SeedStaffDirectory } from '../../src/seed/seed-loader.js';
 import { FakeHub, FakePortal, FakeTelemetry, RecordingPublisher } from './fakes.js';
 import { testVerifier } from './tokens.js';
+import { CountingEventTarget } from './sse.js';
 import { AHMED, FATMA, LEILA, MOHAMED, SALMA, YOUSSEF } from '../fixtures.js';
 
 export const SEED_PATH = fileURLToPath(new URL('../../../../contracts/seed/seed-data.yaml', import.meta.url));
@@ -117,6 +118,7 @@ export async function createTestApp(options: TestAppOptions = {}) {
   hub.coverages.set(SALMA, { ...covered, status: 'CLOSED', closureReason: 'INSUFFICIENT_CONTRIBUTIONS' });
 
   const publisher = new RecordingPublisher();
+  const eventTarget = new CountingEventTarget();
   const now = options.now ?? NOW;
   const dashboard = createDashboard({
     repository,
@@ -127,6 +129,7 @@ export async function createTestApp(options: TestAppOptions = {}) {
     staff: new SeedStaffDirectory(seed.staff),
     verifier: testVerifier,
     clock: { now: () => now },
+    eventTarget,
     options: {
       schemaSdl: SCHEMA_SDL,
       production: options.production ?? false,
@@ -159,7 +162,7 @@ export async function createTestApp(options: TestAppOptions = {}) {
     return found;
   };
 
-  return { ...dashboard, repository, portal, telemetry, hub, publisher, gql, patient, seed };
+  return { ...dashboard, repository, portal, telemetry, hub, publisher, eventTarget, gql, patient, seed };
 }
 
 export type TestApp = Awaited<ReturnType<typeof createTestApp>>;

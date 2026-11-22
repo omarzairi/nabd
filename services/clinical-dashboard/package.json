@@ -38,6 +38,7 @@
     "@opentelemetry/sdk-node": "0.301.2",
     "@opentelemetry/semantic-conventions": "1.45.0",
     "@platformatic/kafka": "2.17.0",
+    "@repeaterjs/repeater": "3.1.0",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "dataloader": "2.2.3",

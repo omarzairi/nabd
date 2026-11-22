@@ -1,3 +1,4 @@
+import { SlidingBuffer } from '@repeaterjs/repeater';
 import { createPubSub } from 'graphql-yoga';
 import type { AlertRecord, InterventionRecord, VitalsUpdateEvent } from '../domain/model.js';
 import type { ChangeNotifier } from '../application/ports.js';
@@ -8,12 +9,16 @@ import type { ChangeNotifier } from '../application/ports.js';
  */
 export type DashboardPubSub = ReturnType<typeof createDashboardPubSub>;
 
-export function createDashboardPubSub() {
+/** A slow SSE client keeps the latest 256 events instead of failing the stream (sliding buffer). */
+export function createDashboardPubSub(eventTarget?: EventTarget) {
   return createPubSub<{
     'alert:raised': [alert: AlertRecord];
     'intervention:updated': [intervention: InterventionRecord];
     'vitals:updated': [patientId: string, update: VitalsUpdateEvent];
-  }>();
+  }>({
+    ...(eventTarget ? { eventTarget: eventTarget as never } : {}),
+    repeaterBuffer: new SlidingBuffer(256),
+  });
 }
 
 export class PubSubChangeNotifier implements ChangeNotifier {
