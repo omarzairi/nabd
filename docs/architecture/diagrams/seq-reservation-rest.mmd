@@ -8,7 +8,7 @@ sequenceDiagram
   participant R as relais d'outbox
   participant K as Kafka
 
-  O->>G: POST /emergency/ambulance-dispatches<br/>Idempotency-Key: {workflowId}:{étape}
+  O->>G: POST /emergency/ambulance-dispatches<br/>Idempotency-Key: {interventionId}:ambulance-dispatch
   G->>G: JWT, CORS, limite de débit
   G->>P: requête + JWT d'origine
   P->>P: revalide le JWT, valide le corps (schéma du contrat)
