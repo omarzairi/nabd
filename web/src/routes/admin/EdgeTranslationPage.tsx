@@ -50,8 +50,9 @@ export function EdgeTranslationPage() {
     if (!operation) return;
     void buildEnvelope({
       version: '1.1',
-      operation: { ...operation, body: (id, today) => operation.body(id, today).replace('CONSULTATION', prestation) },
+      operation,
       identifiantUnique: insured,
+      typePrestation: prestation,
       username: 'svc-gateway',
       password: '••••••••',
       passwordType: 'PasswordText',

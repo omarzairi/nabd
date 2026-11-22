@@ -20,21 +20,21 @@ const BASE64_ENCODING = 'http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss
 export interface SoapOperation {
   /** Local name of the request element, also the last segment of the SOAPAction. */
   name: 'verifierDroitsCNAM' | 'consulterDossierPatient' | 'consulterHistorique' | 'comparerPrisesEnCharge';
-  /** Body of the request element (children in the `cnam` namespace), for a given insured person. */
-  body: (identifiantUnique: string, today: string) => string;
+  /** Body of the request element (children in the `cnam` namespace), for a given insured person and kind of care. */
+  body: (identifiantUnique: string, today: string, typePrestation: string) => string;
 }
 
 /** Read-only operations of the CNAM WSDL. `emettreFeuilleDeSoins` is left out on purpose: it has side effects. */
 export const SOAP_OPERATIONS: readonly SoapOperation[] = [
   {
     name: 'verifierDroitsCNAM',
-    body: (id, today) =>
+    body: (id, today, typePrestation) =>
       `<cnam:identifiantUnique>${id}</cnam:identifiantUnique>
       <cnam:qualite>ASSURE_SOCIAL</cnam:qualite>
       <cnam:rang>0</cnam:rang>
       <cnam:dateSoins>${today}</cnam:dateSoins>
       <cnam:codeConventionnel>CNV-ETB-0001</cnam:codeConventionnel>
-      <cnam:typePrestation>CONSULTATION</cnam:typePrestation>`,
+      <cnam:typePrestation>${typePrestation}</cnam:typePrestation>`,
   },
   { name: 'consulterDossierPatient', body: (id) => `<cnam:identifiantUnique>${id}</cnam:identifiantUnique>` },
   {
@@ -93,6 +93,8 @@ export interface EnvelopeOptions {
   version: SoapVersion;
   operation: SoapOperation;
   identifiantUnique: string;
+  /** `typePrestation` of `verifierDroitsCNAM`; defaults to a consultation. */
+  typePrestation?: string;
   username: string;
   password: string;
   passwordType: PasswordType;
@@ -112,7 +114,7 @@ export async function buildEnvelope(options: EnvelopeOptions): Promise<string> {
   const secret =
     options.passwordType === 'PasswordDigest' ? await passwordDigest(nonce, created, options.password) : escapeXml(options.password);
   const soapNs = options.version === '1.2' ? NS.soap12 : NS.soap11;
-  const body = options.operation.body(escapeXml(options.identifiantUnique), created.slice(0, 10));
+  const body = options.operation.body(escapeXml(options.identifiantUnique), created.slice(0, 10), escapeXml(options.typePrestation ?? 'CONSULTATION'));
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <soapenv:Envelope xmlns:soapenv="${soapNs}" xmlns:wsse="${NS.wsse}" xmlns:wsu="${NS.wsu}" xmlns:cnam="${NS.cnam}">
