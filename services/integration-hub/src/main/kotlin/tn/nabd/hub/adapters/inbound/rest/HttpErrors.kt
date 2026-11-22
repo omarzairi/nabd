@@ -68,6 +68,13 @@ object HttpErrors {
             503, IssueType.TRANSIENT, "CNAM_UNAVAILABLE", "cnam-unavailable", "CNAM indisponible", error.message!!,
             retryAfterSeconds = retryAfterSeconds,
         )
+        is tn.nabd.hub.domain.CnamProtocolException -> {
+            log.error("Réponse CNAM intraduisible : {}", error.message)
+            HttpError(
+                503, IssueType.TRANSIENT, "CNAM_PROTOCOL_ERROR", "cnam-unavailable", "CNAM indisponible",
+                "La réponse de la CNAM n'a pas pu être traduite.", retryAfterSeconds = retryAfterSeconds,
+            )
+        }
         is CnamTimeoutException ->
             HttpError(504, IssueType.TIMEOUT, "CNAM_TIMEOUT", "cnam-timeout", "Délai dépassé", error.message!!)
         is InvalidRequestException ->

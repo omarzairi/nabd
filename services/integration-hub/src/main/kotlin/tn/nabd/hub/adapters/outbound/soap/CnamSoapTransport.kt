@@ -23,7 +23,14 @@ import java.time.Duration
 data class SoapRequest(val operation: CnamOperation, val envelope: String, val headers: Map<String, String> = emptyMap())
 
 /** The raw HTTP reply of the CNAM (a SOAP fault comes back as HTTP 500). */
-data class SoapReply(val operation: CnamOperation, val status: Int, val body: String)
+data class SoapReply(val operation: CnamOperation, val status: Int, val body: String) {
+    /**
+     * An HTTP error that carries no CNAM business fault (`cnamFault`): SOAP `Server` fault, WS-Security rejection,
+     * proxy error page… The reply is still handed to the translator (which dead-letters it), but the circuit
+     * breaker records it as a failure of the CNAM.
+     */
+    val isTechnicalFailure: Boolean get() = status >= 400 && !body.contains("cnamFault")
+}
 
 data class CnamTransportSettings(
     val endpoint: URI,
@@ -107,6 +114,7 @@ class CnamCircuitBreaker(private val settings: CnamResilienceSettings = CnamResi
             .waitDurationInOpenState(settings.openDuration)
             .permittedNumberOfCallsInHalfOpenState(1)
             .recordException(::isTechnicalFailure)
+            .recordResult { it is SoapReply && it.isTechnicalFailure }
             .build(),
     ).also { breaker ->
         breaker.eventPublisher.onStateTransition { event ->
@@ -120,6 +128,7 @@ class CnamCircuitBreaker(private val settings: CnamResilienceSettings = CnamResi
             .maxAttempts(settings.readAttempts.coerceAtLeast(1))
             .intervalFunction(IntervalFunction.ofExponentialRandomBackoff(settings.retryBackoff, 2.0, 0.5))
             .retryOnException { isTechnicalFailure(it) && !(it is CnamUnavailableException && it.circuitOpen) }
+            .retryOnResult { it is SoapReply && it.isTechnicalFailure }
             .build(),
     )
 

@@ -110,8 +110,10 @@ object GrpcErrors {
             status(Code.UNAVAILABLE, error.message!!, errorInfo(if (error.circuitOpen) "CNAM_CIRCUIT_OPEN" else "CNAM_UNAVAILABLE"))
         is UntranslatableMessageException, is InvalidRequestException -> status(Code.INVALID_ARGUMENT, error.message!!)
         is CnamProtocolException -> {
+            // A reply the hub cannot understand is a technical failure of the CNAM: retryable, like an outage
+            // (coverage.proto allows no INTERNAL on CheckCoverage — an emergency must stay retryable).
             log.error("Réponse CNAM intraduisible : {}", error.message)
-            status(Code.INTERNAL, "La réponse de la CNAM n'a pas pu être traduite.", errorInfo("CNAM_PROTOCOL_ERROR"))
+            status(Code.UNAVAILABLE, "La réponse de la CNAM n'a pas pu être traduite.", errorInfo("CNAM_PROTOCOL_ERROR"))
         }
         else -> {
             if (error is HubException) log.error("Erreur de médiation : {}", error.message) else log.error("Erreur inattendue", error)
