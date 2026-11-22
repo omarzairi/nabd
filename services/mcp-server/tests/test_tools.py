@@ -1,0 +1,313 @@
+"""The nine tools end-to-end over Streamable HTTP: least privilege, patient confinement, no token passthrough."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import httpx2
+from starlette.applications import Starlette
+
+from app.tools import TOOL_NAMES
+from tests.conftest import AHMED_ID, BELHADJ_ID, FATMA_ID, SLOT_ID, FakePlatform, TokenFactory, mcp_client
+
+PORTAL = "/api/portal/v1"
+
+
+def portal_records(platform: FakePlatform) -> None:
+    """Patient-portal routes of the fake gateway (shapes from contracts/openapi/patient-portal.v1.yaml)."""
+    patient = {
+        "id": AHMED_ID,
+        "cnamIdentifier": "1987654301",
+        "givenName": "Ahmed",
+        "familyName": "Ben Salah",
+        "birthDate": "1959-03-14",
+        "sex": "MALE",
+        "service": "CARDIOLOGY",
+    }
+    appointment = {
+        "id": "0190a000-0000-7000-8003-000000000001",
+        "patientId": AHMED_ID,
+        "practitionerId": BELHADJ_ID,
+        "slotId": "0190a000-0000-7000-8002-000000000001",
+        "start": "2026-11-18T08:00:00Z",
+        "end": "2026-11-18T08:30:00Z",
+        "status": "BOOKED",
+        "type": "ROUTINE",
+        "mode": "IN_PERSON",
+        "reason": "Consultation de suivi",
+    }
+    prescription = {
+        "id": "0190a000-0000-7000-8004-000000000001",
+        "status": "ACTIVE",
+        "lines": [
+            {"dci": "Bisoprolol", "brandName": "BISONABD 5 mg", "dosage": "1 comprimé le matin", "category": "E"}
+        ],
+    }
+    practitioner = {
+        "id": BELHADJ_ID,
+        "title": "Dr",
+        "givenName": "Karim",
+        "familyName": "Belhadj",
+        "role": "PHYSICIAN",
+        "specialty": "CARDIOLOGY",
+        "acceptsTeleconsultation": True,
+    }
+    slot = {
+        "id": SLOT_ID,
+        "practitionerId": BELHADJ_ID,
+        "start": "2026-11-19T09:00:00Z",
+        "end": "2026-11-19T09:30:00Z",
+        "status": "FREE",
+        "mode": "IN_PERSON",
+        "emergencyReserved": False,
+    }
+    reserved = {**slot, "id": "0190a000-0000-7000-8002-000000000099", "emergencyReserved": True}
+
+    def ok(body: Any, status: int = 200) -> Any:
+        return lambda _: httpx2.Response(status, json=body)
+
+    platform.routes.update(
+        {
+            ("GET", f"{PORTAL}/patients/{AHMED_ID}"): ok(patient),
+            ("GET", f"{PORTAL}/patients/{AHMED_ID}/appointments"): ok({"items": [appointment], "nextCursor": None}),
+            ("GET", f"{PORTAL}/patients/{AHMED_ID}/prescriptions"): ok({"items": [prescription], "nextCursor": None}),
+            ("GET", f"{PORTAL}/practitioners"): ok({"items": [practitioner], "nextCursor": None}),
+            ("GET", f"{PORTAL}/practitioners/{BELHADJ_ID}/slots"): ok({"items": [slot, reserved], "nextCursor": None}),
+            ("POST", f"{PORTAL}/patients/{AHMED_ID}/appointments"): ok(
+                {**appointment, "id": "0190a000-0000-7000-8003-000000000009", "start": slot["start"]}, 201
+            ),
+        }
+    )
+
+
+def text_of(result: Any) -> str:
+    return "\n".join(block.text for block in result.content if block.type == "text")
+
+
+def assert_no_passthrough(platform: FakePlatform, incoming: str) -> None:
+    """Every downstream call carries the exchanged token — never the token the MCP client presented."""
+    assert platform.gateway_requests, "the tool should have called the platform"
+    for request in platform.gateway_requests:
+        assert request.headers["authorization"].startswith("Bearer delegated::")
+        assert incoming not in request.headers["authorization"]
+    assert platform.exchange_forms[0]["subject_token"] == incoming
+    assert platform.exchange_forms[0]["audience"] == "nabd-api"
+    assert platform.exchange_forms[0]["grant_type"] == "urn:ietf:params:oauth:grant-type:token-exchange"
+
+
+async def test_lists_the_nine_tools(app: Starlette, make_token: TokenFactory) -> None:
+    token = make_token(roles=["medecin"])
+    async with mcp_client(app, token) as client:
+        tools = await client.list_tools()
+    assert sorted(t.name for t in tools.tools) == sorted(TOOL_NAMES)
+    assert len(tools.tools) == 9
+
+
+async def test_patient_summary_reads_only_the_callers_record(
+    app: Starlette, make_token: TokenFactory, platform: FakePlatform
+) -> None:
+    portal_records(platform)
+    token = make_token(roles=["patient"], patient_id=AHMED_ID)
+    async with mcp_client(app, token) as client:
+        result = await client.call_tool("get_patient_summary", {})
+    assert not result.is_error, text_of(result)
+    assert "Prochain rendez-vous : mercredi 18 novembre à 9 h 00" in text_of(result)
+    summary = result.structured_content
+    assert summary["upcomingAppointments"][0]["practitioner"] == "Dr Karim Belhadj"
+    assert summary["currentTreatment"][0]["dci"] == "Bisoprolol"
+    assert {r.url.path for r in platform.gateway_requests} <= {
+        f"{PORTAL}/patients/{AHMED_ID}",
+        f"{PORTAL}/patients/{AHMED_ID}/appointments",
+        f"{PORTAL}/patients/{AHMED_ID}/prescriptions",
+        f"{PORTAL}/practitioners",
+    }
+    assert_no_passthrough(platform, token)
+
+
+async def test_patient_cannot_read_another_patients_summary(
+    app: Starlette, make_token: TokenFactory, platform: FakePlatform
+) -> None:
+    token = make_token(roles=["patient"], patient_id=AHMED_ID)
+    async with mcp_client(app, token) as client:
+        result = await client.call_tool("get_patient_summary", {"patientId": FATMA_ID})
+    assert result.is_error
+    assert "que pour lui-même" in text_of(result)
+    assert platform.gateway_requests == []
+
+
+async def test_patient_books_for_themselves(app: Starlette, make_token: TokenFactory, platform: FakePlatform) -> None:
+    portal_records(platform)
+    token = make_token(roles=["patient"], patient_id=AHMED_ID, subject="user-ahmed")
+    async with mcp_client(app, token) as client:
+        result = await client.call_tool("book_appointment", {"slotId": SLOT_ID, "reason": "Suivi cardiologique"})
+    assert not result.is_error, text_of(result)
+    assert "Rendez-vous réservé le jeudi 19 novembre à 10 h 00" in text_of(result)
+    [booking] = [r for r in platform.gateway_requests if r.method == "POST"]
+    assert booking.url.path == f"{PORTAL}/patients/{AHMED_ID}/appointments"
+    assert json.loads(booking.content) == {"slotId": SLOT_ID, "reason": "Suivi cardiologique"}
+    assert booking.headers["idempotency-key"]
+    assert_no_passthrough(platform, token)
+
+
+async def test_patient_cannot_book_for_someone_else(
+    app: Starlette, make_token: TokenFactory, platform: FakePlatform
+) -> None:
+    portal_records(platform)
+    token = make_token(roles=["patient"], patient_id=AHMED_ID)
+    async with mcp_client(app, token) as client:
+        result = await client.call_tool(
+            "book_appointment", {"slotId": SLOT_ID, "reason": "Suivi", "patientId": FATMA_ID}
+        )
+    assert result.is_error
+    assert "que pour lui-même" in text_of(result)
+    assert [r for r in platform.gateway_requests if r.method == "POST"] == []
+
+
+async def test_booking_retries_reuse_the_same_idempotency_key(
+    app: Starlette, make_token: TokenFactory, platform: FakePlatform
+) -> None:
+    portal_records(platform)
+    token = make_token(roles=["patient"], patient_id=AHMED_ID, subject="user-ahmed")
+    async with mcp_client(app, token) as client:
+        for _ in range(2):
+            await client.call_tool("book_appointment", {"slotId": SLOT_ID, "reason": "Suivi"})
+    keys = {r.headers["idempotency-key"] for r in platform.gateway_requests if r.method == "POST"}
+    assert len(keys) == 1
+
+
+async def test_slot_taken_meanwhile_is_reported_in_french(
+    app: Starlette, make_token: TokenFactory, platform: FakePlatform
+) -> None:
+    portal_records(platform)
+    platform.routes[("POST", f"{PORTAL}/patients/{AHMED_ID}/appointments")] = lambda _: httpx2.Response(
+        409, json={"type": "https://nabd.tn/problems/conflict", "title": "Conflit", "status": 409}
+    )
+    token = make_token(roles=["patient"], patient_id=AHMED_ID)
+    async with mcp_client(app, token) as client:
+        result = await client.call_tool("book_appointment", {"slotId": SLOT_ID, "reason": "Suivi"})
+    assert result.is_error
+    assert "créneau n'est plus libre" in text_of(result)
+
+
+async def test_free_slots_exclude_emergency_reserved_ones(
+    app: Starlette, make_token: TokenFactory, platform: FakePlatform
+) -> None:
+    portal_records(platform)
+    token = make_token(roles=["patient"], patient_id=AHMED_ID)
+    async with mcp_client(app, token) as client:
+        result = await client.call_tool("find_available_slots", {"specialty": "CARDIOLOGY"})
+    assert not result.is_error, text_of(result)
+    assert [s["slotId"] for s in result.structured_content["slots"]] == [SLOT_ID]
+    assert "jeudi 19 novembre à 10 h 00 avec Dr Karim Belhadj" in text_of(result)
+    assert_no_passthrough(platform, token)
+
+
+async def test_clinical_tools_are_refused_to_patients_before_any_call(
+    app: Starlette, make_token: TokenFactory, platform: FakePlatform
+) -> None:
+    token = make_token(roles=["patient"], patient_id=AHMED_ID)
+    async with mcp_client(app, token) as client:
+        for tool, arguments in [
+            ("search_patients", {"search": "Trabelsi"}),
+            ("get_latest_vitals", {"patientId": AHMED_ID}),
+            ("list_active_alerts", {}),
+            ("check_cnam_coverage", {"patientId": AHMED_ID}),
+            ("get_intervention_status", {"interventionId": "0190a000-0000-7000-8005-000000000001"}),
+            (
+                "translate_message",
+                {"sourceContentType": "application/json", "messageType": "CHECK_COVERAGE_REQUEST", "payload": "{}"},
+            ),
+        ]:
+            result = await client.call_tool(tool, arguments)
+            assert result.is_error, tool
+            assert "Accès refusé" in text_of(result), tool
+    assert platform.gateway_requests == []
+    assert platform.exchange_forms == []
+
+
+async def test_clinician_searches_patients_through_graphql(
+    app: Starlette, make_token: TokenFactory, platform: FakePlatform
+) -> None:
+    seen: list[tuple[str, dict[str, Any]]] = []
+
+    def graphql(query: str, variables: dict[str, Any]) -> dict[str, Any]:
+        seen.append((query, variables))
+        node = {
+            "id": FATMA_ID,
+            "fullName": "Fatma Trabelsi",
+            "age": 72,
+            "sex": "FEMALE",
+            "service": "PNEUMOLOGY",
+            "riskLevel": "MEDIUM",
+            "news2": {"total": 5, "risk": "MEDIUM"},
+            "conditions": [],
+        }
+        return {"patients": {"totalCount": 1, "edges": [{"node": node}]}}
+
+    platform.graphql = graphql
+    token = make_token(roles=["medecin"])
+    async with mcp_client(app, token) as client:
+        result = await client.call_tool("search_patients", {"search": "Trabelsi", "riskLevel": "MEDIUM"})
+    assert not result.is_error, text_of(result)
+    assert "Fatma Trabelsi (72 ans, PNEUMOLOGY) — NEWS2 5, risque moyen" in text_of(result)
+    assert seen[0][1] == {"filter": {"search": "Trabelsi", "riskLevel": "MEDIUM"}, "first": 20}
+    assert_no_passthrough(platform, token)
+
+
+async def test_clinician_reads_latest_vitals(app: Starlette, make_token: TokenFactory, platform: FakePlatform) -> None:
+    platform.graphql = lambda _q, _v: {
+        "patient": {
+            "id": AHMED_ID,
+            "latestVitals": [
+                {
+                    "type": "HEART_RATE",
+                    "loincCode": "8867-4",
+                    "value": 132,
+                    "unit": "/min",
+                    "effectiveAt": "2026-11-17T10:20:30Z",
+                },
+                {
+                    "type": "SPO2",
+                    "loincCode": "59408-5",
+                    "value": 93,
+                    "unit": "%",
+                    "effectiveAt": "2026-11-17T10:20:30Z",
+                },
+            ],
+            "news2": {"total": 9, "risk": "HIGH", "complete": True},
+        }
+    }
+    token = make_token(roles=["infirmier"])
+    async with mcp_client(app, token) as client:
+        result = await client.call_tool("get_latest_vitals", {"patientId": AHMED_ID})
+    assert "FC 132/min, SpO2 93 %" in text_of(result)
+    assert "NEWS2 = 9 (risque élevé)" in text_of(result)
+
+
+async def test_clinician_must_name_the_patient_to_book(app: Starlette, make_token: TokenFactory) -> None:
+    token = make_token(roles=["medecin"])
+    async with mcp_client(app, token) as client:
+        result = await client.call_tool("book_appointment", {"slotId": SLOT_ID, "reason": "Suivi"})
+    assert result.is_error
+    assert "patientId est obligatoire" in text_of(result)
+
+
+async def test_closed_rights_are_explained(app: Starlette, make_token: TokenFactory, platform: FakePlatform) -> None:
+    platform.routes[("POST", "/api/hub/fhir/CoverageEligibilityRequest/$check")] = lambda _: httpx2.Response(
+        200,
+        json={
+            "resourceType": "CoverageEligibilityResponse",
+            "outcome": "complete",
+            "disposition": "Droits fermés : COTISATIONS_INSUFFISANTES",
+            "insurance": [{"inforce": False}],
+        },
+    )
+    token = make_token(roles=["medecin"])
+    async with mcp_client(app, token) as client:
+        result = await client.call_tool("check_cnam_coverage", {"patientId": "0190a000-0000-7000-8000-000000000006"})
+    assert "Droits CNAM fermés" in text_of(result)
+    assert "à régulariser" in text_of(result)
+    assert result.structured_content["status"] == "CLOSED"
+    [request] = platform.gateway_requests
+    assert request.headers["content-type"] == "application/fhir+json"
