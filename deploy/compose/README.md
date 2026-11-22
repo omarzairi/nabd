@@ -131,7 +131,9 @@ Configuration : `platform/gateway/config.yaml` (statique) et `platform/gateway/a
 - **Limitation de débit** (`limit-count`, `429` + en-têtes `X-RateLimit-*`) : un compteur **par appelant**, la clé
   combinant l'adresse source et le jeton porteur déjà validé (`$remote_addr $http_authorization`). Les appelants
   internes qui partagent une adresse (mcp-server, ai-copilot, un conteneur k6) ne partagent donc plus le même quota.
-  La clé contient le jeton : le niveau de journal de la passerelle reste au-dessus de `info`.
+  La clé contient le jeton : le niveau de journal de la passerelle reste au-dessus de `info`. Limite connue : le
+  compteur suit le **jeton**, pas le sujet ; un client qui renouvelle son jeton ouvre un nouveau compteur. Un quota par
+  sujet (`sub`) demanderait de décoder le jeton à la périphérie (évolution notée dans arc42 §11).
 - Global : `X-Request-Id` (aussi dans le journal d'accès JSON), corps limité à 2 Mio, en-têtes de sécurité et
   `Cache-Control: no-store` sur les API, spans OpenTelemetry + propagation `traceparent`.
 - Démo de traduction de protocole à la périphérie :

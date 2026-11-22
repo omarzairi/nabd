@@ -427,7 +427,7 @@ finale n'a pas pu prouver sur les fichiers seuls) est dans `tests/README.md`.
 
 | Composant | Dette connue |
 |---|---|
-| Passerelle | Métriques Prometheus de la passerelle non collectées ; compteurs de limitation de débit en mémoire locale (`policy: local`), valables pour une seule instance |
+| Passerelle | Métriques Prometheus de la passerelle non collectées ; compteurs de limitation de débit en mémoire locale (`policy: local`), valables pour une seule instance, et tenus par jeton (un jeton renouvelé ouvre un nouveau compteur ; un quota par sujet `sub` demanderait de décoder le jeton à la périphérie) |
 | Plateforme | `kafka-init` atteint 768 Mio en pointe : limite commentée dans `compose.yaml`, absente du tableau de budget mémoire du README de déploiement |
 | Dépôt | Règles `.gitignore` larges (`build/`, `bin/`, `dist/`, `target/`, `obj/`) qui pourraient masquer un futur dossier source ; quelques commits intermédiaires non verts isolément ou regroupant deux sujets (historique non réécrit) |
 | Contrats | Pas de WS-SecurityPolicy dans le WSDL (prose seulement) ; validateurs sans tests négatifs |
