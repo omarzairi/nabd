@@ -92,6 +92,8 @@ type Store interface {
 	PendingEvents(ctx context.Context, limit int) ([]OutboxEvent, error)
 	// MarkEventsPublished flags outbox events as published.
 	MarkEventsPublished(ctx context.Context, ids []string) error
+	// PurgePublishedEvents deletes outbox events published before the given instant.
+	PurgePublishedEvents(ctx context.Context, before time.Time) (int64, error)
 
 	Ping(ctx context.Context) error
 }
