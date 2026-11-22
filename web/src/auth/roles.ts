@@ -22,6 +22,8 @@ export interface AccessClaims {
   staffId?: string;
   username?: string;
   displayName?: string;
+  /** OAuth scopes granted to this token (claim `scope`). */
+  scopes?: string[];
 }
 
 const isRole = (value: unknown): value is Role => typeof value === 'string' && (ROLES as readonly string[]).includes(value);
@@ -58,6 +60,7 @@ export function claimsFromAccessToken(token: string): AccessClaims {
     staffId: stringClaim(payload, 'staff_id'),
     username: stringClaim(payload, 'preferred_username'),
     displayName: stringClaim(payload, 'name'),
+    scopes: stringClaim(payload, 'scope')?.split(' ').filter(Boolean) ?? [],
   };
 }
 

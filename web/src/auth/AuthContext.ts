@@ -9,8 +9,11 @@ export interface AuthContextValue {
   claims: AccessClaims;
   /** Set when the sign-in callback failed. */
   error?: unknown;
-  /** Starts the Authorization Code + PKCE flow; comes back to `returnTo` (defaults to the current URL). */
-  signIn: (returnTo?: string) => void;
+  /**
+   * Starts the Authorization Code + PKCE flow; comes back to `returnTo` (defaults to the current URL).
+   * `delegateAi` additionally asks for the scope that lets the AI copilot act for the signed-in patient.
+   */
+  signIn: (returnTo?: string, options?: { delegateAi?: boolean }) => void;
   signOut: () => void;
 }
 

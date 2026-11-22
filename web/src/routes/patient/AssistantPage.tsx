@@ -3,6 +3,8 @@ import { SendHorizontal } from 'lucide-react';
 import { useEffect, useRef, useState, type SyntheticEvent, type KeyboardEvent } from 'react';
 
 import { ai, type AssistantToolCall } from '@/api/rest/ai';
+import { useAuth } from '@/auth/AuthContext';
+import { DELEGATE_AI_SCOPE } from '@/auth/oidc';
 import { ErrorNotice } from '@/components/ErrorNotice';
 import { SourceBadge } from '@/components/SourceBadge';
 import { Button } from '@/components/ui/button';
@@ -27,6 +29,25 @@ const SUGGESTIONS = ['patient.assistant.suggestion1', 'patient.assistant.suggest
  * (exchanged) token; the tools it called are shown under each answer so nothing happens out of sight.
  */
 export function AssistantPage() {
+  const auth = useAuth();
+  // Least privilege: the token only lets the copilot act for the patient once the patient has asked for it.
+  if (!auth.claims.scopes?.includes(DELEGATE_AI_SCOPE)) {
+    return (
+      <div className="max-w-3xl">
+        <PageHeader title={t('patient.assistant.title')} lead={t('patient.assistant.lead')} />
+        <div className="border border-line bg-surface p-5">
+          <p className="max-w-[62ch]">{t('patient.assistant.activationLead')}</p>
+          <Button className="mt-4" onClick={() => auth.signIn(undefined, { delegateAi: true })}>
+            {t('patient.assistant.activate')}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return <AssistantChat />;
+}
+
+function AssistantChat() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState('');
   const [disclaimer, setDisclaimer] = useState<string>(t('patient.assistant.disclaimer'));
