@@ -96,8 +96,9 @@ l&#39;intégration continue (<code>.github/workflows/</code>, un workflow par co
 sont écrits mais n&#39;ont pas encore tourné : seules leurs vérifications statiques ont été faites (liste des
 scénarios, compilation TypeScript, syntaxe des scripts k6, YAML et épinglage des actions par SHA). Restent à
 confirmer au premier lancement : les sélecteurs Playwright face au vrai client Web, la génération du descripteur
-protobuf (<code>buf export</code>) et un client Keycloak à mot de passe direct pour k6, et les contrôles de formatage de la CI,
-qui peuvent échouer au premier passage.</p>
+protobuf (<code>buf export</code>), le client <code>nabd-e2e</code> (mot de passe direct) pour k6, et les contrôles de formatage de la CI,
+qui peuvent échouer au premier passage. La liste de contrôle du premier lancement conteneurs (points que la revue
+finale n&#39;a pas pu prouver sur les fichiers seuls) est dans <code>tests/README.md</code>.</p>
 <h2>Dette par composant</h2>
 <table class="grid">
 <thead>
@@ -108,11 +109,15 @@ qui peuvent échouer au premier passage.</p>
 </thead>
 <tbody><tr>
 <td>Passerelle</td>
-<td>Limitation de débit indexée sur l&#39;adresse distante (globale derrière le NAT Docker) ; métriques Prometheus de la passerelle non collectées</td>
+<td>Métriques Prometheus de la passerelle non collectées ; compteurs de limitation de débit en mémoire locale (<code>policy: local</code>), valables pour une seule instance</td>
 </tr>
 <tr>
 <td>Plateforme</td>
-<td><code>kafka-init</code> atteint 768 Mio en pointe, non documenté</td>
+<td><code>kafka-init</code> atteint 768 Mio en pointe : limite commentée dans <code>compose.yaml</code>, absente du tableau de budget mémoire du README de déploiement</td>
+</tr>
+<tr>
+<td>Dépôt</td>
+<td>Règles <code>.gitignore</code> larges (<code>build/</code>, <code>bin/</code>, <code>dist/</code>, <code>target/</code>, <code>obj/</code>) qui pourraient masquer un futur dossier source ; quelques commits intermédiaires non verts isolément ou regroupant deux sujets (historique non réécrit)</td>
 </tr>
 <tr>
 <td>Contrats</td>
@@ -124,31 +129,31 @@ qui peuvent échouer au premier passage.</p>
 </tr>
 <tr>
 <td><code>patient-portal</code></td>
-<td>Pas de clés étrangères ; créneau d&#39;urgence toujours pris chez le premier praticien ; un message d&#39;outbox mis de côté (« poison », après 10 échecs) retient les événements suivants du même patient jusqu&#39;à l&#39;intervention d&#39;un opérateur</td>
+<td>Pas de clés étrangères ; créneau d&#39;urgence toujours pris chez le premier praticien, même presque écoulé ; un message d&#39;outbox mis de côté (« poison », après 10 échecs) retient les événements suivants du même patient jusqu&#39;à l&#39;intervention d&#39;un opérateur ; pas de test de concurrence sur un vrai PostgreSQL ni de test de bout en bout du relais Kafka (phase conteneurs)</td>
 </tr>
 <tr>
 <td><code>telemetry</code></td>
-<td>La clôture d&#39;un épisode exige toutes les constantes normales (une SpO2 chronique à 94–95 la bloque) ; confirmation de chute fondée sur les échantillons et non sur l&#39;horloge ; le rôle <code>service</code> lit toute la télémétrie</td>
+<td>La clôture d&#39;un épisode exige toutes les constantes normales (une SpO2 chronique à 94–95 la bloque) ; confirmation de chute fondée sur les échantillons et non sur l&#39;horloge ; le rôle <code>service</code> lit toute la télémétrie ; l&#39;alerte <code>NEWS2_THRESHOLD</code> couvre aussi un seul paramètre « rouge » (choix documenté dans l&#39;ADR de la télémétrie)</td>
 </tr>
 <tr>
 <td><code>integration-hub</code></td>
-<td>Une réponse HTTP 200 invalide n&#39;est pas comptée par le disjoncteur ; délai dépassé de <code>/translate</code> en 504 ; « panne technique » détectée en partie par heuristique de texte ; <code>GET /fhir/Patient</code> sans identifiant plateforme ; lettres mortes en mémoire seulement</td>
+<td>Une réponse HTTP 200 invalide n&#39;est pas comptée par le disjoncteur ; délai dépassé de <code>/translate</code> en 504 ; « panne technique » détectée en partie par heuristique de texte ; <code>GET /fhir/Patient</code> sans identifiant plateforme ; lettres mortes en mémoire seulement ; pas de test dédié du validateur WSS4J ; l&#39;échéance de l&#39;appelant gRPC (<code>GrpcCallDeadline</code>) n&#39;est lue que sur le fil qui sert l&#39;appel</td>
 </tr>
 <tr>
 <td><code>care-orchestrator</code></td>
-<td>Pas de résultat <code>CANCELLED</code> dans le contrat (publié <code>FAILED</code>) ; boîte d&#39;envoi interne limitée à 256 événements ; clés d&#39;idempotence absentes sur les POST d&#39;annulation, de publication GraphQL et d&#39;IA ; une panne du hub retarde l&#39;envoi d&#39;environ 1,5 min (ordre de la spécification) ; une erreur de la boucle de consommation n&#39;arrête pas le processus</td>
+<td>Pas de résultat <code>CANCELLED</code> dans le contrat (publié <code>FAILED</code>) ; boîte d&#39;envoi interne limitée à 256 événements ; clés d&#39;idempotence absentes sur les POST d&#39;annulation, de publication GraphQL et d&#39;IA ; une panne du hub retarde l&#39;envoi d&#39;environ 1,5 min (ordre de la spécification) ; une erreur de la boucle de consommation n&#39;arrête pas le processus ; <code>Token()</code> garde son verrou pendant l&#39;appel à Keycloak, et un 401 tardif peut invalider un jeton tout juste renouvelé ; branche <code>BILLING_STATUS_REJECTED</code> morte : le hub transforme une feuille rejetée en faute métier, l&#39;intervention se termine « à régulariser » (R14) et <code>intervention.completed</code> ne porte jamais <code>REJECTED</code> ; le détail de l&#39;étape <code>COVERAGE_CHECK</code> attribue tout échec à la CNAM (« CNAM injoignable »), y compris un patient inconnu du hub (statut <code>UNKNOWN</code> correct, R11)</td>
 </tr>
 <tr>
 <td><code>clinical-dashboard</code></td>
-<td>Liste blanche des documents persistés non activée dans Compose ; diffusion des abonnements limitée à une seule instance</td>
+<td>Liste blanche des documents persistés non activée dans Compose ; diffusion des abonnements limitée à une seule instance ; <code>ConsumerLoop.stop()</code> attend la fin de la pause de reprise en cours ; reprise après redémarrage d&#39;un vrai courtier non testée (phase conteneurs)</td>
 </tr>
 <tr>
 <td><code>ai-copilot</code>, <code>mcp-server</code></td>
-<td>Drapeau d&#39;essai du disjoncteur libéré sans condition (une sonde de trop, sans gravité) ; l&#39;assistant n&#39;envoie pas d&#39;identifiant de requête (protégé par le 409 du portail)</td>
+<td>Drapeau d&#39;essai du disjoncteur libéré sans condition (une sonde de trop, sans gravité) ; l&#39;assistant n&#39;envoie pas d&#39;identifiant de requête (protégé par le 409 du portail) ; le worker d&#39;anomalies appelle <code>discard_pending</code> sur le service concret et non par un port ; l&#39;URL de ressource MCP (<code>http://localhost:8000/mcp</code>) est acceptée comme audience mais jamais émise par le realm (seul <code>aud: svc-mcp</code> l&#39;est), et aucun client MCP tiers n&#39;est enregistré dans Keycloak (seuls <code>nabd-web</code>, <code>nabd-e2e</code> et <code>svc-ai</code> ont la portée <code>delegate-mcp</code>)</td>
 </tr>
 <tr>
 <td><code>web</code></td>
-<td>Fusion des alertes comparant l&#39;horloge du serveur à celle du client ; rendu XML « joli » qui perd commentaires et CDATA ; les pré-alertes IA arrivent avec la vue 360°, sans abonnement <code>anomalyDetected</code> en direct</td>
+<td>Fusion des alertes comparant l&#39;horloge du serveur à celle du client ; rendu XML « joli » qui perd commentaires et CDATA ; les pré-alertes IA arrivent avec la vue 360°, sans abonnement <code>anomalyDetected</code> en direct ; valeur <code>UNSPECIFIED</code> des énumérations d&#39;alerte non traitée explicitement ; échappement <code>sed</code> (BusyBox) du script qui écrit <code>config.js</code> non revérifié</td>
 </tr>
 </tbody></table>
 <h2>Limites de conception assumées</h2>
