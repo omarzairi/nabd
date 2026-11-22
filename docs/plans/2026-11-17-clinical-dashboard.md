@@ -75,7 +75,9 @@ test/                      Vitest (unit + in-process GraphQL); *.int.test.ts = c
 
 ## 4. Verification
 
-- `npm run typecheck`, `npm run lint:schema` (SDL loads and every resolver matches it), `npm test` (Vitest, unit +
-  in-process GraphQL through `yoga.fetch`, no network, no containers).
+- `npm run typecheck`, `npm test` (Vitest, unit + in-process GraphQL through `yoga.fetch`, no network, no
+  containers; every in-process test builds the executable schema from the contract SDL with
+  `requireResolversToMatchSchema: 'error'`, so a resolver that drifts from the SDL fails the suite),
+  `npm run check:generated` (generated code in sync with the contracts).
 - Deferred to the container phase: `*.int.test.ts` (PostgreSQL repository contract via Testcontainers, Kafka round
   trip), and the end-to-end flow through the gateway.
