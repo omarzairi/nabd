@@ -1,0 +1,28 @@
+%% Séquence — réservation REST idempotente avec boîte d'envoi
+sequenceDiagram
+  autonumber
+  participant O as Client (orchestrateur ou Web)
+  participant G as api-gateway
+  participant P as patient-portal
+  participant DB as PostgreSQL (base portal)
+  participant R as relais d'outbox
+  participant K as Kafka
+
+  O->>G: POST /emergency/ambulance-dispatches<br/>Idempotency-Key: {workflowId}:{étape}
+  G->>G: JWT, CORS, limite de débit
+  G->>P: requête + JWT d'origine
+  P->>P: revalide le JWT, valide le corps (schéma du contrat)
+  P->>DB: BEGIN
+  P->>DB: enregistre la clé d'idempotence + empreinte du corps
+  P->>DB: crée la ressource
+  P->>DB: insère l'événement dans l'outbox
+  P->>DB: mémorise la réponse, COMMIT
+  P-->>O: 201 Created (Location, ETag)
+  R->>DB: lit les événements non publiés
+  R->>K: ambulance.dispatched (CloudEvents, clé = patientId)
+
+  Note over O,P: réessai après une coupure réseau
+  O->>P: même requête, même Idempotency-Key
+  P->>DB: clé connue, même empreinte
+  P-->>O: 201 Created, réponse d'origine rejouée à l'identique
+  Note over O,P: même clé avec un corps différent : 422.<br/>Requête d'origine encore en cours : 409.<br/>Erreurs au format RFC 9457 (application/problem+json).

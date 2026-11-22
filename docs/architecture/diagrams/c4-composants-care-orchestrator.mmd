@@ -1,0 +1,48 @@
+%% C4 niveau 3 — composants de care-orchestrator
+flowchart LR
+  kin[("Kafka<br/>alerts.v1, commands.v1")]
+  kout[("Kafka<br/>interventions.v1, DLQ")]
+  temporal["Serveur Temporal<br/>namespace nabd,<br/>file emergency-care"]
+  hub(["integration-hub<br/>gRPC"])
+  portal(["patient-portal<br/>REST"])
+  ai(["ai-copilot<br/>REST"])
+  dash(["clinical-dashboard<br/>GraphQL"])
+  kc(["Keycloak"])
+
+  subgraph orch["care-orchestrator [Go 1.27, SDK Temporal]"]
+    direction LR
+    cons["<b>consumer</b><br/>consommateur idempotent,<br/>règle de démarrage,<br/>3 tentatives puis DLQ"]
+    wf["<b>workflow</b><br/>EmergencyCareWorkflow<br/>id = alertId, signaux,<br/>minuterie d'escalade"]
+    dom["<b>domain</b><br/>règles d'orientation,<br/>étapes = identifiants BPMN"]
+    act["<b>activities</b><br/>appels sortants avec<br/>politiques de réessai"]
+    evt["<b>events</b><br/>boîte d'envoi ordonnée,<br/>CloudEvents binaire"]
+    subgraph cl["clients (ports sortants)"]
+      ccov["coverage"]
+      cpor["portal"]
+      cai["ai"]
+      cdash["dashboard"]
+      cauth["auth<br/>client credentials"]
+    end
+    health["<b>platform</b><br/>sondes, journaux JSON,<br/>OpenTelemetry"]
+  end
+
+  kin --> cons
+  cons -- "démarre / signale" --> temporal
+  temporal -- "exécute" --> wf
+  wf --> dom
+  wf --> act
+  wf --> evt
+  act --> ccov -- gRPC --> hub
+  act --> cpor -- "REST + Idempotency-Key" --> portal
+  act --> cai -- REST --> ai
+  act --> cdash -- "mutation GraphQL" --> dash
+  cauth -- "jeton de service" --> kc
+  evt --> kout
+  cons -. "échec répété" .-> kout
+
+  classDef ext fill:#8a8f98,stroke:#5c6068,color:#fff
+  classDef comp fill:#1f6f8b,stroke:#0b3c5d,color:#fff
+  classDef infra fill:#e8eef2,stroke:#5c6068,color:#1b1f24
+  class hub,portal,ai,dash,kc ext
+  class cons,wf,dom,act,evt,ccov,cpor,cai,cdash,cauth,health comp
+  class kin,kout,temporal infra
