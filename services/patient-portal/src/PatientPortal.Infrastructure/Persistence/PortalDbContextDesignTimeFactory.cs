@@ -9,7 +9,7 @@ internal sealed class PortalDbContextDesignTimeFactory : IDesignTimeDbContextFac
     public PortalDbContext CreateDbContext(string[] args)
     {
         var options = new DbContextOptionsBuilder<PortalDbContext>()
-            .UseNpgsql(PersistenceServiceCollectionExtensions.DefaultConnectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history"))
+            .UseNpgsql(DatabaseSettings.DefaultConnectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history"))
             .UseSnakeCaseNamingConvention()
             .Options;
         return new PortalDbContext(options, TimeProvider.System);
