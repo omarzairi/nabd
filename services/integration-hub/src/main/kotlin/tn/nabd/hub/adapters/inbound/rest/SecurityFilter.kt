@@ -51,7 +51,8 @@ class SecurityFilter(
         }
     }
 
-    private fun isPublic(request: HttpServletRequest): Boolean = request.requestURI.startsWith("/health/")
+    /** Decided on the normalised servlet path: the raw URI may hide the real target (`/health/..;/translate`). */
+    private fun isPublic(request: HttpServletRequest): Boolean = request.servletPath.startsWith("/health/")
 
     private fun write(response: HttpServletResponse, entity: ResponseEntity<String>) {
         response.status = entity.statusCode.value()
