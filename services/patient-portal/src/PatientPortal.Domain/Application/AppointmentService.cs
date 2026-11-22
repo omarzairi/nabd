@@ -56,7 +56,7 @@ public sealed class AppointmentService(IPortalUnitOfWork unitOfWork, IIdGenerato
             ? currentSlot
             : await unitOfWork.FindSlotAsync(slotId, cancellationToken) ?? throw SlotNotFound(slotId);
 
-        appointment.Reschedule(currentSlot, newSlot, reason, mode, clock.UtcNow());
+        appointment.Reschedule(currentSlot, newSlot, reason, mode, actor.AuditName, ids.NewId(), clock.UtcNow());
         try
         {
             await unitOfWork.CommitAsync(cancellationToken);

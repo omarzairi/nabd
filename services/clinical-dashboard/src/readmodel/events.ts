@@ -20,6 +20,7 @@ export const EVENT_TYPES = {
   anomalyDetected: 'tn.nabd.ai.anomaly.detected.v1',
   appointmentBooked: 'tn.nabd.portal.appointment.booked.v1',
   appointmentCancelled: 'tn.nabd.portal.appointment.cancelled.v1',
+  appointmentRescheduled: 'tn.nabd.portal.appointment.rescheduled.v1',
   ambulanceDispatched: 'tn.nabd.portal.ambulance.dispatched.v1',
   ambulanceCancelled: 'tn.nabd.portal.ambulance.cancelled.v1',
   interventionStepChanged: 'tn.nabd.care.intervention.step.changed.v1',
@@ -33,6 +34,7 @@ export const SCHEMA_FILES: Readonly<Record<string, string>> = {
   [EVENT_TYPES.anomalyDetected]: 'ai.anomaly.detected.v1.schema.json',
   [EVENT_TYPES.appointmentBooked]: 'portal.appointment.booked.v1.schema.json',
   [EVENT_TYPES.appointmentCancelled]: 'portal.appointment.cancelled.v1.schema.json',
+  [EVENT_TYPES.appointmentRescheduled]: 'portal.appointment.rescheduled.v1.schema.json',
   [EVENT_TYPES.ambulanceDispatched]: 'portal.ambulance.dispatched.v1.schema.json',
   [EVENT_TYPES.ambulanceCancelled]: 'portal.ambulance.cancelled.v1.schema.json',
   [EVENT_TYPES.interventionStepChanged]: 'care.intervention.step.changed.v1.schema.json',
@@ -135,6 +137,26 @@ export interface AppointmentCancelledPayload {
   cancelledBy?: string;
   interventionId?: string | null;
   cancelledAt: Instant;
+}
+
+/** `tn.nabd.portal.appointment.rescheduled.v1` (ruling R20): the appointment moved to another slot. */
+export interface AppointmentRescheduledPayload {
+  appointmentId: string;
+  patientId: string;
+  practitionerId: string;
+  slotId: string;
+  start: Instant;
+  end: Instant;
+  previousPractitionerId: string;
+  previousSlotId: string;
+  previousStart: Instant;
+  previousEnd: Instant;
+  type: AppointmentType;
+  mode: ConsultationMode;
+  reason?: string;
+  rescheduledBy?: string;
+  interventionId?: string | null;
+  rescheduledAt: Instant;
 }
 
 export interface AmbulanceDispatchedPayload {
