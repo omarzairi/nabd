@@ -13,6 +13,7 @@
     <RestoreLockedMode Condition="'$(ContinuousIntegrationBuild)' == 'true'">true</RestoreLockedMode>
     <!-- CA1515 (make public types internal) does not fit a layered solution whose layers reference each other. -->
     <!-- CA1848/CA1873 (LoggerMessage delegates) are noise for a service with a handful of log statements. -->
-    <NoWarn>$(NoWarn);CA1515;CA1848;CA1873</NoWarn>
+    <!-- CA1716 (VB reserved words such as "to"/"base") is irrelevant for a C#-only code base matching the contract vocabulary. -->
+    <NoWarn>$(NoWarn);CA1515;CA1848;CA1873;CA1716</NoWarn>
   </PropertyGroup>
 </Project>
