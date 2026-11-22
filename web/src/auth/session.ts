@@ -18,6 +18,12 @@ export const session = {
   notifyUnauthorized(): void {
     onUnauthorized();
   },
+  /** `fetch` that reports a 401 from the gateway, for clients that take a custom fetch (GraphQL, SSE). */
+  fetch: async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const response = await globalThis.fetch(input, init);
+    if (response.status === 401) onUnauthorized();
+    return response;
+  },
   authorization(): Record<string, string> {
     const token = source();
     return token ? { Authorization: `Bearer ${token}` } : {};
