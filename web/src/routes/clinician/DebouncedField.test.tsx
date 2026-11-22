@@ -43,6 +43,45 @@ describe('DebouncedField', () => {
     expect(field()).toHaveValue('Gharbi ');
   });
 
+  it('keeps a newer pending keystroke when the URL catches up with the previous commit', () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(<DebouncedField label="Nom ou prénom" placeholder="" value="" onCommit={onCommit} />);
+    fireEvent.change(field(), { target: { value: 'Gha' } });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(onCommit).toHaveBeenLastCalledWith('Gha');
+
+    fireEvent.change(field(), { target: { value: 'Gharbi' } });
+    // The router applies the first commit only now, while « Gharbi » is still waiting for its pause.
+    rerender(<DebouncedField label="Nom ou prénom" placeholder="" value="Gha" onCommit={onCommit} />);
+    expect(field()).toHaveValue('Gharbi');
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(onCommit).toHaveBeenLastCalledWith('Gharbi');
+    expect(onCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it('treats a later navigation back to an already committed text as a navigation', () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(<DebouncedField label="Nom ou prénom" placeholder="" value="" onCommit={onCommit} />);
+    fireEvent.change(field(), { target: { value: 'Gha' } });
+    act(() => {
+      vi.advanceTimersByTime(300);
+    });
+    rerender(<DebouncedField label="Nom ou prénom" placeholder="" value="Gha" onCommit={onCommit} />);
+    rerender(<DebouncedField label="Nom ou prénom" placeholder="" value="" onCommit={onCommit} />);
+    expect(field()).toHaveValue('');
+    fireEvent.change(field(), { target: { value: 'Tra' } });
+    rerender(<DebouncedField label="Nom ou prénom" placeholder="" value="Gha" onCommit={onCommit} />);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(field()).toHaveValue('Gha');
+    expect(onCommit).toHaveBeenCalledTimes(1);
+  });
+
   it('drops a pending keystroke when the person navigates meanwhile', () => {
     const onCommit = vi.fn();
     const { rerender } = render(<DebouncedField label="Nom ou prénom" placeholder="" value="Trabelsi" onCommit={onCommit} />);
