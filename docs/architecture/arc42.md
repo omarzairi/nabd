@@ -234,14 +234,14 @@ Un seul fichier `deploy/compose/compose.yaml`, organisé en profils :
 | Profil | Services | Limites mémoire |
 |---|---|---|
 | `core` (par défaut) | `postgres` 384 Mo, `kafka` 512 Mo, `temporal` 384 Mo, `keycloak` 896 Mo, `api-gateway` 256 Mo, `kafka-init` (ponctuel) | ≈ 2,4 Go |
-| `apps` | `cnam-soap`, `integration-hub` 512 Mo ; `patient-portal`, `clinical-dashboard`, `ai-copilot`, `mcp-server` 256 Mo ; `telemetry`, `care-orchestrator` 128 Mo ; `device-simulator`, `web` 64 Mo | ≈ 2,5 Go |
+| `apps` | `cnam-soap`, `integration-hub` 512 Mo ; `ai-copilot` 320 Mo ; `patient-portal`, `clinical-dashboard`, `mcp-server` 256 Mo ; `telemetry`, `care-orchestrator` 128 Mo ; `device-simulator`, `web` 64 Mo ; `cnam-signing-init` (ponctuel) | ≈ 2,5 Go |
 | `observability` | `otel-lgtm` (collecteur, Prometheus, Tempo, Loki, Grafana) | 2 Go |
 | `tools` | `kafka-ui` | 384 Mo |
 | `ai-local` | `ollama` (optionnel) | 4 Go |
 
 | Adresse | Usage |
 |---|---|
-| `http://localhost:8000` | **Passerelle** : client Web, API, Keycloak (`/auth`), MCP (`/mcp`) — seul port publié sur toutes les interfaces |
+| `http://localhost:8000` | **Passerelle** : client Web, API, Keycloak (`/auth`), MCP (`/mcp`) — liée à `127.0.0.1` par défaut ; `GATEWAY_BIND=0.0.0.0` dans `.env` l'expose au réseau local (démonstration sur un autre poste) |
 | `http://localhost:8233` | Interface Temporal (namespace `nabd`) |
 | `http://localhost:3000` | Grafana (profil `observability`) |
 | `http://localhost:8090` | Kafka UI (profil `tools`) |
@@ -254,6 +254,14 @@ Images épinglées : `postgres:18.7-alpine3.24`, `apache/kafka-native:4.4.0`, `t
 Chaque service applicatif a un `Dockerfile` multi-étapes (contexte = racine du dépôt, pour lire `contracts/`),
 tourne en utilisateur **non root** avec `cap_drop: [ALL]` et `no-new-privileges`, et n'est joignable que par la
 passerelle. Les dépendances de démarrage utilisent `depends_on: condition: service_healthy`.
+
+La clé de signature des feuilles de soins (WS-Security) est générée une seule fois par le service ponctuel
+`cnam-signing-init` dans le volume `cnam-signing` (magasin PKCS#12 RSA-3072 et son certificat PEM) ; `cnam-soap` et
+`integration-hub` le montent en lecture seule et attendent sa fin (`service_completed_successfully`). Les variables
+ajoutées à l'intégration (`SEED_DATA_PATH`, `LOG_LEVEL`, `PSEUDONYM_SALT`, `CNAM_SIGNING_*`, `NABD_*` du client Web…)
+sont décrites dans `deploy/compose/README.md` ; les secrets (`PSEUDONYM_SALT`, `CNAM_SIGNING_KEYSTORE_PASSWORD`) se
+remplacent dans `.env`. Sur une pile déjà lancée avant ces changements, les volumes `cnam-signing` et `kafka-data`
+sont à recréer (nouvel identifiant de cluster KRaft).
 
 **Évolution vers Kubernetes (non réalisée).** Les services sont déjà sans état, configurés par l'environnement et
 dotés de sondes distinctes de vivacité et de disponibilité : ils se déploient tels quels. Resteraient à faire :
