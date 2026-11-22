@@ -5,7 +5,7 @@ import { authenticate, type TokenVerifier } from '../auth/jwt.js';
 import { DomainError } from '../domain/errors.js';
 import { createLoaders } from '../loaders/loaders.js';
 import type { DashboardServices, GraphQLContext } from '../resolvers/context.js';
-import { maskDashboardError, toGraphQLError } from './errors.js';
+import { CONTEXT_HTTP_STATUS, maskDashboardError, toGraphQLError } from './errors.js';
 import { usePersistedDocuments } from './persisted-documents.js';
 import { useQueryLimits } from './query-limits.js';
 import { useUpstreamDegradation } from './upstream-plugin.js';
@@ -30,7 +30,7 @@ export async function buildContext(
   try {
     principal = await authenticate(request, verifier);
   } catch (error) {
-    if (error instanceof DomainError) throw toGraphQLError(error);
+    if (error instanceof DomainError) throw toGraphQLError(error, undefined, CONTEXT_HTTP_STATUS);
     throw new GraphQLError('Validation du jeton impossible.', { extensions: { code: 'INTERNAL_SERVER_ERROR' } });
   }
   const sources = { ...services, now: () => services.clock.now() };

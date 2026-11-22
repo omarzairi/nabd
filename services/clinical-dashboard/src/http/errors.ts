@@ -4,9 +4,15 @@ import { DomainError, type ErrorCode } from '../domain/errors.js';
 import { UpstreamUnavailableError } from '../application/ports.js';
 
 const HTTP_STATUS: Partial<Record<ErrorCode, number>> = { UNAUTHENTICATED: 401 };
+/** Context-building failures (before execution) also map the identity provider outage to 503. */
+export const CONTEXT_HTTP_STATUS: Partial<Record<ErrorCode, number>> = { ...HTTP_STATUS, UPSTREAM_UNAVAILABLE: 503 };
 
-export function toGraphQLError(error: DomainError, source?: GraphQLError): GraphQLError {
-  const status = HTTP_STATUS[error.code];
+export function toGraphQLError(
+  error: DomainError,
+  source?: GraphQLError,
+  statuses: Partial<Record<ErrorCode, number>> = HTTP_STATUS,
+): GraphQLError {
+  const status = statuses[error.code];
   return new GraphQLError(error.message, {
     nodes: source?.nodes ?? null,
     source: source?.source ?? null,

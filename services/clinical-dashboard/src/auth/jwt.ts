@@ -11,6 +11,7 @@ export interface JwtSettings {
   issuer: string;
   audience: string;
   keys: JWTVerifyGetKey;
+  logger?: { error(details: Record<string, unknown>, message: string): void };
 }
 
 const KNOWN_ROLES: ReadonlySet<string> = new Set(ROLES);
@@ -38,9 +39,9 @@ export class JoseTokenVerifier implements TokenVerifier {
   constructor(private readonly settings: JwtSettings) {}
 
   /** Production wiring: keys fetched (and cached, with rotation) from `KEYCLOAK_JWKS_URL`. */
-  static fromJwksUrl(jwksUrl: string, issuer: string, audience: string): JoseTokenVerifier {
+  static fromJwksUrl(jwksUrl: string, issuer: string, audience: string, logger?: JwtSettings['logger']): JoseTokenVerifier {
     const keys = createRemoteJWKSet(new URL(jwksUrl), { timeoutDuration: 5_000, cooldownDuration: 30_000 });
-    return new JoseTokenVerifier({ issuer, audience, keys });
+    return new JoseTokenVerifier({ issuer, audience, keys, ...(logger ? { logger } : {}) });
   }
 
   async verify(token: string): Promise<Principal> {
@@ -53,10 +54,16 @@ export class JoseTokenVerifier implements TokenVerifier {
       });
       return toPrincipal(payload);
     } catch (error) {
-      if (error instanceof joseErrors.JOSEError) {
-        throw new DomainError('UNAUTHENTICATED', 'Jeton absent, expiré ou invalide.');
+      const keysUnavailable =
+        error instanceof joseErrors.JWKSTimeout ||
+        error instanceof joseErrors.JWKSInvalid ||
+        !(error instanceof joseErrors.JOSEError);
+      if (keysUnavailable) {
+        // Fail closed, but say why: the caller's token may be fine, the realm keys could not be fetched.
+        this.settings.logger?.error({ err: error }, 'identity provider keys unavailable: token cannot be validated');
+        throw new DomainError('UPSTREAM_UNAVAILABLE', 'Fournisseur d’identité injoignable : jeton non vérifiable.');
       }
-      throw error;
+      throw new DomainError('UNAUTHENTICATED', 'Jeton absent, expiré ou invalide.');
     }
   }
 }
