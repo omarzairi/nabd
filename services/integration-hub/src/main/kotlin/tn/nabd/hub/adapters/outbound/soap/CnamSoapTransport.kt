@@ -49,7 +49,11 @@ data class CnamTransportSettings(
 )
 
 /** Plain HTTP transport of the SOAP 1.1 binding, with explicit timeouts on every outbound call (spec §10). */
-class CnamSoapTransport(private val settings: CnamTransportSettings) {
+class CnamSoapTransport(
+    private val settings: CnamTransportSettings,
+    /** Time the inbound caller still grants (gRPC deadline), or null: the CNAM call never outlives its caller. */
+    private val callerDeadline: () -> Duration? = { null },
+) {
 
     private val client: HttpClient = HttpClient.newBuilder()
         .version(HttpClient.Version.HTTP_1_1)
@@ -58,7 +62,7 @@ class CnamSoapTransport(private val settings: CnamTransportSettings) {
 
     fun send(request: SoapRequest): SoapReply {
         val http = HttpRequest.newBuilder(settings.endpoint)
-            .timeout(settings.requestTimeout)
+            .timeout(effectiveTimeout())
             .header("Content-Type", "text/xml; charset=utf-8")
             .header("SOAPAction", "\"${request.operation.soapAction}\"")
             .apply { request.headers.forEach { (name, value) -> header(name, value) } }
@@ -77,6 +81,14 @@ class CnamSoapTransport(private val settings: CnamTransportSettings) {
             Thread.currentThread().interrupt()
             throw CnamUnavailableException("Appel à la CNAM interrompu.", e)
         }
+    }
+
+    private fun effectiveTimeout(): Duration {
+        val remaining = callerDeadline() ?: return settings.requestTimeout
+        if (remaining <= Duration.ZERO) {
+            throw CnamTimeoutException("Le délai accordé par l'appelant est écoulé avant l'appel à la CNAM.")
+        }
+        return minOf(remaining, settings.requestTimeout)
     }
 
     /** Reachability probe for the readiness endpoint: any HTTP answer means the CNAM endpoint is up. */

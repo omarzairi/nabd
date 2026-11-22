@@ -172,7 +172,10 @@ class TestHub(
     val xml = CnamXmlCodec()
     val envelopes = SoapEnvelopeCodec(xml, WsSecurityHeaderWriter("svc-hub", wsPassword, clock))
     val soap = CnamSoapMessageTranslator(xml, envelopes, XmlSignatureVerifier())
-    val transport = CnamSoapTransport(CnamTransportSettings(URI(cnamUrl), Duration.ofSeconds(2), requestTimeout))
+    val transport = CnamSoapTransport(
+        CnamTransportSettings(URI(cnamUrl), Duration.ofSeconds(2), requestTimeout),
+        tn.nabd.hub.adapters.inbound.grpc.GrpcCallDeadline::remaining,
+    )
     val breaker = CnamCircuitBreaker(resilience)
     val deadLetters = DeadLetterStore()
     val representations = MessageRepresentations(xml, envelopes, soap)

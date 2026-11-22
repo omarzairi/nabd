@@ -119,6 +119,7 @@ class HubConfiguration {
     @Bean
     fun cnamSoapTransport(properties: HubProperties) = CnamSoapTransport(
         CnamTransportSettings(URI(properties.cnam.soapUrl), properties.cnam.connectTimeout, properties.cnam.requestTimeout),
+        callerDeadline = tn.nabd.hub.adapters.inbound.grpc.GrpcCallDeadline::remaining,
     )
 
     @Bean
