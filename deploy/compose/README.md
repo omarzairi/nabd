@@ -112,13 +112,13 @@ Configuration : `platform/gateway/config.yaml` (statique) et `platform/gateway/a
 | Préfixe | Amont | Contrôles à la périphérie |
 |---|---|---|
 | `/auth/*` | `keycloak:8080` | — |
-| `/api/portal/*` → `/api/*` | `patient-portal:8083` | JWT, CORS, 600 req/min |
+| `/api/portal/*` → `/api/*` | `patient-portal:8083` | JWT, CORS, 600 req/min par appelant |
 | `/api/graphql` → `/graphql` | `clinical-dashboard:4000` | JWT, CORS, SSE non tamponné |
 | `/api/telemetry/*` | `telemetry:9090` (gRPC) | gRPC-Web → gRPC, JWT, CORS |
 | `/api/hub/*` → `/*` | `integration-hub:8082` | JWT, CORS |
-| `/api/ai/*` → `/*` | `ai-copilot:8086` | JWT, CORS, 60 req/min |
+| `/api/ai/*` → `/*` | `ai-copilot:8086` | JWT, CORS, 60 req/min par appelant |
 | `/api/simulator/*` → `/*` | `device-simulator:8088` | JWT + rôle `admin` |
-| `/api/cnam-json/droits` (POST) | `cnam-soap:8081/ws/cnam` | JWT + rôle soignant, validation JSON, JSON→SOAP→JSON |
+| `/api/cnam-json/droits` (POST) | `cnam-soap:8081/ws/cnam` | JWT + rôle soignant, 120 req/min par appelant, validation JSON, JSON→SOAP→JSON |
 | `/soap/cnam` (SOAP 1.1), `/soap/cnam/soap12` (SOAP 1.2), `/soap/cnam.wsdl` | `cnam-soap:8081/ws/cnam`, `/ws/cnam/soap12`, `/ws/cnam.wsdl` | JWT + rôle `admin` (explorateur SOAP brut) |
 | `/mcp`, `/.well-known/oauth-protected-resource*` | `mcp-server:8087` | CORS (le serveur MCP authentifie lui-même) |
 | `/` | `web:8080` | — |
@@ -128,6 +128,12 @@ Configuration : `platform/gateway/config.yaml` (statique) et `platform/gateway/a
   et applique ses propres règles de rôle et de ressource.
 - **Rôles à la périphérie** uniquement là où l'amont ne peut pas le faire (`cnam-soap` n'accepte que WS-Security) :
   `claim_schema` sur `realm_access.roles` (refus → `401`).
+- **Limitation de débit** (`limit-count`, `429` + en-têtes `X-RateLimit-*`) : un compteur **par appelant**, la clé
+  combinant l'adresse source et le jeton porteur déjà validé (`$remote_addr $http_authorization`). Les appelants
+  internes qui partagent une adresse (mcp-server, ai-copilot, un conteneur k6) ne partagent donc plus le même quota.
+  La clé contient le jeton : le niveau de journal de la passerelle reste au-dessus de `info`. Limite connue : le
+  compteur suit le **jeton**, pas le sujet ; un client qui renouvelle son jeton ouvre un nouveau compteur. Un quota par
+  sujet (`sub`) demanderait de décoder le jeton à la périphérie (évolution notée dans arc42 §11).
 - Global : `X-Request-Id` (aussi dans le journal d'accès JSON), corps limité à 2 Mio, en-têtes de sécurité et
   `Cache-Control: no-store` sur les API, spans OpenTelemetry + propagation `traceparent`.
 - Démo de traduction de protocole à la périphérie :
@@ -223,7 +229,7 @@ une valeur par défaut `${VAR:-…}` peuvent être surchargées dans `deploy/com
 | `ALERT_MAX_AGE` | care-orchestrator | `24h` | âge maximal d'une alerte pour démarrer un processus |
 | `PSEUDONYM_SALT` | care-orchestrator | `${PSEUDONYM_SALT:-nabd-dev-pseudonym-salt}` | sel du pseudonyme patient envoyé à l'IA — **à définir dans `.env` hors démonstration** |
 | `FHIR_VALIDATION_ENABLED` | integration-hub | `${FHIR_VALIDATION_ENABLED:-false}` | validation HAPI des ressources FHIR produites (journalise les écarts) |
-| `GATEWAY_BASE_URL` | ai-copilot, mcp-server | `http://api-gateway:9080` | passerelle interne (nom retenu, pas `GATEWAY_URL`) |
+| `GATEWAY_BASE_URL` | mcp-server | `http://api-gateway:9080` | passerelle interne (nom retenu, pas `GATEWAY_URL`) |
 | `NABD_GATEWAY_URL`, `NABD_OIDC_AUTHORITY`, `NABD_OIDC_CLIENT_ID`, `NABD_GRAFANA_URL`, `NABD_TEMPORAL_UI_URL`, `NABD_KAFKA_UI_URL` | web | URL publiques `localhost` | écrites dans `/config.js` au démarrage du conteneur |
 | `NABD_DEMO_MODE` | web | `${NABD_DEMO_MODE:-true}` | l'écran de connexion liste les comptes fictifs de démonstration ; `false` hors démonstration |
 

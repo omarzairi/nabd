@@ -190,9 +190,48 @@ class HttpApiTest : HttpApiTestBase() {
         val notJson = send("POST", "/fhir/CoverageEligibilityRequest/\$check", medecin, "<xml/>")
         assertThat(notJson.statusCode()).isEqualTo(400)
 
-        val patient = send("POST", "/fhir/CoverageEligibilityRequest/\$check", TestTokens.token("patient", patientId = Fixtures.FATMA), eligibilityRequest.format(Fixtures.FATMA))
-        assertThat(patient.statusCode()).isEqualTo(403)
+        val noNabdRole = send("POST", "/fhir/CoverageEligibilityRequest/\$check", TestTokens.token("visiteur"), eligibilityRequest.format(Fixtures.FATMA))
+        assertThat(noNabdRole.statusCode()).isEqualTo(403)
         assertThat(cnam.requests).isEmpty()
+    }
+
+    @Test
+    fun `a patient checks his own coverage only`() {
+        cnam.enqueue(cnam.ok(Fixtures.wsdlExample("verifierDroitsCNAM-response.xml")))
+        val own = send("POST", "/fhir/CoverageEligibilityRequest/\$check", TestTokens.token("patient", patientId = Fixtures.FATMA), eligibilityRequest.format(Fixtures.FATMA))
+        val other = send("POST", "/fhir/CoverageEligibilityRequest/\$check", TestTokens.token("patient", patientId = Fixtures.AHMED), eligibilityRequest.format(Fixtures.FATMA))
+        // 403 before 404: a patient cannot probe which platform identifiers exist.
+        val unknown = send("POST", "/fhir/CoverageEligibilityRequest/\$check", TestTokens.token("patient", patientId = Fixtures.AHMED), eligibilityRequest.format(Fixtures.UNKNOWN_PATIENT))
+        // The rule applies to the insured the request resolves to, also when it names him by his CNAM identifier.
+        val byCnamIdentifier = eligibilityRequest.format(Fixtures.FATMA).replace(
+            """"reference":"Patient/${Fixtures.FATMA}"""",
+            """"identifier":{"system":"https://nabd.tn/fhir/sid/cnam-identifiant-unique","value":"1987654302"}""",
+        )
+        val otherByIdentifier = send("POST", "/fhir/CoverageEligibilityRequest/\$check", TestTokens.token("patient", patientId = Fixtures.AHMED), byCnamIdentifier)
+
+        assertThat(own.statusCode()).isEqualTo(200)
+        assertThat(json(own)["insurance"].asJsonArray[0].asJsonObject["inforce"].asBoolean).isTrue()
+        assertThat(other.statusCode()).isEqualTo(403)
+        assertThat(issue(other)["code"].asString).isEqualTo("forbidden")
+        assertThat(unknown.statusCode()).isEqualTo(403)
+        assertThat(otherByIdentifier.statusCode()).isEqualTo(403)
+        assertThat(cnam.requests).hasSize(1)
+    }
+
+    @Test
+    fun `a patient naming himself by reference cannot smuggle another insured's CNAM identifier`() {
+        cnam.enqueue(cnam.ok(Fixtures.wsdlExample("verifierDroitsCNAM-response.xml")))
+        // Own platform reference plus Fatma's CNAM identifier: the reference wins, the foreign identifier is discarded.
+        val mixed = eligibilityRequest.format(Fixtures.AHMED).replace(
+            """"reference":"Patient/${Fixtures.AHMED}"""",
+            """"reference":"Patient/${Fixtures.AHMED}","identifier":{"system":"https://nabd.tn/fhir/sid/cnam-identifiant-unique","value":"1987654302"}""",
+        )
+
+        val response = send("POST", "/fhir/CoverageEligibilityRequest/\$check", TestTokens.token("patient", patientId = Fixtures.AHMED), mixed)
+
+        assertThat(response.statusCode()).isEqualTo(200)
+        assertThat(cnam.requests).hasSize(1)
+        assertThat(cnam.lastBody()).contains("1987654301").doesNotContain("1987654302")
     }
 
     @Test

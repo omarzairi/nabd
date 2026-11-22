@@ -116,7 +116,6 @@ contrats, utilisateur non root, `curl` pour la sonde compose).
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen3.5:4b` | Profil `ai-local` |
 | `KAFKA_BOOTSTRAP` | `localhost:9094` | Courtier Kafka |
 | `MCP_SERVER_URL` | `http://localhost:8087/mcp` | Point MCP (Streamable HTTP) |
-| `GATEWAY_BASE_URL` | `http://localhost:8000` | Déclarée par compose ; non utilisée (accès plateforme via MCP) |
 | `KEYCLOAK_ISSUER`, `KEYCLOAK_JWKS_URL`, `KEYCLOAK_AUDIENCE` | realm `nabd`, audience `nabd-api` | Validation JWT |
 | `KEYCLOAK_TOKEN_URL`, `KEYCLOAK_CLIENT_ID`, `KEYCLOAK_CLIENT_SECRET` | `svc-ai` | Échange de jeton RFC 8693 |
 | `OTEL_*` | — | OpenTelemetry standard (`OTEL_SDK_DISABLED=true` pour le couper) |
