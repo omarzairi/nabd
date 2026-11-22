@@ -22,6 +22,8 @@ class Conversation:
     turns: list[tuple[str, str]] = field(default_factory=list)
     updated_at: float = 0.0
     aliases: ResourceAliases = field(default_factory=ResourceAliases)
+    # Slots returned by find_available_slots in this conversation: the only ones the assistant may book.
+    offered_slots: set[str] = field(default_factory=set)
 
 
 class InMemoryConversationStore:

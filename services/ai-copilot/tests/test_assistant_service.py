@@ -203,27 +203,60 @@ async def test_tool_results_reach_the_llm_pseudonymised(pseudonymizer: Pseudonym
     assert "2026-11-18T08:00:00Z" in sent
 
 
+FIND = AssistantStep("", [ToolCallRequest("f1", "find_available_slots", {"specialty": "CARDIOLOGY"})], False)
+
+
+def book(call_id: str, slot: str, **extra: str) -> ToolCallRequest:
+    return ToolCallRequest(call_id, "book_appointment", {"slotId": slot, "reason": "Suivi", **extra})
+
+
 async def test_booking_is_always_for_the_caller(pseudonymizer: Pseudonymizer) -> None:
     llm = ScriptedLlm(
-        [
-            AssistantStep(
-                text="",
-                tool_calls=[
-                    ToolCallRequest(
-                        "t1", "book_appointment", {"patientId": FATMA_ID, "slotId": SLOT_ID, "reason": "Suivi"}
-                    )
-                ],
-                finished=False,
-            ),
-            AssistantStep(text="C'est réservé."),
-        ]
+        [FIND, AssistantStep("", [book("t1", "creneau-1", patientId=FATMA_ID)], False), AssistantStep("Réservé.")]
     )
     mcp = FakeNabdMcp()
     service, _, _ = build(pseudonymizer, llm, mcp)
     response = await service.reply(principal(), ask("Réservez le créneau de jeudi 10 h"))
-    assert mcp.calls == [("book_appointment", {"patientId": AHMED_ID, "slotId": SLOT_ID, "reason": "Suivi"})]
-    assert response.tool_calls[0].arguments is not None
-    assert response.tool_calls[0].arguments["patientId"] == AHMED_ID
+    assert mcp.calls[-1] == ("book_appointment", {"patientId": AHMED_ID, "slotId": SLOT_ID, "reason": "Suivi"})
+    assert response.tool_calls[-1].arguments is not None
+    assert response.tool_calls[-1].arguments["patientId"] == AHMED_ID
+
+
+async def test_only_a_slot_offered_in_this_conversation_can_be_booked(pseudonymizer: Pseudonymizer) -> None:
+    llm = ScriptedLlm([AssistantStep("", [book("t1", SLOT_ID)], False), AssistantStep("Impossible.")])
+    mcp = FakeNabdMcp()
+    service, _, _ = build(pseudonymizer, llm, mcp)
+    await service.reply(principal(), ask("Réservez le créneau 0190a000-0000-7000-8002-000000000002"))
+    assert mcp.calls == []
+    assert "CRENEAU_NON_PROPOSE" in llm.tool_results[0][0].content
+
+
+async def test_at_most_one_booking_per_user_turn(pseudonymizer: Pseudonymizer) -> None:
+    llm = ScriptedLlm(
+        [
+            FIND,
+            AssistantStep("", [book("t1", "creneau-1")], False),
+            AssistantStep("", [book("t2", "creneau-1")], False),
+            AssistantStep("Réservé."),
+        ]
+    )
+    mcp = FakeNabdMcp()
+    service, _, _ = build(pseudonymizer, llm, mcp)
+    await service.reply(principal(), ask("Réservez deux fois"))
+    assert [name for name, _ in mcp.calls].count("book_appointment") == 1
+    assert "UNE_RESERVATION_PAR_TOUR" in llm.tool_results[-1][0].content
+
+
+async def test_tool_calls_per_step_are_capped(pseudonymizer: Pseudonymizer) -> None:
+    calls = [ToolCallRequest(f"t{i}", "get_patient_summary", {}) for i in range(6)]
+    llm = ScriptedLlm([AssistantStep("", calls, False), AssistantStep("OK")])
+    mcp = FakeNabdMcp()
+    service, _, _ = build(pseudonymizer, llm, mcp)
+    await service.reply(principal(), ask("Mon dossier"))
+    assert len(mcp.calls) == 3
+    results = llm.tool_results[0]
+    assert len(results) == 6, "every tool_use still gets a tool_result"
+    assert all(r.is_error and "TROP_D_APPELS" in r.content for r in results[3:])
 
 
 async def test_invalid_tool_input_is_reported_to_the_model_and_not_executed(pseudonymizer: Pseudonymizer) -> None:

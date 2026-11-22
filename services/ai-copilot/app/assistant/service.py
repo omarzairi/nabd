@@ -48,6 +48,9 @@ _audit = logging.getLogger("nabd.audit")
 
 PATIENT_TOOLS = ("get_patient_summary", "find_available_slots", "book_appointment")
 PATIENT_ALIAS = "patient-courant"
+# Code-level guardrails (OWASP LLM06 excessive agency), independent of what the model asks for.
+MAX_TOOL_CALLS_PER_STEP = 3
+MAX_BOOKINGS_PER_TURN = 1
 INCOMPLETE_REPLY = "Je n'ai pas pu terminer votre demande. Pouvez-vous la reformuler plus simplement ?"
 
 
@@ -64,6 +67,7 @@ class _TurnContext:
     gateway: McpToolGateway
     tools: Mapping[str, ToolSpec]
     records: list[ToolCallRecord] = field(default_factory=list)
+    bookings: int = 0
 
 
 @dataclass
@@ -166,7 +170,11 @@ class AssistantService:
                 step = await conversation.step()
             if step.finished or not step.tool_calls:
                 return step.text or INCOMPLETE_REPLY
-            results = [await self._execute(call, turn) for call in step.tool_calls]
+            allowed, excess = step.tool_calls[:MAX_TOOL_CALLS_PER_STEP], step.tool_calls[MAX_TOOL_CALLS_PER_STEP:]
+            results = [await self._execute(call, turn) for call in allowed]
+            results += [
+                _error(call, "TROP_D_APPELS", f"Au plus {MAX_TOOL_CALLS_PER_STEP} outils par étape.") for call in excess
+            ]
             conversation.add_tool_results(results)
         return INCOMPLETE_REPLY
 
@@ -182,7 +190,12 @@ class AssistantService:
         problems = sorted(Draft202012Validator(dict(spec.input_schema)).iter_errors(arguments), key=str)
         if problems:
             return _error(call, "INVALID_JSON", f"Arguments invalides : {problems[0].message}")
+        refusal = self._guard(call, arguments, turn)
+        if refusal is not None:
+            return refusal
         outcome = await turn.gateway.call_tool(call.name, arguments)
+        if call.name == "find_available_slots" and not outcome.is_error:
+            turn.conversation.offered_slots.update(_slot_ids(outcome.structured))
         turn.records.append(
             ToolCallRecord(
                 tool=cast(McpTool, call.name),
@@ -196,6 +209,25 @@ class AssistantService:
         mapping = aliases.register(payload, reserved=reserved)
         content = json.dumps(self._pseudonymizer.scrub_payload(payload, aliases=mapping), ensure_ascii=False)
         return ToolResult(call_id=call.call_id, content=content, is_error=outcome.is_error)
+
+    @staticmethod
+    def _guard(call: ToolCallRequest, arguments: Mapping[str, Any], turn: _TurnContext) -> ToolResult | None:
+        """Refuse what the model may not do whatever it says: book twice in a turn, or book an unoffered slot."""
+        if call.name != "book_appointment":
+            return None
+        if turn.bookings >= MAX_BOOKINGS_PER_TURN:
+            return _error(call, "UNE_RESERVATION_PAR_TOUR", "Une seule réservation par message du patient.")
+        if arguments.get("slotId") not in turn.conversation.offered_slots:
+            return _error(
+                call, "CRENEAU_NON_PROPOSE", "Réservez uniquement un créneau proposé par find_available_slots."
+            )
+        turn.bookings += 1
+        return None
+
+
+def _slot_ids(structured: Any) -> set[str]:
+    slots = structured.get("slots") if isinstance(structured, Mapping) else None
+    return {str(s["slotId"]) for s in slots or [] if isinstance(s, Mapping) and s.get("slotId")}
 
 
 def _without_patient_id(tool: ToolSpec) -> ToolSpec:
