@@ -128,13 +128,13 @@ func (c *Client) CancelAppointment(ctx context.Context, in activities.CancelAppo
 
 // statusError classifies an unexpected HTTP status. Client errors are permanent, except:
 //   - 401 (the cached service token expired or was revoked: the next attempt fetches a new one),
-//   - 429 (rate limit),
+//   - 408 and 429 (request timeout, rate limit),
 //   - 409 on a creation: no ambulance available yet, or the original idempotent request is still
 //     in progress — both resolve by retrying. On a cancellation 409 means "already completed".
 func statusError(operation string, status int, conflictIsPermanent bool) error {
 	err := fmt.Errorf("portal %s: HTTP %d", operation, status)
 	switch {
-	case status == http.StatusUnauthorized, status == http.StatusTooManyRequests:
+	case status == http.StatusUnauthorized, status == http.StatusRequestTimeout, status == http.StatusTooManyRequests:
 		return err
 	case status == http.StatusConflict:
 		if conflictIsPermanent {

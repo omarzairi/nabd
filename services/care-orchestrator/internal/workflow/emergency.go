@@ -47,6 +47,10 @@ const (
 	// outboxDrainTimeout is the longest a closing workflow waits for its events to be published.
 	outboxDrainTimeout = 30 * time.Second
 
+	// CareStepWindow is how long the dispatch / booking is retried before the intervention is
+	// flagged for a manual action (ruling R16).
+	CareStepWindow = 15 * time.Minute
+
 	// PublishSheetMaxAttempts is the number of publication attempts before the step is degraded.
 	PublishSheetMaxAttempts = 6
 )
@@ -87,6 +91,9 @@ type Result struct {
 	AcknowledgedBy      string
 	Escalated           bool
 	Compensations       []domain.Compensation
+	// CareNotOrganised is true when neither the ambulance nor the appointment could be booked
+	// automatically: the physician was told that a manual action is required (ruling R16).
+	CareNotOrganised bool
 }
 
 // compensation is one registered undo action of the saga.
@@ -244,6 +251,12 @@ func (p *process) decideRouting() {
 
 // route — steps AMBULANCE_DISPATCH / EMERGENCY_APPOINTMENT. Each successful booking registers its
 // compensation (saga).
+//
+// Ruling R16: organising care is retried DURABLY (unlimited attempts within 15 minutes, safe
+// thanks to the Idempotency-Key). If it still cannot be organised — window exhausted or permanent
+// refusal by the portal — the emergency is NOT abandoned: the process goes on, flagged "prise en
+// charge non organisée — action manuelle requise", so that the physician is informed through the
+// sheet and the escalation timer still runs.
 func (p *process) route() error {
 	alert := p.in.Alert
 	ctx := wf.WithActivityOptions(p.ctx, portalOptions())
@@ -258,7 +271,8 @@ func (p *process) route() error {
 			IdempotencyKey: domain.IdempotencyKey(p.interventionID, step),
 		}).Get(ctx, &res)
 		if err != nil {
-			return fmt.Errorf("%s: %w", step, err)
+			p.careNotOrganised(step, err)
+			return nil
 		}
 		p.result.AmbulanceDispatchID = res.DispatchID
 		p.compensations = append(p.compensations, compensation{
@@ -286,7 +300,8 @@ func (p *process) route() error {
 		IdempotencyKey: domain.IdempotencyKey(p.interventionID, step),
 	}).Get(ctx, &res)
 	if err != nil {
-		return fmt.Errorf("%s: %w", step, err)
+		p.careNotOrganised(step, err)
+		return nil
 	}
 	p.result.AppointmentID = res.AppointmentID
 	p.compensations = append(p.compensations, compensation{
@@ -300,6 +315,26 @@ func (p *process) route() error {
 		"routingDecision": string(domain.RoutingEmergencyAppointment), "appointmentId": res.AppointmentID,
 	})
 	return nil
+}
+
+// careNotOrganised records that the care step could not be completed automatically and flags the
+// intervention for a manual action (ruling R16).
+func (p *process) careNotOrganised(step domain.Step, cause error) {
+	p.logger.Error("care could not be organised automatically, manual action required", "step", string(step), "error", cause)
+	p.result.CareNotOrganised = true
+	p.emit(step, domain.StepStatusFailed, careNotOrganisedNotice(p.result.RoutingDecision), map[string]any{
+		"routingDecision": string(p.result.RoutingDecision), "manualActionRequired": true,
+	})
+}
+
+// careNotOrganisedNotice is the warning shown to the physician (step event, sheet summary and
+// first recommendation) when the platform could not organise the care by itself.
+func careNotOrganisedNotice(routing domain.RoutingDecision) string {
+	what := "la téléconsultation d'urgence n'a pas pu être réservée"
+	if routing == domain.RoutingAmbulance {
+		what = "l'ambulance n'a pas pu être dépêchée"
+	}
+	return "PRISE EN CHARGE NON ORGANISÉE — action manuelle requise : " + what + " automatiquement."
 }
 
 // generateBriefing — step AI_BRIEFING. The AI call is bounded by a short timeout and never
@@ -325,6 +360,13 @@ func (p *process) generateBriefing() {
 	}
 	if sheet.GeneratedAt.IsZero() {
 		sheet.GeneratedAt = wf.Now(p.ctx)
+	}
+	if p.result.CareNotOrganised {
+		// The contracts have no dedicated field: the warning leads the summary and the
+		// recommendations, whatever produced the sheet (AI or rules).
+		notice := careNotOrganisedNotice(p.result.RoutingDecision)
+		sheet.Summary = notice + " " + sheet.Summary
+		sheet.Recommendations = append([]string{notice}, sheet.Recommendations...)
 	}
 	p.sheet = sheet
 	p.result.BriefingSource = sheet.Source
@@ -427,6 +469,11 @@ func (p *process) awaitAcknowledgement() (*FalseAlarm, error) {
 // a failure to issue the sheet is never compensated; the intervention is closed "to regularise".
 func (p *process) issueCareSheet() {
 	step := domain.StepCareSheetIssued
+	if p.result.CareNotOrganised {
+		// The platform delivered neither transport nor consultation: there is nothing to bill.
+		p.emit(step, domain.StepStatusSkipped, "Aucune prise en charge organisée par la plateforme : pas de feuille de soins", nil)
+		return
+	}
 	p.emit(step, domain.StepStatusStarted, "", nil)
 	ctx := wf.WithActivityOptions(p.ctx, wf.ActivityOptions{
 		StartToCloseTimeout: 15 * time.Second,
@@ -681,11 +728,14 @@ func hubOptions(attempts int32) wf.ActivityOptions {
 	}
 }
 
-// portalOptions are the options of the booking calls: safe to retry thanks to the Idempotency-Key.
+// portalOptions are the options of the care steps (ruling R16): unlimited attempts within
+// CareStepWindow, at most 30 s apart; only a permanent refusal stops the retries. Retrying is
+// safe thanks to the Idempotency-Key.
 func portalOptions() wf.ActivityOptions {
 	return wf.ActivityOptions{
-		StartToCloseTimeout: 10 * time.Second,
-		RetryPolicy:         retryPermanentAware(time.Second, 10*time.Second, 5),
+		StartToCloseTimeout:    10 * time.Second,
+		ScheduleToCloseTimeout: CareStepWindow,
+		RetryPolicy:            retryPermanentAware(time.Second, 30*time.Second, 0),
 	}
 }
 

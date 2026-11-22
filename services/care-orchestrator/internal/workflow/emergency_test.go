@@ -504,22 +504,6 @@ func TestWorkflowCancellation_DoesNotCancelTheAmbulance(t *testing.T) {
 	assert.Empty(t, h.done[0].Compensations)
 }
 
-func TestDispatchRefused_FailsWithoutCompensation(t *testing.T) {
-	h := newHarness(t)
-	h.env.OnActivity(acts.DispatchAmbulance, mock.Anything, mock.Anything).
-		Return(activities.DispatchResult{}, errors.New("409 aucune ambulance disponible"))
-	h.nominal()
-
-	_, err := h.run(highRiskAlert())
-	require.Error(t, err)
-
-	h.env.AssertNotCalled(t, "CancelAmbulanceDispatch", mock.Anything, mock.Anything)
-	assert.Contains(t, h.trail(), "AMBULANCE_DISPATCH:FAILED")
-	assert.NotContains(t, h.trail(), "COMPENSATING:STARTED")
-	require.Len(t, h.done, 1)
-	assert.Equal(t, domain.OutcomeFailed, h.done[0].Outcome)
-}
-
 func TestPatientRecordUnavailable_ContinuesWithoutContext(t *testing.T) {
 	h := newHarness(t)
 	h.env.OnActivity(acts.GetPatientContext, mock.Anything, mock.Anything).
