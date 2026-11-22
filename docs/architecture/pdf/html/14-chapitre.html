@@ -1,0 +1,125 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<title>Nabd — Dossier d'architecture</title><style>/* Feuille de style du dossier d'architecture Nabd (impression A4 par Chrome). */
+@page { size: A4; }
+:root {
+  --ink: #1b1f24; --muted: #5c6470; --rule: #cfd6dd; --accent: #0b3c5d; --accent-2: #1f6f8b;
+  --wash: #f3f6f9; --code: #f6f8fa;
+}
+* { box-sizing: border-box; }
+html { font-size: 10pt; }
+body {
+  margin: 0; color: var(--ink); line-height: 1.42;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+h1 {
+  font-size: 21pt; line-height: 1.15; color: var(--accent); margin: 0 0 5mm;
+  padding-bottom: 3mm; border-bottom: 1.6pt solid var(--accent);
+}
+h2 { font-size: 13pt; color: var(--accent); margin: 7mm 0 2.5mm; break-after: avoid; }
+h3 { font-size: 10.8pt; color: var(--accent-2); margin: 5mm 0 2mm; break-after: avoid; }
+p { margin: 0 0 2.6mm; text-align: left; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 2.6mm; padding-left: 5.5mm; }
+li { margin-bottom: 1mm; }
+a { color: inherit; text-decoration: none; }
+strong { color: #10151b; }
+code {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace; font-size: 0.88em;
+  background: var(--code); padding: 0 0.25em; border-radius: 2px; overflow-wrap: anywhere;
+}
+blockquote { margin: 0 0 3mm; padding: 2mm 4mm; border-left: 2.5pt solid var(--accent-2); background: var(--wash); color: var(--muted); }
+
+table.grid { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 8.4pt; line-height: 1.32; }
+table.grid th {
+  background: var(--accent); color: #fff; text-align: left; font-weight: 600; padding: 1.5mm 2mm;
+  border: 0.5pt solid var(--accent);
+}
+table.grid td { padding: 1.3mm 2mm; border: 0.5pt solid var(--rule); vertical-align: top; }
+table.grid tr:nth-child(even) td { background: var(--wash); }
+table.grid tr { break-inside: avoid; }
+table.grid thead { display: table-header-group; }
+table.grid code { background: transparent; padding: 0; }
+
+figure { margin: 3mm 0 4mm; }
+figure.diagram { text-align: center; break-inside: avoid; }
+figure.diagram img { max-width: 100%; max-height: 205mm; }
+@page wide { size: A4 landscape; }
+figure.diagram.wide { page: wide; margin: 0; }
+figure.diagram.wide img { width: 100%; height: 158mm; object-fit: contain; }
+figure.diagram figcaption, figure.excerpt figcaption { font-size: 8pt; color: var(--muted); margin-top: 1.5mm; }
+figure.excerpt { break-inside: avoid; }
+figure.excerpt figcaption { margin: 0 0 1mm; }
+pre {
+  margin: 0; padding: 2.5mm 3mm; background: var(--code); border: 0.5pt solid var(--rule);
+  border-left: 2.5pt solid var(--accent-2); font-size: 7.3pt; line-height: 1.36; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre code { background: transparent; padding: 0; font-size: inherit; }
+
+table.biblio { width: 100%; border-collapse: collapse; font-size: 8pt; line-height: 1.3; }
+table.biblio td { padding: 1.1mm 1.5mm; border-bottom: 0.4pt solid var(--rule); vertical-align: top; }
+table.biblio tr { break-inside: avoid; }
+table.biblio td.key { white-space: nowrap; font-weight: 600; color: var(--accent); width: 34mm; }
+table.biblio .url { color: var(--muted); font-size: 7.3pt; overflow-wrap: anywhere; }
+
+/* Sommaire */
+.toc-title { margin-bottom: 4mm; }
+table.toc { width: 100%; border-collapse: collapse; }
+table.toc td { padding: 0; }
+tr.toc-chapter td { padding-top: 1.9mm; font-weight: 600; font-size: 9.8pt; color: var(--accent); border-bottom: 0.4pt dotted var(--rule); }
+tr.toc-chapter td.num { text-align: right; width: 12mm; }
+tr.toc-section td { padding-left: 6mm; font-size: 7.9pt; line-height: 1.24; color: var(--muted); }
+
+/* Couverture */
+body.cover-page { background: var(--accent); }
+.cover {
+  width: 210mm; height: 297mm; padding: 22mm 20mm; color: #fff; display: flex; flex-direction: column;
+  justify-content: space-between; background: linear-gradient(160deg, #0b3c5d 0%, #14506f 55%, #1f6f8b 100%);
+}
+.cover-top, .cover-bottom { font-size: 9.5pt; letter-spacing: 0.04em; opacity: 0.85; }
+.cover-ar { font-size: 44pt; line-height: 1; opacity: 0.55; margin-bottom: 4mm; font-family: "Segoe UI", "Arabic Typesetting", Arial, sans-serif; }
+.cover h1 { font-size: 64pt; color: #fff; border: 0; margin: 0 0 6mm; padding: 0; letter-spacing: -0.02em; }
+.cover-sub { font-size: 17pt; line-height: 1.3; margin: 0 0 14mm; }
+.cover-doc { font-size: 13pt; text-transform: uppercase; letter-spacing: 0.18em; border-top: 1pt solid rgba(255,255,255,0.5); padding-top: 5mm; margin: 0 0 6mm; display: inline-block; }
+.cover-facts { list-style: none; padding: 0; margin: 0; font-size: 10.5pt; opacity: 0.92; }
+.cover-facts li { margin-bottom: 1.6mm; }
+</style></head><body class=""><h1>14. Bibliographie</h1>
+<p>Références citées dans ce document. La bibliographie complète et annotée du projet est dans
+<code>docs/research/04-architecture-references.md</code> ; les dossiers <code>docs/research/01</code> à <code>03</code> couvrent les langages,
+l&#39;infrastructure et le domaine de la santé (CNAM, LOINC, NEWS2, FHIR).</p>
+<table class="biblio"><tbody><tr><td class="key">[AIP-193]</td><td>Google. <em>AIP-193: Errors</em><br><span class="url">https://google.aip.dev/193</span></td></tr>
+<tr><td class="key">[AZ-RETRY]</td><td><em>Retry pattern</em><br><span class="url">https://learn.microsoft.com/en-us/azure/architecture/patterns/retry</span></td></tr>
+<tr><td class="key">[EIP-BOOK]</td><td>Hohpe, G.; Woolf, B. <em>Enterprise Integration Patterns: Designing, Building, and Deploying Messaging Solutions</em>. Addison-Wesley, 2003 (published 10 Oct 2003), ISBN 9780321200686<br><span class="url">https://www.informit.com/store/enterprise-integration-patterns-designing-building-9780321200686</span></td></tr>
+<tr><td class="key">[EIP-CBR]</td><td>Hohpe &amp; Woolf. <em>Content-Based Router</em><br><span class="url">https://www.enterpriseintegrationpatterns.com/patterns/messaging/ContentBasedRouter.html</span></td></tr>
+<tr><td class="key">[EIP-CDM]</td><td>Hohpe &amp; Woolf. <em>Canonical Data Model</em><br><span class="url">https://www.enterpriseintegrationpatterns.com/patterns/messaging/CanonicalDataModel.html</span></td></tr>
+<tr><td class="key">[EIP-CE]</td><td>Hohpe &amp; Woolf. <em>Content Enricher</em><br><span class="url">https://www.enterpriseintegrationpatterns.com/patterns/messaging/DataEnricher.html</span></td></tr>
+<tr><td class="key">[EIP-DLC]</td><td>Hohpe &amp; Woolf. <em>Dead Letter Channel</em><br><span class="url">https://www.enterpriseintegrationpatterns.com/patterns/messaging/DeadLetterChannel.html</span></td></tr>
+<tr><td class="key">[EIP-MT]</td><td>Hohpe &amp; Woolf. <em>Message Translator</em><br><span class="url">https://www.enterpriseintegrationpatterns.com/patterns/messaging/MessageTranslator.html</span></td></tr>
+<tr><td class="key">[EIP-NORM]</td><td>Hohpe &amp; Woolf. <em>Normalizer</em><br><span class="url">https://www.enterpriseintegrationpatterns.com/patterns/messaging/Normalizer.html</span></td></tr>
+<tr><td class="key">[FOWLER-CB]</td><td>Fowler, M. <em>Circuit Breaker</em>. martinfowler.com bliki, 6 Mar 2014<br><span class="url">https://martinfowler.com/bliki/CircuitBreaker.html</span></td></tr>
+<tr><td class="key">[FOWLER-MS]</td><td>Lewis, J.; Fowler, M. <em>Microservices</em>. martinfowler.com, 25 Mar 2014<br><span class="url">https://martinfowler.com/articles/microservices.html</span></td></tr>
+<tr><td class="key">[FOWLER-TESTPYR]</td><td>Vocke, H. <em>The Practical Test Pyramid</em>. martinfowler.com, 26 Feb 2018<br><span class="url">https://martinfowler.com/articles/practical-test-pyramid.html</span></td></tr>
+<tr><td class="key">[GQL-CONN]</td><td>Meta / Relay. <em>GraphQL Cursor Connections Specification</em><br><span class="url">https://relay.dev/graphql/connections.htm</span></td></tr>
+<tr><td class="key">[GRPC-ERR]</td><td>gRPC Authors. <em>Error handling</em> (standard and richer error model)<br><span class="url">https://grpc.io/docs/guides/error/</span></td></tr>
+<tr><td class="key">[HEX-COCKBURN]</td><td>Cockburn, A. <em>The Hexagonal (Ports &amp; Adapters) Architecture</em>. HaT Technical Report 2005.02, dated 2005-09-04<br><span class="url">https://alistair.cockburn.us/hexagonal-architecture</span></td></tr>
+<tr><td class="key">[IDEMP-KEY]</td><td>Jena, J.; Dalal, S.; Tishkin, D. <em>The Idempotency-Key HTTP Header Field</em>. IETF httpapi WG, Internet-Draft <code>draft-ietf-httpapi-idempotency-key-header-08</code>, last updated 2026-10-22 (active WG draft, not yet an RFC)<br><span class="url">https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/</span></td></tr>
+<tr><td class="key">[MADR4]</td><td>ADR GitHub organisation (MADR project). <em>MADR — Markdown Architectural Decision Records</em>, version 4.0.0 (released 2024-09-17)<br><span class="url">https://adr.github.io/madr/</span></td></tr>
+<tr><td class="key">[MS-ACL]</td><td>Richardson, C. <em>Pattern: Anti-corruption layer</em><br><span class="url">https://microservices.io/patterns/refactoring/anti-corruption-layer.html</span></td></tr>
+<tr><td class="key">[MS-CB]</td><td>Richardson, C. <em>Pattern: Circuit Breaker</em><br><span class="url">https://microservices.io/patterns/reliability/circuit-breaker.html</span></td></tr>
+<tr><td class="key">[MS-CQRS]</td><td>Richardson, C. <em>Pattern: Command Query Responsibility Segregation (CQRS)</em><br><span class="url">https://microservices.io/patterns/data/cqrs.html</span></td></tr>
+<tr><td class="key">[MS-HEALTH]</td><td>Richardson, C. <em>Pattern: Health Check API</em><br><span class="url">https://microservices.io/patterns/observability/health-check-api.html</span></td></tr>
+<tr><td class="key">[MS-IDEMP]</td><td>Richardson, C. <em>Pattern: Idempotent Consumer</em><br><span class="url">https://microservices.io/patterns/communication-style/idempotent-consumer.html</span></td></tr>
+<tr><td class="key">[MS-OUTBOX]</td><td>Richardson, C. <em>Pattern: Transactional outbox</em><br><span class="url">https://microservices.io/patterns/data/transactional-outbox.html</span></td></tr>
+<tr><td class="key">[MS-SAGA]</td><td>Richardson, C. <em>Pattern: Saga</em><br><span class="url">https://microservices.io/patterns/data/saga.html</span></td></tr>
+<tr><td class="key">[NIST-800-207]</td><td>Rose, S. et al. (NIST). <em>SP 800-207: Zero Trust Architecture</em>. Aug 2020<br><span class="url">https://csrc.nist.gov/pubs/sp/800/207/final</span></td></tr>
+<tr><td class="key">[NIST-AI-RMF]</td><td>NIST. <em>Artificial Intelligence Risk Management Framework (AI RMF 1.0)</em>, NIST AI 100-1. Released 26 Jan 2023<br><span class="url">https://www.nist.gov/itl/ai-risk-management-framework</span></td></tr>
+<tr><td class="key">[OTEL-SPEC]</td><td>OpenTelemetry (CNCF). <em>OpenTelemetry Specification</em> (v1.62.0 as displayed on 2026-11-17)<br><span class="url">https://opentelemetry.io/docs/specs/otel/</span></td></tr>
+<tr><td class="key">[OWASP-API-2023]</td><td>OWASP. <em>OWASP Top 10 API Security Risks – 2023</em><br><span class="url">https://api-security.owasp.org/editions/2023/en/0x11-t10/</span></td></tr>
+<tr><td class="key">[OWASP-LLM-2025]</td><td>OWASP Gen AI Security Project. <em>OWASP Top 10 for LLM Applications 2025</em>. 17 Nov 2024<br><span class="url">https://genai.owasp.org/resource/owasp-top-10-for-llm-applications-2025/</span></td></tr>
+<tr><td class="key">[RELEASE-IT]</td><td>Nygard, M. T. <em>Release It! Design and Deploy Production-Ready Software</em>, 2nd ed. Pragmatic Bookshelf, Jan 2018, ISBN 9781680502398<br><span class="url">https://pragprog.com/titles/mnee2/release-it-second-edition/</span></td></tr>
+<tr><td class="key">[RFC9449]</td><td>Fett, D. et al. <em>RFC 9449: OAuth 2.0 Demonstrating Proof of Possession (DPoP)</em>. IETF, Sep 2023<br><span class="url">https://www.rfc-editor.org/rfc/rfc9449</span></td></tr>
+<tr><td class="key">[RFC9457]</td><td>Nottingham, M.; Wilde, E.; Dalal, S. <em>RFC 9457: Problem Details for HTTP APIs</em>. IETF, Jul 2023<br><span class="url">https://www.rfc-editor.org/rfc/rfc9457</span></td></tr>
+<tr><td class="key">[SRE-MON]</td><td>Google. <em>Monitoring Distributed Systems</em> (SRE book, ch. 6)<br><span class="url">https://sre.google/sre-book/monitoring-distributed-systems/</span></td></tr>
+<tr><td class="key">[SRE-SLO]</td><td>Google. <em>Service Level Objectives</em> (SRE book, ch. 4)<br><span class="url">https://sre.google/sre-book/service-level-objectives/</span></td></tr>
+<tr><td class="key">[W3C-TRACE]</td><td>W3C. <em>Trace Context</em>. W3C Recommendation, 23 Nov 2021<br><span class="url">https://www.w3.org/TR/trace-context/</span></td></tr></tbody></table>
+</body></html>

@@ -1,0 +1,197 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<title>Nabd — Dossier d'architecture</title><style>/* Feuille de style du dossier d'architecture Nabd (impression A4 par Chrome). */
+@page { size: A4; }
+:root {
+  --ink: #1b1f24; --muted: #5c6470; --rule: #cfd6dd; --accent: #0b3c5d; --accent-2: #1f6f8b;
+  --wash: #f3f6f9; --code: #f6f8fa;
+}
+* { box-sizing: border-box; }
+html { font-size: 10pt; }
+body {
+  margin: 0; color: var(--ink); line-height: 1.42;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+h1 {
+  font-size: 21pt; line-height: 1.15; color: var(--accent); margin: 0 0 5mm;
+  padding-bottom: 3mm; border-bottom: 1.6pt solid var(--accent);
+}
+h2 { font-size: 13pt; color: var(--accent); margin: 7mm 0 2.5mm; break-after: avoid; }
+h3 { font-size: 10.8pt; color: var(--accent-2); margin: 5mm 0 2mm; break-after: avoid; }
+p { margin: 0 0 2.6mm; text-align: left; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 2.6mm; padding-left: 5.5mm; }
+li { margin-bottom: 1mm; }
+a { color: inherit; text-decoration: none; }
+strong { color: #10151b; }
+code {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace; font-size: 0.88em;
+  background: var(--code); padding: 0 0.25em; border-radius: 2px; overflow-wrap: anywhere;
+}
+blockquote { margin: 0 0 3mm; padding: 2mm 4mm; border-left: 2.5pt solid var(--accent-2); background: var(--wash); color: var(--muted); }
+
+table.grid { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 8.4pt; line-height: 1.32; }
+table.grid th {
+  background: var(--accent); color: #fff; text-align: left; font-weight: 600; padding: 1.5mm 2mm;
+  border: 0.5pt solid var(--accent);
+}
+table.grid td { padding: 1.3mm 2mm; border: 0.5pt solid var(--rule); vertical-align: top; }
+table.grid tr:nth-child(even) td { background: var(--wash); }
+table.grid tr { break-inside: avoid; }
+table.grid thead { display: table-header-group; }
+table.grid code { background: transparent; padding: 0; }
+
+figure { margin: 3mm 0 4mm; }
+figure.diagram { text-align: center; break-inside: avoid; }
+figure.diagram img { max-width: 100%; max-height: 205mm; }
+@page wide { size: A4 landscape; }
+figure.diagram.wide { page: wide; margin: 0; }
+figure.diagram.wide img { width: 100%; height: 158mm; object-fit: contain; }
+figure.diagram figcaption, figure.excerpt figcaption { font-size: 8pt; color: var(--muted); margin-top: 1.5mm; }
+figure.excerpt { break-inside: avoid; }
+figure.excerpt figcaption { margin: 0 0 1mm; }
+pre {
+  margin: 0; padding: 2.5mm 3mm; background: var(--code); border: 0.5pt solid var(--rule);
+  border-left: 2.5pt solid var(--accent-2); font-size: 7.3pt; line-height: 1.36; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre code { background: transparent; padding: 0; font-size: inherit; }
+
+table.biblio { width: 100%; border-collapse: collapse; font-size: 8pt; line-height: 1.3; }
+table.biblio td { padding: 1.1mm 1.5mm; border-bottom: 0.4pt solid var(--rule); vertical-align: top; }
+table.biblio tr { break-inside: avoid; }
+table.biblio td.key { white-space: nowrap; font-weight: 600; color: var(--accent); width: 34mm; }
+table.biblio .url { color: var(--muted); font-size: 7.3pt; overflow-wrap: anywhere; }
+
+/* Sommaire */
+.toc-title { margin-bottom: 4mm; }
+table.toc { width: 100%; border-collapse: collapse; }
+table.toc td { padding: 0; }
+tr.toc-chapter td { padding-top: 1.9mm; font-weight: 600; font-size: 9.8pt; color: var(--accent); border-bottom: 0.4pt dotted var(--rule); }
+tr.toc-chapter td.num { text-align: right; width: 12mm; }
+tr.toc-section td { padding-left: 6mm; font-size: 7.9pt; line-height: 1.24; color: var(--muted); }
+
+/* Couverture */
+body.cover-page { background: var(--accent); }
+.cover {
+  width: 210mm; height: 297mm; padding: 22mm 20mm; color: #fff; display: flex; flex-direction: column;
+  justify-content: space-between; background: linear-gradient(160deg, #0b3c5d 0%, #14506f 55%, #1f6f8b 100%);
+}
+.cover-top, .cover-bottom { font-size: 9.5pt; letter-spacing: 0.04em; opacity: 0.85; }
+.cover-ar { font-size: 44pt; line-height: 1; opacity: 0.55; margin-bottom: 4mm; font-family: "Segoe UI", "Arabic Typesetting", Arial, sans-serif; }
+.cover h1 { font-size: 64pt; color: #fff; border: 0; margin: 0 0 6mm; padding: 0; letter-spacing: -0.02em; }
+.cover-sub { font-size: 17pt; line-height: 1.3; margin: 0 0 14mm; }
+.cover-doc { font-size: 13pt; text-transform: uppercase; letter-spacing: 0.18em; border-top: 1pt solid rgba(255,255,255,0.5); padding-top: 5mm; margin: 0 0 6mm; display: inline-block; }
+.cover-facts { list-style: none; padding: 0; margin: 0; font-size: 10.5pt; opacity: 0.92; }
+.cover-facts li { margin-bottom: 1.6mm; }
+</style></head><body class=""><h1>8. Résilience et observabilité</h1>
+<h2>8.1 Résilience</h2>
+<table class="grid">
+<thead>
+<tr>
+<th>Mécanisme</th>
+<th>Où</th>
+<th>Référence</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Délais explicites sur tout appel sortant</td>
+<td>Tous les services</td>
+<td>[RELEASE-IT]</td>
+</tr>
+<tr>
+<td>Réessais avec attente exponentielle, sur opérations idempotentes seulement</td>
+<td>Orchestrateur, hub</td>
+<td>[AZ-RETRY]</td>
+</tr>
+<tr>
+<td>Disjoncteur</td>
+<td>Hub → CNAM (Resilience4j) ; ai-copilot → modèle (3 échecs → 30 s)</td>
+<td>[MS-CB], [FOWLER-CB]</td>
+</tr>
+<tr>
+<td>Saga durable et compensations</td>
+<td>care-orchestrator (Temporal)</td>
+<td>[MS-SAGA]</td>
+</tr>
+<tr>
+<td>Boîte d&#39;envoi transactionnelle</td>
+<td>patient-portal, telemetry</td>
+<td>[MS-OUTBOX]</td>
+</tr>
+<tr>
+<td>Consommateur idempotent (<code>ce_id</code>)</td>
+<td>Tous les consommateurs Kafka</td>
+<td>[MS-IDEMP]</td>
+</tr>
+<tr>
+<td>File de lettres mortes <code>&lt;topic&gt;.dlq.&lt;consommateur&gt;</code></td>
+<td>Tous les consommateurs</td>
+<td>[EIP-DLC]</td>
+</tr>
+<tr>
+<td>Dégradation gracieuse</td>
+<td>IA → règles ; couverture → <code>UNKNOWN</code> ; publication → étape dégradée</td>
+<td>décision 0010, décision 0013</td>
+</tr>
+<tr>
+<td>Reconnexion du capteur avec attente exponentielle (0,5 s → 30 s) et renvoi des mesures non acquittées</td>
+<td>device-simulator</td>
+<td><code>telemetry</code> ADR-002</td>
+</tr>
+</tbody></table>
+<h2>8.2 Idempotence</h2>
+<table class="grid">
+<thead>
+<tr>
+<th>Point</th>
+<th>Clé</th>
+<th>Effet</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Démarrage de la saga</td>
+<td>Identifiant du workflow = <code>alertId</code></td>
+<td>Une alerte rejouée ne démarre jamais un second processus</td>
+</tr>
+<tr>
+<td>POST REST de création</td>
+<td><code>Idempotency-Key</code> [IDEMP-KEY]</td>
+<td>Réponse d&#39;origine rejouée ; corps différent → 422</td>
+</tr>
+<tr>
+<td>Réservations de l&#39;orchestrateur</td>
+<td><code>{workflowId}:{étape}</code></td>
+<td>Un réessai d&#39;activité ne crée pas une seconde ambulance</td>
+</tr>
+<tr>
+<td>Réservation par l&#39;assistant</td>
+<td><code>uuid5(sujet, patient, créneau)</code></td>
+<td>Une relance de l&#39;agent ne crée pas deux rendez-vous</td>
+</tr>
+<tr>
+<td>Feuille de soins</td>
+<td><code>referenceEmetteur</code> côté CNAM</td>
+<td>Pas de double facturation</td>
+</tr>
+<tr>
+<td>Consommateurs Kafka</td>
+<td><code>ce_id</code></td>
+<td>Livraison « au moins une fois » sans double effet</td>
+</tr>
+</tbody></table>
+<h2>8.3 Observabilité</h2>
+<ul>
+<li><strong>OpenTelemetry</strong> dans chaque service (variables <code>OTEL_*</code> standard) vers <code>otel-lgtm</code> ; un collecteur absent ne
+bloque jamais un service [OTEL-SPEC].</li>
+<li>Propagation <strong>W3C Trace Context</strong> [W3C-TRACE] par HTTP, gRPC, SOAP (en-têtes HTTP), Kafka (en-tête
+<code>traceparent</code>) : une alerte se suit de la passerelle jusqu&#39;à la CNAM.</li>
+<li>Journaux JSON homogènes : <code>timestamp, level, service, trace_id, span_id, correlation_id, message</code> ; ni jeton, ni
+mot de passe, ni nom complet.</li>
+<li>Sondes <code>GET /health/live</code> et <code>GET /health/ready</code>, plus <code>grpc.health.v1</code> pour les services gRPC [MS-HEALTH].</li>
+<li>Tableaux de bord Grafana : signaux d&#39;or par service [SRE-MON] et indicateurs métier (<code>nabd.alerts.raised</code>,
+<code>nabd.intervention.duration</code>, <code>nabd.alert_to_sheet.duration</code>, <code>nabd.news2.score</code>, <code>nabd.care_sheets.issued</code>,
+<code>nabd.ai.briefings</code>).</li>
+<li>Objectif de niveau de service de démonstration [SRE-SLO] : alerte critique → fiche affichée en <strong>moins de 5 s</strong>
+(p95).</li>
+</ul>
+</body></html>

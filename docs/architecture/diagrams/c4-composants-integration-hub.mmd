@@ -1,0 +1,48 @@
+%% C4 niveau 3 — composants de integration-hub
+flowchart LR
+  orch(["care-orchestrator"])
+  clients(["portail, tableau de bord,<br/>MCP, client Web"])
+  cnam(["cnam-soap<br/>[legacy SOAP]"])
+
+  subgraph hub["integration-hub [Kotlin, Spring Boot 4.1, Apache Camel 4.22]"]
+    direction LR
+    subgraph inb["Adaptateurs entrants"]
+      grpc["<b>CoverageService gRPC</b><br/>nabd.coverage.v1, port 9082"]
+      rest["<b>Façade REST / FHIR R5</b><br/>/fhir/..., port 8082"]
+      lab["<b>POST /translate</b><br/>laboratoire de traduction"]
+      sec["<b>Sécurité</b><br/>validation locale du JWT"]
+    end
+    subgraph app["Application"]
+      med["<b>CoverageMediator</b><br/>règle : une urgence<br/>n'est jamais refusée"]
+      tl["<b>TranslationLab</b>"]
+    end
+    subgraph routes["Routes Camel nommées par patron d'intégration"]
+      acl["<b>anti-corruption-layer</b><br/>.cnam-soap"]
+      enr["<b>content-enricher</b><br/>.cnam-identity"]
+      mt["<b>message-translator</b><br/>canonique vers SOAP et retour"]
+      cdm["<b>canonical-data-model</b><br/>pivot FHIR R5 + validation"]
+      cb["<b>circuit-breaker</b><br/>.cnam-soap (Resilience4j)"]
+      norm["<b>normalizer</b><br/>.to-canonical-fhir"]
+      cbr["<b>content-based-router</b><br/>selon le type de contenu"]
+      dlc["<b>dead-letter-channel</b><br/>.cnam-replies (seda)"]
+    end
+    soap["<b>Adaptateur sortant SOAP</b><br/>JAXB + WS-Security<br/>UsernameToken, Timestamp"]
+  end
+
+  orch -- gRPC --> grpc
+  clients -- "REST / FHIR" --> rest
+  clients -- REST --> lab
+  grpc --> med
+  rest --> med
+  lab --> tl
+  med --> acl
+  acl --> enr --> mt --> cb --> soap
+  mt --- cdm
+  soap -- "SOAP 1.1" --> cnam
+  cb -. "réponse intraduisible" .-> dlc
+  tl --> cbr --> norm --> cdm
+
+  classDef ext fill:#8a8f98,stroke:#5c6068,color:#fff
+  classDef comp fill:#1f6f8b,stroke:#0b3c5d,color:#fff
+  class orch,clients,cnam ext
+  class grpc,rest,lab,sec,med,tl,acl,enr,mt,cdm,cb,norm,cbr,dlc,soap comp

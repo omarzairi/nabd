@@ -1,0 +1,164 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<title>Nabd — Dossier d'architecture</title><style>/* Feuille de style du dossier d'architecture Nabd (impression A4 par Chrome). */
+@page { size: A4; }
+:root {
+  --ink: #1b1f24; --muted: #5c6470; --rule: #cfd6dd; --accent: #0b3c5d; --accent-2: #1f6f8b;
+  --wash: #f3f6f9; --code: #f6f8fa;
+}
+* { box-sizing: border-box; }
+html { font-size: 10pt; }
+body {
+  margin: 0; color: var(--ink); line-height: 1.42;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+h1 {
+  font-size: 21pt; line-height: 1.15; color: var(--accent); margin: 0 0 5mm;
+  padding-bottom: 3mm; border-bottom: 1.6pt solid var(--accent);
+}
+h2 { font-size: 13pt; color: var(--accent); margin: 7mm 0 2.5mm; break-after: avoid; }
+h3 { font-size: 10.8pt; color: var(--accent-2); margin: 5mm 0 2mm; break-after: avoid; }
+p { margin: 0 0 2.6mm; text-align: left; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 2.6mm; padding-left: 5.5mm; }
+li { margin-bottom: 1mm; }
+a { color: inherit; text-decoration: none; }
+strong { color: #10151b; }
+code {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace; font-size: 0.88em;
+  background: var(--code); padding: 0 0.25em; border-radius: 2px; overflow-wrap: anywhere;
+}
+blockquote { margin: 0 0 3mm; padding: 2mm 4mm; border-left: 2.5pt solid var(--accent-2); background: var(--wash); color: var(--muted); }
+
+table.grid { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 8.4pt; line-height: 1.32; }
+table.grid th {
+  background: var(--accent); color: #fff; text-align: left; font-weight: 600; padding: 1.5mm 2mm;
+  border: 0.5pt solid var(--accent);
+}
+table.grid td { padding: 1.3mm 2mm; border: 0.5pt solid var(--rule); vertical-align: top; }
+table.grid tr:nth-child(even) td { background: var(--wash); }
+table.grid tr { break-inside: avoid; }
+table.grid thead { display: table-header-group; }
+table.grid code { background: transparent; padding: 0; }
+
+figure { margin: 3mm 0 4mm; }
+figure.diagram { text-align: center; break-inside: avoid; }
+figure.diagram img { max-width: 100%; max-height: 205mm; }
+@page wide { size: A4 landscape; }
+figure.diagram.wide { page: wide; margin: 0; }
+figure.diagram.wide img { width: 100%; height: 158mm; object-fit: contain; }
+figure.diagram figcaption, figure.excerpt figcaption { font-size: 8pt; color: var(--muted); margin-top: 1.5mm; }
+figure.excerpt { break-inside: avoid; }
+figure.excerpt figcaption { margin: 0 0 1mm; }
+pre {
+  margin: 0; padding: 2.5mm 3mm; background: var(--code); border: 0.5pt solid var(--rule);
+  border-left: 2.5pt solid var(--accent-2); font-size: 7.3pt; line-height: 1.36; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre code { background: transparent; padding: 0; font-size: inherit; }
+
+table.biblio { width: 100%; border-collapse: collapse; font-size: 8pt; line-height: 1.3; }
+table.biblio td { padding: 1.1mm 1.5mm; border-bottom: 0.4pt solid var(--rule); vertical-align: top; }
+table.biblio tr { break-inside: avoid; }
+table.biblio td.key { white-space: nowrap; font-weight: 600; color: var(--accent); width: 34mm; }
+table.biblio .url { color: var(--muted); font-size: 7.3pt; overflow-wrap: anywhere; }
+
+/* Sommaire */
+.toc-title { margin-bottom: 4mm; }
+table.toc { width: 100%; border-collapse: collapse; }
+table.toc td { padding: 0; }
+tr.toc-chapter td { padding-top: 1.9mm; font-weight: 600; font-size: 9.8pt; color: var(--accent); border-bottom: 0.4pt dotted var(--rule); }
+tr.toc-chapter td.num { text-align: right; width: 12mm; }
+tr.toc-section td { padding-left: 6mm; font-size: 7.9pt; line-height: 1.24; color: var(--muted); }
+
+/* Couverture */
+body.cover-page { background: var(--accent); }
+.cover {
+  width: 210mm; height: 297mm; padding: 22mm 20mm; color: #fff; display: flex; flex-direction: column;
+  justify-content: space-between; background: linear-gradient(160deg, #0b3c5d 0%, #14506f 55%, #1f6f8b 100%);
+}
+.cover-top, .cover-bottom { font-size: 9.5pt; letter-spacing: 0.04em; opacity: 0.85; }
+.cover-ar { font-size: 44pt; line-height: 1; opacity: 0.55; margin-bottom: 4mm; font-family: "Segoe UI", "Arabic Typesetting", Arial, sans-serif; }
+.cover h1 { font-size: 64pt; color: #fff; border: 0; margin: 0 0 6mm; padding: 0; letter-spacing: -0.02em; }
+.cover-sub { font-size: 17pt; line-height: 1.3; margin: 0 0 14mm; }
+.cover-doc { font-size: 13pt; text-transform: uppercase; letter-spacing: 0.18em; border-top: 1pt solid rgba(255,255,255,0.5); padding-top: 5mm; margin: 0 0 6mm; display: inline-block; }
+.cover-facts { list-style: none; padding: 0; margin: 0; font-size: 10.5pt; opacity: 0.92; }
+.cover-facts li { margin-bottom: 1.6mm; }
+</style></head><body class=""><h1>6. IA et MCP</h1>
+<h2>6.1 Principes</h2>
+<p>Le modèle de langage n&#39;est <strong>jamais</strong> dans le chemin de décision d&#39;une alerte (décision 0010). Ces principes
+suivent l&#39;OWASP Top 10 pour les applications LLM [OWASP-LLM-2025] et le cadre de gestion des risques du NIST
+[NIST-AI-RMF].</p>
+<table class="grid">
+<thead>
+<tr>
+<th>Garde-fou</th>
+<th>Réalisation</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Décision déterministe</td>
+<td>NEWS2 et automate de chute dans <code>telemetry</code> ; orientation par règle explicite dans l&#39;orchestrateur</td>
+</tr>
+<tr>
+<td>IA après la décision</td>
+<td>L&#39;étape de fiche IA suit l&#39;envoi des secours ; délai court, aucune nouvelle tentative</td>
+</tr>
+<tr>
+<td>Repli garanti</td>
+<td>Port <code>LlmProvider</code> : adaptateurs Anthropic (<code>claude-opus-5-5</code> par défaut), Ollama (optionnel), <strong>règles</strong> (ne peut pas échouer)</td>
+</tr>
+<tr>
+<td>Disjoncteur</td>
+<td>3 échecs → 30 s sans appel au modèle, puis un essai unique</td>
+</tr>
+<tr>
+<td>Sortie contrôlée</td>
+<td>Schéma validé ; chaque affirmation référence une donnée source du contexte</td>
+</tr>
+<tr>
+<td>Pseudonymisation</td>
+<td>Ni nom ni identifiant CNAM envoyés au modèle ; journal d&#39;audit</td>
+</tr>
+<tr>
+<td>Humain dans la boucle</td>
+<td>Le médecin acquitte ou déclare une fausse alerte</td>
+</tr>
+</tbody></table>
+<h2>6.2 Les trois fonctions de <code>ai-copilot</code></h2>
+<ol>
+<li><strong>Fiche d&#39;intervention d&#39;urgence</strong> (<code>POST /v1/briefings</code>, appelée par l&#39;orchestrateur) : synthèse en français à
+partir des constantes, de la décomposition NEWS2, des antécédents et de la couverture.</li>
+<li><strong>Assistant patient</strong> (<code>POST /v1/assistant/messages</code>) : questions sur les rendez-vous et ordonnances, prise de
+rendez-vous en langage naturel. L&#39;assistant est lui-même un <strong>client MCP</strong> : il utilise les mêmes outils que les
+agents externes, sous l&#39;identité du patient.</li>
+<li><strong>Détection d&#39;anomalies en flux</strong> sur les constantes (Half-Space Trees et z-score robuste) : des pré-alertes
+affichées comme signal faible, jamais décisionnelles.</li>
+</ol>
+<h2>6.3 Le serveur MCP</h2>
+<p>Spécification MCP 2026-07-28, transport <em>Streamable HTTP</em> <strong>sans état</strong>, serveur protégé OAuth 2.1 (décision 0011).
+Le serveur ne détient ni donnée ni règle métier : chaque outil appelle la passerelle avec un jeton échangé.</p>
+<table class="grid">
+<thead>
+<tr>
+<th>Type</th>
+<th>Éléments</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Outils (9)</td>
+<td><code>search_patients</code>, <code>get_patient_summary</code>, <code>get_latest_vitals</code>, <code>list_active_alerts</code>, <code>check_cnam_coverage</code>, <code>find_available_slots</code>, <code>book_appointment</code>, <code>get_intervention_status</code>, <code>translate_message</code></td>
+</tr>
+<tr>
+<td>Ressources (3)</td>
+<td><code>nabd://patients/{id}/fhir</code>, <code>nabd://protocols/news2</code>, <code>nabd://cnam/tarifs</code></td>
+</tr>
+<tr>
+<td>Prompts (2)</td>
+<td><code>briefing_urgence</code>, <code>resume_patient</code></td>
+</tr>
+</tbody></table>
+<h2>6.4 Assistant patient de bout en bout</h2>
+<figure class="diagram"><img src="../../diagrams/seq-assistant-mcp.png" alt="Séquence : assistant patient via MCP"><figcaption>Séquence : assistant patient via MCP</figcaption></figure>
+<p>Le jeton du patient n&#39;atteint jamais le serveur MCP ni les services aval : deux échanges successifs (RFC 8693)
+réduisent à chaque saut l&#39;audience du jeton (décision 0009, décision 0011).</p>
+</body></html>
