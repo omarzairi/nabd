@@ -1,0 +1,272 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<title>Nabd — Dossier d'architecture</title><style>/* Feuille de style du dossier d'architecture Nabd (impression A4 par Chrome). */
+@page { size: A4; }
+:root {
+  --ink: #1b1f24; --muted: #5c6470; --rule: #cfd6dd; --accent: #0b3c5d; --accent-2: #1f6f8b;
+  --wash: #f3f6f9; --code: #f6f8fa;
+}
+* { box-sizing: border-box; }
+html { font-size: 10pt; }
+body {
+  margin: 0; color: var(--ink); line-height: 1.42;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+h1 {
+  font-size: 21pt; line-height: 1.15; color: var(--accent); margin: 0 0 5mm;
+  padding-bottom: 3mm; border-bottom: 1.6pt solid var(--accent);
+}
+h2 { font-size: 13pt; color: var(--accent); margin: 7mm 0 2.5mm; break-after: avoid; }
+h3 { font-size: 10.8pt; color: var(--accent-2); margin: 5mm 0 2mm; break-after: avoid; }
+p { margin: 0 0 2.6mm; text-align: left; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 2.6mm; padding-left: 5.5mm; }
+li { margin-bottom: 1mm; }
+a { color: inherit; text-decoration: none; }
+strong { color: #10151b; }
+code {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace; font-size: 0.88em;
+  background: var(--code); padding: 0 0.25em; border-radius: 2px; overflow-wrap: anywhere;
+}
+blockquote { margin: 0 0 3mm; padding: 2mm 4mm; border-left: 2.5pt solid var(--accent-2); background: var(--wash); color: var(--muted); }
+
+table.grid { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 8.4pt; line-height: 1.32; }
+table.grid th {
+  background: var(--accent); color: #fff; text-align: left; font-weight: 600; padding: 1.5mm 2mm;
+  border: 0.5pt solid var(--accent);
+}
+table.grid td { padding: 1.3mm 2mm; border: 0.5pt solid var(--rule); vertical-align: top; }
+table.grid tr:nth-child(even) td { background: var(--wash); }
+table.grid tr { break-inside: avoid; }
+table.grid thead { display: table-header-group; }
+table.grid code { background: transparent; padding: 0; }
+
+figure { margin: 3mm 0 4mm; }
+figure.diagram { text-align: center; break-inside: avoid; }
+figure.diagram img { max-width: 100%; max-height: 205mm; }
+@page wide { size: A4 landscape; }
+figure.diagram.wide { page: wide; margin: 0; }
+figure.diagram.wide img { width: 100%; height: 158mm; object-fit: contain; }
+figure.diagram figcaption, figure.excerpt figcaption { font-size: 8pt; color: var(--muted); margin-top: 1.5mm; }
+figure.excerpt { break-inside: avoid; }
+figure.excerpt figcaption { margin: 0 0 1mm; }
+pre {
+  margin: 0; padding: 2.5mm 3mm; background: var(--code); border: 0.5pt solid var(--rule);
+  border-left: 2.5pt solid var(--accent-2); font-size: 7.3pt; line-height: 1.36; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre code { background: transparent; padding: 0; font-size: inherit; }
+
+table.biblio { width: 100%; border-collapse: collapse; font-size: 8pt; line-height: 1.3; }
+table.biblio td { padding: 1.1mm 1.5mm; border-bottom: 0.4pt solid var(--rule); vertical-align: top; }
+table.biblio tr { break-inside: avoid; }
+table.biblio td.key { white-space: nowrap; font-weight: 600; color: var(--accent); width: 34mm; }
+table.biblio .url { color: var(--muted); font-size: 7.3pt; overflow-wrap: anywhere; }
+
+/* Sommaire */
+.toc-title { margin-bottom: 4mm; }
+table.toc { width: 100%; border-collapse: collapse; }
+table.toc td { padding: 0; }
+tr.toc-chapter td { padding-top: 1.9mm; font-weight: 600; font-size: 9.8pt; color: var(--accent); border-bottom: 0.4pt dotted var(--rule); }
+tr.toc-chapter td.num { text-align: right; width: 12mm; }
+tr.toc-section td { padding-left: 6mm; font-size: 7.9pt; line-height: 1.24; color: var(--muted); }
+
+/* Couverture */
+body.cover-page { background: var(--accent); }
+.cover {
+  width: 210mm; height: 297mm; padding: 22mm 20mm; color: #fff; display: flex; flex-direction: column;
+  justify-content: space-between; background: linear-gradient(160deg, #0b3c5d 0%, #14506f 55%, #1f6f8b 100%);
+}
+.cover-top, .cover-bottom { font-size: 9.5pt; letter-spacing: 0.04em; opacity: 0.85; }
+.cover-ar { font-size: 44pt; line-height: 1; opacity: 0.55; margin-bottom: 4mm; font-family: "Segoe UI", "Arabic Typesetting", Arial, sans-serif; }
+.cover h1 { font-size: 64pt; color: #fff; border: 0; margin: 0 0 6mm; padding: 0; letter-spacing: -0.02em; }
+.cover-sub { font-size: 17pt; line-height: 1.3; margin: 0 0 14mm; }
+.cover-doc { font-size: 13pt; text-transform: uppercase; letter-spacing: 0.18em; border-top: 1pt solid rgba(255,255,255,0.5); padding-top: 5mm; margin: 0 0 6mm; display: inline-block; }
+.cover-facts { list-style: none; padding: 0; margin: 0; font-size: 10.5pt; opacity: 0.92; }
+.cover-facts li { margin-bottom: 1.6mm; }
+</style></head><body class=""><h1>4. Les quatre protocoles et la médiation</h1>
+<p>Chaque protocole est décrit par un contrat versionné dans <code>contracts/</code>. Les extraits ci-dessous sont copiés des
+fichiers du dépôt.</p>
+<h2>4.1 SOAP — <code>cnam-soap</code></h2>
+<p>Espace de noms <code>http://nabd.tn/cnam/v1</code>, style <em>document/literal wrapped</em>, liaisons SOAP 1.1 et 1.2. Cinq
+opérations aux noms français, comme le demande le sujet. Le code Java est généré par JAXB à partir du XSD, et le
+WSDL publié est le fichier du contrat, à l&#39;identique.</p>
+<figure class="excerpt"><figcaption><code>contracts/wsdl/cnam.wsdl</code>, lignes 87 à 97</figcaption><pre class="lang-xml"><code>&lt;wsdl:operation name="verifierDroitsCNAM"&gt;
+  &lt;wsdl:documentation xml:lang="fr"&gt;
+    Vérifie les droits d'un bénéficiaire à la date des soins : droits ouverts ou fermés, filière, carte de soins,
+    plafond annuel, montant consommé, reliquat, APCI actives et taux applicable au type de prestation.
+    Des droits fermés sont renvoyés dans la réponse (droitsOuverts = false), pas sous forme de faute.
+    Fautes : ASSURE_INCONNU, CARTE_EXPIREE, PRESTATAIRE_NON_CONVENTIONNE.
+  &lt;/wsdl:documentation&gt;
+  &lt;wsdl:input name="verifierDroitsCNAMRequest" message="tns:verifierDroitsCNAMRequest"/&gt;
+  &lt;wsdl:output name="verifierDroitsCNAMResponse" message="tns:verifierDroitsCNAMResponse"/&gt;
+  &lt;wsdl:fault name="CnamFault" message="tns:CnamFaultMessage"/&gt;
+&lt;/wsdl:operation&gt;</code></pre></figure>
+
+<h2>4.2 REST — <code>patient-portal</code></h2>
+<p>OpenAPI 3.1, base <code>/api/v1</code>. Erreurs au format RFC 9457, <code>Idempotency-Key</code> obligatoire sur les créations,
+concurrence optimiste par <code>ETag</code>, pagination par curseur (en-tête <code>Link</code>), identifiants UUIDv7. Les corps de
+requête sont validés par les schémas du contrat lui-même.</p>
+<figure class="excerpt"><figcaption><code>contracts/openapi/patient-portal.v1.yaml</code>, lignes 671 à 683</figcaption><pre class="lang-yaml"><code>/emergency/ambulance-dispatches:
+  post:
+    operationId: dispatchAmbulance
+    summary: Dépêcher une ambulance
+    description: |
+      **Usage orchestrateur** (étape `AMBULANCE_DISPATCH`) : affecte une ambulance disponible au domicile du patient
+      (ou à `pickupAddress`). Publie `ambulance.dispatched`. Aucune ambulance disponible → `409`.
+      Appeler avec `Idempotency-Key` = `{interventionId}:ambulance-dispatch`.
+      Compensation : `POST /emergency/ambulance-dispatches/{dispatchId}/cancel`.
+    tags: [Urgences]
+    x-required-roles: [service]
+    parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'</code></pre></figure>
+
+<h2>4.3 GraphQL — <code>clinical-dashboard</code></h2>
+<p>Le schéma (SDL) est le contrat. Le service ne possède pas les données d&#39;origine : il maintient un <strong>modèle de
+lecture</strong> alimenté par Kafka [MS-CQRS], ce qui lui permet de répondre en une requête sans appeler quatre services.
+Abonnements sur SSE, pagination <em>Relay Cursor Connections</em> [GQL-CONN], DataLoader, limites de profondeur et de
+coût.</p>
+<figure class="excerpt"><figcaption><code>contracts/graphql/clinical-dashboard.graphql</code>, lignes 682 à 695</figcaption><pre class="lang-graphql"><code>type Query {
+  "Vue 360° d'un patient en une seule requête ; `null` si inconnu."
+  patient(id: ID!): Patient
+  """
+  Liste filtrée et paginée des patients (Relay Cursor Connections) : `first` éléments après le curseur `after`.
+  `first` est limité à 100.
+  """
+  patients(filter: PatientFilter, first: Int = 20, after: String): PatientConnection!
+  """
+  Historique de soins d'un patient agrégé à la demande par jour, semaine ou mois. Par défaut : les 12 derniers mois.
+  """
+  careHistory(patientId: ID!, groupBy: CareHistoryGranularity!, from: Date, to: Date): [CareHistoryBucket!]!
+  "Interventions d'urgence, des plus récentes aux plus anciennes, filtrables par état."
+  interventions(status: InterventionStatus): [Intervention!]!</code></pre></figure>
+
+<h2>4.4 gRPC — <code>telemetry</code></h2>
+<p>Paquet <code>nabd.telemetry.v1</code>, module Buf, validation par protovalidate, service de santé standard et réflexion.</p>
+<figure class="excerpt"><figcaption><code>contracts/proto/nabd/telemetry/v1/telemetry.proto</code>, lignes 558 à 589</figcaption><pre class="lang-proto"><code>// Passerelle des capteurs. Nom imposé par la spécification de conception (§6.4).
+// buf:lint:ignore SERVICE_SUFFIX
+service DeviceGateway {
+  // Session bidirectionnelle d'un capteur. Le capteur envoie DeviceHello puis ses mesures ; le serveur renvoie
+  // des accusés de réception et des commandes (ex. IncreaseSamplingRate quand le patient se dégrade).
+  // Erreurs : UNAUTHENTICATED, PERMISSION_DENIED (capteur non apparié au patient), INVALID_ARGUMENT,
+  // FAILED_PRECONDITION (premier message différent de DeviceHello).
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc Connect(stream DeviceMessage) returns (stream ServerMessage);
+}
+
+// Consultation des constantes.
+service MonitoringService {
+  // Flux serveur des constantes d'un patient, en temps réel (consommé par le navigateur via gRPC-Web).
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc WatchVitals(WatchVitalsRequest) returns (stream VitalSample);
+  // Fenêtre agrégée (min / max / moyenne, dernière valeur, NEWS2 courant).
+  rpc GetVitalsWindow(GetVitalsWindowRequest) returns (GetVitalsWindowResponse);
+}
+
+// Alertes cliniques.
+service AlertService {
+  // Flux serveur des alertes levées correspondant au filtre.
+  // buf:lint:ignore RPC_REQUEST_STANDARD_NAME
+  // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
+  rpc SubscribeAlerts(AlertFilter) returns (stream Alert);
+  // Acquitte une alerte (NOT_FOUND si inconnue). Publie l'événement « alert.acknowledged ».
+  rpc AcknowledgeAlert(AcknowledgeAlertRequest) returns (AcknowledgeAlertResponse);
+  // Liste paginée des alertes.
+  rpc ListAlerts(ListAlertsRequest) returns (ListAlertsResponse);
+}</code></pre></figure>
+
+<figure class="diagram"><img src="../../diagrams/seq-telemetrie-grpc.png" alt="Séquence : télémétrie gRPC"><figcaption>Séquence : télémétrie gRPC</figcaption></figure>
+<p>Le flux est réellement bidirectionnel : le serveur accuse réception et <strong>commande</strong> le capteur
+(<code>IncreaseSamplingRate</code>, <code>RestoreSamplingRate</code>). L&#39;alerte est décidée par des règles déterministes : score NEWS2
+(échelles SpO2 n°1 et n°2), automate de chute à trois phases, persistance sur plusieurs échantillons et hystérésis
+(<code>telemetry</code> ADR-001).</p>
+<h2>4.5 La médiation — <code>integration-hub</code></h2>
+<p>L&#39;orchestrateur ne parle pas SOAP : il consomme une API gRPC moderne que le hub traduit.</p>
+<figure class="excerpt"><figcaption><code>contracts/proto/nabd/coverage/v1/coverage.proto</code>, lignes 674 à 690</figcaption><pre class="lang-proto"><code>service CoverageService {
+  // Vérifie la couverture d'un patient. Aucune issue métier n'est une erreur : droits fermés et carte expirée
+  // -&gt; CLOSED, assuré inconnu -&gt; UNKNOWN. Seules erreurs possibles : INVALID_ARGUMENT, UNAUTHENTICATED,
+  // PERMISSION_DENIED (appelant non autorisé), UNAVAILABLE et DEADLINE_EXCEEDED (CNAM injoignable, réessayable).
+  rpc CheckCoverage(CheckCoverageRequest) returns (CheckCoverageResponse);
+  // Émet une feuille de soins certifiée et signée. Idempotent sur idempotency_key.
+  // Urgence (emergency = true) : droits fermés -&gt; feuille émise par la CNAM au statut TO_REGULARIZE ; assuré
+  // inconnu de la CNAM -&gt; le hub renvoie une feuille TO_REGULARIZE sans numéro ni document signé
+  // (care_sheet_number et signed_document vides), à régulariser manuellement.
+  rpc IssueCareSheet(IssueCareSheetRequest) returns (IssueCareSheetResponse);
+  // Historique médical certifié sur une période.
+  rpc GetCertifiedHistory(GetCertifiedHistoryRequest) returns (GetCertifiedHistoryResponse);
+  // Compare les garanties de deux prises en charge.
+  rpc ComparePrestations(ComparePrestationsRequest) returns (ComparePrestationsResponse);
+  // Résumé certifié du dossier patient (antécédents, allergies, traitements, APCI).
+  rpc GetPatientRecord(GetPatientRecordRequest) returns (GetPatientRecordResponse);
+}</code></pre></figure>
+
+<figure class="diagram"><img src="../../diagrams/seq-couverture-soap.png" alt="Séquence : vérification de couverture"><figcaption>Séquence : vérification de couverture</figcaption></figure>
+<p>Un résultat métier (droits fermés, carte expirée, assuré inconnu) est une <strong>valeur de réponse</strong> ; seule une panne
+technique est une erreur, et elle est réessayable (décision 0014).</p>
+<h2>4.6 Où a lieu la traduction</h2>
+<p>La traduction a lieu à <strong>trois endroits</strong>, chacun pour une raison différente :</p>
+<table class="grid">
+<thead>
+<tr>
+<th>Lieu</th>
+<th>Traduction</th>
+<th>Pourquoi là</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>integration-hub</code></td>
+<td>SOAP ↔ FHIR ↔ gRPC / JSON</td>
+<td>Traduction <strong>sémantique</strong> (vocabulaire, identifiants, règles d&#39;urgence) : c&#39;est du métier, donc un service</td>
+</tr>
+<tr>
+<td><code>api-gateway</code></td>
+<td>gRPC-Web → gRPC ; JSON → SOAP (démonstration)</td>
+<td>Traduction de <strong>transport</strong>, sans règle métier</td>
+</tr>
+<tr>
+<td>Adaptateurs de chaque service</td>
+<td>Protocole ↔ modèle du domaine</td>
+<td>Architecture hexagonale</td>
+</tr>
+</tbody></table>
+<p>Le laboratoire <code>POST /translate</code> rend la médiation visible : un message soumis en SOAP, XML, JSON, FHIR JSON ou
+Protobuf est normalisé vers le pivot FHIR puis rendu dans toutes les représentations.</p>
+<h2>4.7 Conventions d&#39;erreurs</h2>
+<table class="grid">
+<thead>
+<tr>
+<th>Protocole</th>
+<th>Convention</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>SOAP</td>
+<td>Faute SOAP avec <code>detail/codeErreur</code> (<code>ASSURE_INCONNU</code>, <code>DROITS_FERMES</code>, <code>CARTE_EXPIREE</code>, <code>PLAFOND_ATTEINT</code>, …)</td>
+</tr>
+<tr>
+<td>REST</td>
+<td>RFC 9457 <code>application/problem+json</code> [RFC9457] ; 409 et 422 pour l&#39;idempotence ; <code>ETag</code> / <code>If-Match</code></td>
+</tr>
+<tr>
+<td>GraphQL</td>
+<td><code>errors[].extensions.code</code> ; champs sensibles masqués selon le rôle</td>
+</tr>
+<tr>
+<td>gRPC</td>
+<td><code>google.rpc.Status</code> avec <code>ErrorInfo</code> et <code>BadRequest</code> [GRPC-ERR], [AIP-193]</td>
+</tr>
+<tr>
+<td>Kafka</td>
+<td>Message non traitable → file de lettres mortes avec en-têtes <code>dlq_*</code> (motif, tentatives, horodatage)</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td><code>401</code> + <code>WWW-Authenticate</code> (métadonnées RFC 9728), <code>403 insufficient_scope</code></td>
+</tr>
+</tbody></table>
+<p>Règle commune : <strong>un résultat métier n&#39;est pas une erreur</strong> (décision 0014).</p>
+<h2>4.8 Événements</h2>
+<p>Les événements sont décrits en AsyncAPI 3 (<code>contracts/asyncapi/nabd-events.v1.yaml</code>) et validés par JSON Schema.
+Enveloppe CloudEvents 1.0 en mode binaire : attributs dans les en-têtes Kafka <code>ce_*</code>, clé de partition =
+<code>patientId</code>, en-têtes <code>traceparent</code> et <code>correlationid</code> (décision 0008).</p>
+</body></html>

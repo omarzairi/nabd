@@ -1,0 +1,187 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<title>Nabd — Dossier d'architecture</title><style>/* Feuille de style du dossier d'architecture Nabd (impression A4 par Chrome). */
+@page { size: A4; }
+:root {
+  --ink: #1b1f24; --muted: #5c6470; --rule: #cfd6dd; --accent: #0b3c5d; --accent-2: #1f6f8b;
+  --wash: #f3f6f9; --code: #f6f8fa;
+}
+* { box-sizing: border-box; }
+html { font-size: 10pt; }
+body {
+  margin: 0; color: var(--ink); line-height: 1.42;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+h1 {
+  font-size: 21pt; line-height: 1.15; color: var(--accent); margin: 0 0 5mm;
+  padding-bottom: 3mm; border-bottom: 1.6pt solid var(--accent);
+}
+h2 { font-size: 13pt; color: var(--accent); margin: 7mm 0 2.5mm; break-after: avoid; }
+h3 { font-size: 10.8pt; color: var(--accent-2); margin: 5mm 0 2mm; break-after: avoid; }
+p { margin: 0 0 2.6mm; text-align: left; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 2.6mm; padding-left: 5.5mm; }
+li { margin-bottom: 1mm; }
+a { color: inherit; text-decoration: none; }
+strong { color: #10151b; }
+code {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace; font-size: 0.88em;
+  background: var(--code); padding: 0 0.25em; border-radius: 2px; overflow-wrap: anywhere;
+}
+blockquote { margin: 0 0 3mm; padding: 2mm 4mm; border-left: 2.5pt solid var(--accent-2); background: var(--wash); color: var(--muted); }
+
+table.grid { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 8.4pt; line-height: 1.32; }
+table.grid th {
+  background: var(--accent); color: #fff; text-align: left; font-weight: 600; padding: 1.5mm 2mm;
+  border: 0.5pt solid var(--accent);
+}
+table.grid td { padding: 1.3mm 2mm; border: 0.5pt solid var(--rule); vertical-align: top; }
+table.grid tr:nth-child(even) td { background: var(--wash); }
+table.grid tr { break-inside: avoid; }
+table.grid thead { display: table-header-group; }
+table.grid code { background: transparent; padding: 0; }
+
+figure { margin: 3mm 0 4mm; }
+figure.diagram { text-align: center; break-inside: avoid; }
+figure.diagram img { max-width: 100%; max-height: 205mm; }
+@page wide { size: A4 landscape; }
+figure.diagram.wide { page: wide; margin: 0; }
+figure.diagram.wide img { width: 100%; height: 158mm; object-fit: contain; }
+figure.diagram figcaption, figure.excerpt figcaption { font-size: 8pt; color: var(--muted); margin-top: 1.5mm; }
+figure.excerpt { break-inside: avoid; }
+figure.excerpt figcaption { margin: 0 0 1mm; }
+pre {
+  margin: 0; padding: 2.5mm 3mm; background: var(--code); border: 0.5pt solid var(--rule);
+  border-left: 2.5pt solid var(--accent-2); font-size: 7.3pt; line-height: 1.36; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre code { background: transparent; padding: 0; font-size: inherit; }
+
+table.biblio { width: 100%; border-collapse: collapse; font-size: 8pt; line-height: 1.3; }
+table.biblio td { padding: 1.1mm 1.5mm; border-bottom: 0.4pt solid var(--rule); vertical-align: top; }
+table.biblio tr { break-inside: avoid; }
+table.biblio td.key { white-space: nowrap; font-weight: 600; color: var(--accent); width: 34mm; }
+table.biblio .url { color: var(--muted); font-size: 7.3pt; overflow-wrap: anywhere; }
+
+/* Sommaire */
+.toc-title { margin-bottom: 4mm; }
+table.toc { width: 100%; border-collapse: collapse; }
+table.toc td { padding: 0; }
+tr.toc-chapter td { padding-top: 1.9mm; font-weight: 600; font-size: 9.8pt; color: var(--accent); border-bottom: 0.4pt dotted var(--rule); }
+tr.toc-chapter td.num { text-align: right; width: 12mm; }
+tr.toc-section td { padding-left: 6mm; font-size: 7.9pt; line-height: 1.24; color: var(--muted); }
+
+/* Couverture */
+body.cover-page { background: var(--accent); }
+.cover {
+  width: 210mm; height: 297mm; padding: 22mm 20mm; color: #fff; display: flex; flex-direction: column;
+  justify-content: space-between; background: linear-gradient(160deg, #0b3c5d 0%, #14506f 55%, #1f6f8b 100%);
+}
+.cover-top, .cover-bottom { font-size: 9.5pt; letter-spacing: 0.04em; opacity: 0.85; }
+.cover-ar { font-size: 44pt; line-height: 1; opacity: 0.55; margin-bottom: 4mm; font-family: "Segoe UI", "Arabic Typesetting", Arial, sans-serif; }
+.cover h1 { font-size: 64pt; color: #fff; border: 0; margin: 0 0 6mm; padding: 0; letter-spacing: -0.02em; }
+.cover-sub { font-size: 17pt; line-height: 1.3; margin: 0 0 14mm; }
+.cover-doc { font-size: 13pt; text-transform: uppercase; letter-spacing: 0.18em; border-top: 1pt solid rgba(255,255,255,0.5); padding-top: 5mm; margin: 0 0 6mm; display: inline-block; }
+.cover-facts { list-style: none; padding: 0; margin: 0; font-size: 10.5pt; opacity: 0.92; }
+.cover-facts li { margin-bottom: 1.6mm; }
+</style></head><body class=""><h1>13. Glossaire</h1>
+<table class="grid">
+<thead>
+<tr>
+<th>Terme</th>
+<th>Définition</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>ACL</td>
+<td><em>Anti-Corruption Layer</em> : couche qui isole un modèle moderne du vocabulaire d&#39;un système legacy</td>
+</tr>
+<tr>
+<td>ADR</td>
+<td><em>Architecture Decision Record</em> : trace écrite d&#39;une décision et de ses alternatives</td>
+</tr>
+<tr>
+<td>APCI</td>
+<td>Affection prise en charge intégralement : affection de longue durée couverte à 100 % hors plafond par la CNAM</td>
+</tr>
+<tr>
+<td>BPMN</td>
+<td><em>Business Process Model and Notation</em> 2.0 : notation des processus métier</td>
+</tr>
+<tr>
+<td>C4</td>
+<td>Modèle de diagrammes à quatre niveaux : contexte, conteneurs, composants, code</td>
+</tr>
+<tr>
+<td>CloudEvents</td>
+<td>Spécification CNCF d&#39;enveloppe d&#39;événement</td>
+</tr>
+<tr>
+<td>CNAM</td>
+<td>Caisse Nationale d&#39;Assurance Maladie (Tunisie)</td>
+</tr>
+<tr>
+<td>CQRS</td>
+<td>Séparation des modèles d&#39;écriture et de lecture</td>
+</tr>
+<tr>
+<td>DLQ</td>
+<td><em>Dead Letter Queue</em> : file recevant les messages non traitables</td>
+</tr>
+<tr>
+<td>DPI</td>
+<td>Dossier Patient Informatisé</td>
+</tr>
+<tr>
+<td>EIP</td>
+<td><em>Enterprise Integration Patterns</em> (Hohpe et Woolf) : catalogue de patrons de messagerie</td>
+</tr>
+<tr>
+<td>FHIR</td>
+<td><em>Fast Healthcare Interoperability Resources</em> (HL7) : standard d&#39;échange de données de santé ; version R5 ici</td>
+</tr>
+<tr>
+<td>Filière</td>
+<td>Mode de prise en charge CNAM : publique, privée (médecin de famille) ou remboursement</td>
+</tr>
+<tr>
+<td>LOINC</td>
+<td>Nomenclature internationale des observations (codes des constantes vitales)</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td><em>Model Context Protocol</em> : protocole d&#39;exposition d&#39;outils et de données aux agents IA</td>
+</tr>
+<tr>
+<td>Millime</td>
+<td>Millième de dinar tunisien ; unité entière de tous les montants</td>
+</tr>
+<tr>
+<td>NEWS2</td>
+<td><em>National Early Warning Score 2</em> (Royal College of Physicians, 2017) : score d&#39;alerte précoce sur les constantes</td>
+</tr>
+<tr>
+<td>OIDC, PKCE</td>
+<td>OpenID Connect ; <em>Proof Key for Code Exchange</em>, protection du flux d&#39;autorisation des clients publics</td>
+</tr>
+<tr>
+<td>Outbox</td>
+<td>Boîte d&#39;envoi : table écrite dans la transaction métier, relayée ensuite vers le bus</td>
+</tr>
+<tr>
+<td>Saga</td>
+<td>Suite de transactions locales coordonnées, avec compensations</td>
+</tr>
+<tr>
+<td>SSE</td>
+<td><em>Server-Sent Events</em> : flux serveur → navigateur sur HTTP</td>
+</tr>
+<tr>
+<td>Ticket modérateur</td>
+<td>Part des frais restant à la charge de l&#39;assuré</td>
+</tr>
+<tr>
+<td>WS-Security</td>
+<td>Standard OASIS de sécurisation des messages SOAP</td>
+</tr>
+</tbody></table>
+</body></html>

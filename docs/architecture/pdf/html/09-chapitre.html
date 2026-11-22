@@ -1,0 +1,162 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8">
+<title>Nabd — Dossier d'architecture</title><style>/* Feuille de style du dossier d'architecture Nabd (impression A4 par Chrome). */
+@page { size: A4; }
+:root {
+  --ink: #1b1f24; --muted: #5c6470; --rule: #cfd6dd; --accent: #0b3c5d; --accent-2: #1f6f8b;
+  --wash: #f3f6f9; --code: #f6f8fa;
+}
+* { box-sizing: border-box; }
+html { font-size: 10pt; }
+body {
+  margin: 0; color: var(--ink); line-height: 1.42;
+  font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+h1 {
+  font-size: 21pt; line-height: 1.15; color: var(--accent); margin: 0 0 5mm;
+  padding-bottom: 3mm; border-bottom: 1.6pt solid var(--accent);
+}
+h2 { font-size: 13pt; color: var(--accent); margin: 7mm 0 2.5mm; break-after: avoid; }
+h3 { font-size: 10.8pt; color: var(--accent-2); margin: 5mm 0 2mm; break-after: avoid; }
+p { margin: 0 0 2.6mm; text-align: left; orphans: 3; widows: 3; }
+ul, ol { margin: 0 0 2.6mm; padding-left: 5.5mm; }
+li { margin-bottom: 1mm; }
+a { color: inherit; text-decoration: none; }
+strong { color: #10151b; }
+code {
+  font-family: "Cascadia Mono", Consolas, "Courier New", monospace; font-size: 0.88em;
+  background: var(--code); padding: 0 0.25em; border-radius: 2px; overflow-wrap: anywhere;
+}
+blockquote { margin: 0 0 3mm; padding: 2mm 4mm; border-left: 2.5pt solid var(--accent-2); background: var(--wash); color: var(--muted); }
+
+table.grid { width: 100%; border-collapse: collapse; margin: 1.5mm 0 4mm; font-size: 8.4pt; line-height: 1.32; }
+table.grid th {
+  background: var(--accent); color: #fff; text-align: left; font-weight: 600; padding: 1.5mm 2mm;
+  border: 0.5pt solid var(--accent);
+}
+table.grid td { padding: 1.3mm 2mm; border: 0.5pt solid var(--rule); vertical-align: top; }
+table.grid tr:nth-child(even) td { background: var(--wash); }
+table.grid tr { break-inside: avoid; }
+table.grid thead { display: table-header-group; }
+table.grid code { background: transparent; padding: 0; }
+
+figure { margin: 3mm 0 4mm; }
+figure.diagram { text-align: center; break-inside: avoid; }
+figure.diagram img { max-width: 100%; max-height: 205mm; }
+@page wide { size: A4 landscape; }
+figure.diagram.wide { page: wide; margin: 0; }
+figure.diagram.wide img { width: 100%; height: 158mm; object-fit: contain; }
+figure.diagram figcaption, figure.excerpt figcaption { font-size: 8pt; color: var(--muted); margin-top: 1.5mm; }
+figure.excerpt { break-inside: avoid; }
+figure.excerpt figcaption { margin: 0 0 1mm; }
+pre {
+  margin: 0; padding: 2.5mm 3mm; background: var(--code); border: 0.5pt solid var(--rule);
+  border-left: 2.5pt solid var(--accent-2); font-size: 7.3pt; line-height: 1.36; white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+pre code { background: transparent; padding: 0; font-size: inherit; }
+
+table.biblio { width: 100%; border-collapse: collapse; font-size: 8pt; line-height: 1.3; }
+table.biblio td { padding: 1.1mm 1.5mm; border-bottom: 0.4pt solid var(--rule); vertical-align: top; }
+table.biblio tr { break-inside: avoid; }
+table.biblio td.key { white-space: nowrap; font-weight: 600; color: var(--accent); width: 34mm; }
+table.biblio .url { color: var(--muted); font-size: 7.3pt; overflow-wrap: anywhere; }
+
+/* Sommaire */
+.toc-title { margin-bottom: 4mm; }
+table.toc { width: 100%; border-collapse: collapse; }
+table.toc td { padding: 0; }
+tr.toc-chapter td { padding-top: 1.9mm; font-weight: 600; font-size: 9.8pt; color: var(--accent); border-bottom: 0.4pt dotted var(--rule); }
+tr.toc-chapter td.num { text-align: right; width: 12mm; }
+tr.toc-section td { padding-left: 6mm; font-size: 7.9pt; line-height: 1.24; color: var(--muted); }
+
+/* Couverture */
+body.cover-page { background: var(--accent); }
+.cover {
+  width: 210mm; height: 297mm; padding: 22mm 20mm; color: #fff; display: flex; flex-direction: column;
+  justify-content: space-between; background: linear-gradient(160deg, #0b3c5d 0%, #14506f 55%, #1f6f8b 100%);
+}
+.cover-top, .cover-bottom { font-size: 9.5pt; letter-spacing: 0.04em; opacity: 0.85; }
+.cover-ar { font-size: 44pt; line-height: 1; opacity: 0.55; margin-bottom: 4mm; font-family: "Segoe UI", "Arabic Typesetting", Arial, sans-serif; }
+.cover h1 { font-size: 64pt; color: #fff; border: 0; margin: 0 0 6mm; padding: 0; letter-spacing: -0.02em; }
+.cover-sub { font-size: 17pt; line-height: 1.3; margin: 0 0 14mm; }
+.cover-doc { font-size: 13pt; text-transform: uppercase; letter-spacing: 0.18em; border-top: 1pt solid rgba(255,255,255,0.5); padding-top: 5mm; margin: 0 0 6mm; display: inline-block; }
+.cover-facts { list-style: none; padding: 0; margin: 0; font-size: 10.5pt; opacity: 0.92; }
+.cover-facts li { margin-bottom: 1.6mm; }
+</style></head><body class=""><h1>9. Déploiement</h1>
+<figure class="diagram wide"><img src="../../diagrams/deploiement.png" alt="Vue de déploiement (Docker Compose)"><figcaption>Vue de déploiement (Docker Compose)</figcaption></figure>
+<p>Un seul fichier <code>deploy/compose/compose.yaml</code>, organisé en profils :</p>
+<table class="grid">
+<thead>
+<tr>
+<th>Profil</th>
+<th>Services</th>
+<th>Limites mémoire</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core</code> (par défaut)</td>
+<td><code>postgres</code> 384 Mo, <code>kafka</code> 512 Mo, <code>temporal</code> 384 Mo, <code>keycloak</code> 896 Mo, <code>api-gateway</code> 256 Mo, <code>kafka-init</code> (ponctuel)</td>
+<td>≈ 2,4 Go</td>
+</tr>
+<tr>
+<td><code>apps</code></td>
+<td><code>cnam-soap</code>, <code>integration-hub</code> 512 Mo ; <code>patient-portal</code>, <code>clinical-dashboard</code>, <code>ai-copilot</code>, <code>mcp-server</code> 256 Mo ; <code>telemetry</code>, <code>care-orchestrator</code> 128 Mo ; <code>device-simulator</code>, <code>web</code> 64 Mo</td>
+<td>≈ 2,5 Go</td>
+</tr>
+<tr>
+<td><code>observability</code></td>
+<td><code>otel-lgtm</code> (collecteur, Prometheus, Tempo, Loki, Grafana)</td>
+<td>2 Go</td>
+</tr>
+<tr>
+<td><code>tools</code></td>
+<td><code>kafka-ui</code></td>
+<td>384 Mo</td>
+</tr>
+<tr>
+<td><code>ai-local</code></td>
+<td><code>ollama</code> (optionnel)</td>
+<td>4 Go</td>
+</tr>
+</tbody></table>
+<table class="grid">
+<thead>
+<tr>
+<th>Adresse</th>
+<th>Usage</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>http://localhost:8000</code></td>
+<td><strong>Passerelle</strong> : client Web, API, Keycloak (<code>/auth</code>), MCP (<code>/mcp</code>) — seul port publié sur toutes les interfaces</td>
+</tr>
+<tr>
+<td><code>http://localhost:8233</code></td>
+<td>Interface Temporal (namespace <code>nabd</code>)</td>
+</tr>
+<tr>
+<td><code>http://localhost:3000</code></td>
+<td>Grafana (profil <code>observability</code>)</td>
+</tr>
+<tr>
+<td><code>http://localhost:8090</code></td>
+<td>Kafka UI (profil <code>tools</code>)</td>
+</tr>
+<tr>
+<td><code>localhost:5432</code>, <code>localhost:9094</code>, <code>localhost:7233</code></td>
+<td>PostgreSQL, Kafka, Temporal — liés à <code>127.0.0.1</code></td>
+</tr>
+</tbody></table>
+<p>Images épinglées : <code>postgres:18.7-alpine3.24</code>, <code>apache/kafka-native:4.4.0</code>, <code>temporalio/temporal:1.10.1</code>,
+<code>quay.io/keycloak/keycloak:26.8.2</code>, <code>apache/apisix:3.20.0-debian</code>, <code>grafana/otel-lgtm:0.41.0</code>,
+<code>kafbat/kafka-ui:v1.5.0</code>, <code>ollama/ollama:0.40.16</code>.</p>
+<p>Chaque service applicatif a un <code>Dockerfile</code> multi-étapes (contexte = racine du dépôt, pour lire <code>contracts/</code>),
+tourne en utilisateur <strong>non root</strong> avec <code>cap_drop: [ALL]</code> et <code>no-new-privileges</code>, et n&#39;est joignable que par la
+passerelle. Les dépendances de démarrage utilisent <code>depends_on: condition: service_healthy</code>.</p>
+<p><strong>Évolution vers Kubernetes (non réalisée).</strong> Les services sont déjà sans état, configurés par l&#39;environnement et
+dotés de sondes distinctes de vivacité et de disponibilité : ils se déploient tels quels. Resteraient à faire :
+remplacer le serveur de développement Temporal par un cluster avec une base dédiée, Kafka à trois courtiers,
+PostgreSQL géré par service, et la passerelle par l&#39;API Gateway de Kubernetes (Envoy Gateway). Aucun manifeste
+n&#39;est fourni dans ce dépôt.</p>
+</body></html>

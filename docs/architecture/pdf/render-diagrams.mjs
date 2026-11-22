@@ -49,7 +49,8 @@ async function renderMermaid(page, file) {
     el.removeAttribute('style');
     el.setAttribute('width', Math.ceil(box.width));
     el.setAttribute('height', Math.ceil(box.height));
-    return el.outerHTML;
+    // Sérialisation XML (et non outerHTML) : les <br> des libellés doivent être fermés pour un SVG autonome.
+    return new XMLSerializer().serializeToString(el);
   }, source, FONT);
   await writeFile(join(diagrams, `${name}.svg`), `<?xml version="1.0" encoding="UTF-8"?>\n${svg}\n`, 'utf8');
   await snapshot(page, join(diagrams, `${name}.png`));
