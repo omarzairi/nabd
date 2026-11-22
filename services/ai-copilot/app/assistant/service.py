@@ -56,6 +56,17 @@ class PatientContextMissingError(Exception):
 
 
 @dataclass
+class _TurnContext:
+    """Everything one user turn needs to run tools on the patient's behalf."""
+
+    principal: Principal
+    conversation: Conversation
+    gateway: McpToolGateway
+    tools: Mapping[str, ToolSpec]
+    records: list[ToolCallRecord] = field(default_factory=list)
+
+
+@dataclass
 class _Turn:
     text: str
     generated_by: Literal["LLM", "RULES"]
@@ -126,7 +137,8 @@ class AssistantService:
         async with self._mcp.open(token) as gateway:
             available = {tool.name: tool for tool in await gateway.list_tools() if tool.name in PATIENT_TOOLS}
             offered = [_without_patient_id(tool) for tool in available.values()]
-            records: list[ToolCallRecord] = []
+            turn = _TurnContext(principal, conversation, gateway, available)
+            records = turn.records
             if self._primary is not None and self._breaker.allow():
                 try:
                     conversation_llm = self._primary.start_conversation(
@@ -135,7 +147,7 @@ class AssistantService:
                         user_message=user_text,
                         tools=offered,
                     )
-                    text = await self._loop(conversation_llm, available, gateway, principal, records)
+                    text = await self._loop(conversation_llm, turn)
                 except (LlmError, TimeoutError) as error:
                     self._breaker.record_failure()
                     _log.warning("assistant LLM inutilisable, repli par règles", extra={"reason": type(error).__name__})
@@ -145,45 +157,33 @@ class AssistantService:
             rules = self._rules.start_conversation(
                 system="", history=conversation.turns, user_message=user_text, tools=offered
             )
-            text = await self._loop(rules, available, gateway, principal, records)
+            text = await self._loop(rules, turn)
             return _Turn(text=text, generated_by="RULES", tool_calls=records)
 
-    async def _loop(
-        self,
-        conversation: LlmConversation,
-        tools: Mapping[str, ToolSpec],
-        gateway: McpToolGateway,
-        principal: Principal,
-        records: list[ToolCallRecord],
-    ) -> str:
+    async def _loop(self, conversation: LlmConversation, turn: _TurnContext) -> str:
         for _ in range(self._max_rounds):
             async with asyncio.timeout(self._step_timeout):
                 step = await conversation.step()
             if step.finished or not step.tool_calls:
                 return step.text or INCOMPLETE_REPLY
-            results = [await self._execute(call, tools, gateway, principal, records) for call in step.tool_calls]
+            results = [await self._execute(call, turn) for call in step.tool_calls]
             conversation.add_tool_results(results)
         return INCOMPLETE_REPLY
 
-    async def _execute(
-        self,
-        call: ToolCallRequest,
-        tools: Mapping[str, ToolSpec],
-        gateway: McpToolGateway,
-        principal: Principal,
-        records: list[ToolCallRecord],
-    ) -> ToolResult:
-        spec = tools.get(call.name)
+    async def _execute(self, call: ToolCallRequest, turn: _TurnContext) -> ToolResult:
+        spec = turn.tools.get(call.name)
         if spec is None:
             return _error(call, "OUTIL_NON_AUTORISE", f"L'outil {call.name} n'est pas disponible pour un patient.")
-        arguments = dict(call.arguments)
+        aliases = turn.conversation.aliases
+        # The model only knows aliases (`creneau-1`…): translate them back to the real identifiers.
+        arguments = {name: aliases.resolve(value) for name, value in call.arguments.items()}
         if "patientId" in (spec.input_schema.get("properties") or {}):
-            arguments["patientId"] = principal.patient_id  # confinement: always the caller (BOLA guard)
+            arguments["patientId"] = turn.principal.patient_id  # confinement: always the caller (BOLA guard)
         problems = sorted(Draft202012Validator(dict(spec.input_schema)).iter_errors(arguments), key=str)
         if problems:
             return _error(call, "INVALID_JSON", f"Arguments invalides : {problems[0].message}")
-        outcome = await gateway.call_tool(call.name, arguments)
-        records.append(
+        outcome = await turn.gateway.call_tool(call.name, arguments)
+        turn.records.append(
             ToolCallRecord(
                 tool=cast(McpTool, call.name),
                 arguments=arguments,
@@ -192,8 +192,9 @@ class AssistantService:
             )
         )
         payload: Any = outcome.structured if outcome.structured is not None else outcome.text
-        aliases = {principal.patient_id: PATIENT_ALIAS} if principal.patient_id else {}
-        content = json.dumps(self._pseudonymizer.scrub_payload(payload, aliases=aliases), ensure_ascii=False)
+        reserved = {turn.principal.patient_id: PATIENT_ALIAS} if turn.principal.patient_id else {}
+        mapping = aliases.register(payload, reserved=reserved)
+        content = json.dumps(self._pseudonymizer.scrub_payload(payload, aliases=mapping), ensure_ascii=False)
         return ToolResult(call_id=call.call_id, content=content, is_error=outcome.is_error)
 
 

@@ -8,6 +8,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from uuid import UUID, uuid7
 
+from app.assistant.aliases import ResourceAliases
+
 
 class ConversationNotFoundError(Exception):
     """Unknown conversation, expired, or owned by another patient (all answered 404: no existence oracle)."""
@@ -19,6 +21,7 @@ class Conversation:
     owner: str
     turns: list[tuple[str, str]] = field(default_factory=list)
     updated_at: float = 0.0
+    aliases: ResourceAliases = field(default_factory=ResourceAliases)
 
 
 class InMemoryConversationStore:
