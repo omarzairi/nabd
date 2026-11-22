@@ -16,8 +16,12 @@ from app.anomaly.kafka_adapter import (
     producer_config,
 )
 from app.anomaly.service import AnomalyDetectionService
-from app.api import briefings
+from app.api import assistant, briefings
 from app.api.health import HealthCheck
+from app.assistant.conversations import InMemoryConversationStore
+from app.assistant.mcp_client import HttpMcpSessionFactory
+from app.assistant.service import AssistantService
+from app.assistant.token_exchange import KeycloakTokenExchanger
 from app.briefing.service import BriefingService
 from app.config import Settings
 from app.llm.anthropic_adapter import AnthropicAdapter
@@ -60,6 +64,7 @@ class Container:
     routers: list[APIRouter] = field(default_factory=list)
     background_workers: list[BackgroundWorker] = field(default_factory=list)
     briefing_service: BriefingService | None = None
+    assistant_service: AssistantService | None = None
     closers: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
 
     async def aclose(self) -> None:
@@ -98,21 +103,47 @@ def build_container(settings: Settings) -> Container:
         jwks=HttpJwksProvider(settings.keycloak_jwks_url),
     )
     primary = build_primary_llm(settings)
+    pseudonymizer = load_pseudonymizer(settings)
+    rules = RulesAdapter()
+    # One circuit for the model: briefings and the assistant share the same upstream.
+    breaker = CircuitBreaker(failure_threshold=3, reset_after_seconds=30.0)
     briefing_service = BriefingService(
-        pseudonymizer=load_pseudonymizer(settings),
+        pseudonymizer=pseudonymizer,
         primary=primary,
-        rules=RulesAdapter(),
+        rules=rules,
         deadline_seconds=settings.llm_timeout_seconds,
-        breaker=CircuitBreaker(failure_threshold=3, reset_after_seconds=30.0),
+        breaker=breaker,
     )
+    exchanger = KeycloakTokenExchanger(
+        token_url=settings.keycloak_token_url,
+        client_id=settings.keycloak_client_id,
+        client_secret=settings.keycloak_client_secret.get_secret_value() if settings.keycloak_client_secret else "",
+        audience=settings.mcp_token_audience,
+        scope=settings.mcp_token_scope or None,
+    )
+    assistant_service = AssistantService(
+        primary=primary,
+        rules=rules,
+        exchanger=exchanger,
+        mcp=HttpMcpSessionFactory(settings.mcp_server_url),
+        store=InMemoryConversationStore(),
+        pseudonymizer=pseudonymizer,
+        breaker=breaker,
+        step_timeout_seconds=settings.llm_timeout_seconds,
+        deadline_seconds=settings.assistant_timeout_seconds,
+    )
+    closers: list[Callable[[], Awaitable[None]]] = [exchanger.aclose]
+    if primary is not None:
+        closers.append(primary.aclose)
     container = Container(
         settings=settings,
         jwt_validator=validator,
         llm_label=primary.name if primary else "rules",
         health_checks=[LlmCheck(briefing_service)],
-        routers=[briefings.router],
+        routers=[briefings.router, assistant.router],
         briefing_service=briefing_service,
-        closers=[primary.aclose] if primary else [],
+        assistant_service=assistant_service,
+        closers=closers,
     )
     if settings.anomaly_enabled:
         worker = build_anomaly_worker(settings)
