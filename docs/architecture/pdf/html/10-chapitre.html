@@ -85,7 +85,7 @@ body.cover-page { background: var(--accent); }
 .cover-facts li { margin-bottom: 1.6mm; }
 </style></head><body class=""><h1>10. Tests et qualité</h1>
 <h2>10.1 Tests par composant</h2>
-<p>Comptes relevés dans le registre de réalisation au 2026-11-22, après les tours de revue. Tous ces tests
+<p>Comptes au 2026-11-22, après les tours de revue et la vague d&#39;intégration. Tous ces tests
 s&#39;exécutent <strong>sans conteneur ni réseau</strong>, grâce aux adaptateurs en mémoire placés derrière les ports de chaque
 service.</p>
 <table class="grid">
@@ -118,13 +118,13 @@ service.</p>
 <tr>
 <td><code>patient-portal</code></td>
 <td>xUnit, Schemathesis</td>
-<td>185</td>
+<td>199</td>
 <td>3 tests réservés à la phase conteneurs</td>
 </tr>
 <tr>
 <td><code>telemetry</code></td>
 <td><code>go test</code></td>
-<td>89</td>
+<td>90</td>
 <td>Essai local avec les binaires réels du simulateur</td>
 </tr>
 <tr>
@@ -148,7 +148,7 @@ service.</p>
 <tr>
 <td><code>clinical-dashboard</code></td>
 <td>Vitest</td>
-<td>144</td>
+<td>153</td>
 <td>—</td>
 </tr>
 <tr>
@@ -166,13 +166,13 @@ service.</p>
 <tr>
 <td><code>web</code></td>
 <td>Vitest</td>
-<td>135</td>
+<td>141</td>
 <td>—</td>
 </tr>
 <tr>
 <td><strong>Total des services et du client</strong></td>
 <td></td>
-<td><strong>1 264</strong></td>
+<td><strong>1 294</strong></td>
 <td></td>
 </tr>
 </tbody></table>
@@ -199,8 +199,8 @@ reportés sont listés au chapitre 12.</p>
 <td><strong>Écrits et étiquetés, non exécutés</strong> — phase conteneurs</td>
 </tr>
 <tr>
-<td>Bout en bout, charge, intégration continue</td>
-<td>Livrés par la tâche d&#39;intégration, menée en parallèle de ce document</td>
+<td>Bout en bout (Playwright, 3 scénarios), charge (k6), intégration continue (GitHub Actions)</td>
+<td><strong>Écrits et vérifiés statiquement, non exécutés</strong> — <code>tests/e2e/</code>, <code>tests/load/</code>, <code>.github/workflows/</code> (chapitre 12)</td>
 </tr>
 </tbody></table>
 <p>La répartition suit la pyramide de tests [FOWLER-TESTPYR] : beaucoup de tests rapides près du domaine, peu de
@@ -221,7 +221,7 @@ prouvé par des tests locaux et ce qui reste à mesurer en phase conteneurs.</p>
 <td>Performance</td>
 <td>Une alerte critique est levée</td>
 <td>Fiche affichée chez le médecin en &lt; 5 s (p95) ; métrique <code>nabd.alert_to_sheet.duration</code></td>
-<td>À mesurer en phase conteneurs</td>
+<td>À mesurer en phase conteneurs (scénario Playwright <code>cardiac-event</code> et charge k6 prêts)</td>
 </tr>
 <tr>
 <td>Fiabilité — tolérance aux pannes</td>
@@ -293,7 +293,7 @@ prouvé par des tests locaux et ce qui reste à mesurer en phase conteneurs.</p>
 <td>Maintenabilité — testabilité</td>
 <td>Un développeur modifie une règle métier</td>
 <td>Tests du service exécutables sans conteneur ni réseau</td>
-<td>1 264 tests locaux au 2026-11-22 (répartition dans le README racine)</td>
+<td>1 294 tests locaux au 2026-11-22 (répartition dans le README racine) ; un workflow d&#39;intégration continue par composant</td>
 </tr>
 <tr>
 <td>Efficacité des ressources</td>
