@@ -348,6 +348,9 @@ func (s *Session) HandleVital(ctx context.Context, v domain.VitalSample) ([]Outb
 	s.ing.metrics.VitalReceived(v.Type)
 	if v.Sequence != 0 && (v.Sequence <= s.m.vitalHWM || s.inGroup(v.Sequence)) {
 		s.ing.metrics.DuplicateDropped() // re-sent after a reconnection: acknowledged, never re-processed
+		if v.Sequence <= s.m.vitalHWM {
+			s.maxSeen = max(s.maxSeen, v.Sequence)
+		}
 		return s.ackIfAdvanced(), nil
 	}
 	var out []Outbound
@@ -383,6 +386,7 @@ func (s *Session) HandleMotion(ctx context.Context, ms domain.MotionSample) ([]O
 	defer s.m.mu.Unlock()
 	if ms.Sequence != 0 && ms.Sequence <= s.m.motionHWM {
 		s.ing.metrics.DuplicateDropped()
+		s.maxSeen = max(s.maxSeen, ms.Sequence)
 		return nil, nil
 	}
 	s.m.motionHWM = max(s.m.motionHWM, ms.Sequence)
