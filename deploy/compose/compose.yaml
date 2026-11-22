@@ -613,8 +613,6 @@ services:
       CNAM_SOAP_URL: http://cnam-soap:8081/ws/cnam
       CNAM_WS_USERNAME: svc-hub
       CNAM_WS_PASSWORD: ${CNAM_WS_PASSWORD_HUB:?set CNAM_WS_PASSWORD_HUB in deploy/compose/.env}
-      KEYCLOAK_CLIENT_ID: svc-hub
-      KEYCLOAK_CLIENT_SECRET: ${SVC_HUB_CLIENT_SECRET:?set SVC_HUB_CLIENT_SECRET in deploy/compose/.env}
       SEED_DATA_PATH: /app/seed/seed-data.yaml
       FHIR_VALIDATION_ENABLED: ${FHIR_VALIDATION_ENABLED:-false}
       # Trusted CNAM signer: the signature must verify with this certificate, not with the one embedded in ds:KeyInfo.
