@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from typing import Any
+from uuid import UUID
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.context import CallNext, HandlerResult
@@ -38,10 +39,18 @@ class ToolAuditMiddleware:
                     "tool": str(params.get("name")),
                     "subject": access.subject if access else None,
                     "client_id": access.client_id if access else None,
-                    "patient_scope": str(arguments.get("patientId") or claims.get("patient_id") or "") or None,
+                    "patient_scope": _uuid_or_none(arguments.get("patientId") or claims.get("patient_id")),
                     "outcome": outcome,
                 },
             )
+
+
+def _uuid_or_none(value: object) -> str | None:
+    """Only a well-formed identifier is logged: free text typed in an argument may carry names."""
+    try:
+        return str(UUID(str(value))) if value else None
+    except ValueError:
+        return None
 
 
 def _is_error(result: HandlerResult) -> bool:

@@ -336,6 +336,16 @@ async def test_every_tool_invocation_is_audited_without_personal_data(
     assert all("Trabelsi" not in r.getMessage() and not hasattr(r, "arguments") for r in audits)
 
 
+async def test_audit_logs_only_well_formed_patient_identifiers(
+    app: Starlette, make_token: TokenFactory, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level("INFO", logger="nabd.audit"):
+        async with mcp_client(app, make_token(roles=["medecin"])) as client:
+            await client.call_tool("get_latest_vitals", {"patientId": "Fatma Trabelsi 1987654302"})
+    [record] = [r for r in caplog.records if r.name == "nabd.audit"]
+    assert record.patient_scope is None  # type: ignore[attr-defined]
+
+
 async def test_identifiers_cannot_rewrite_downstream_paths(
     app: Starlette, make_token: TokenFactory, platform: FakePlatform
 ) -> None:
