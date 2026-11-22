@@ -341,6 +341,52 @@ func TestConfirmedFallRaisesAHighRiskAlert(t *testing.T) {
 	}
 }
 
+// Review fix 6: the 1 s sampling commanded after a fall is restored once the post-fall observation period is over
+// and the vital signs are normal.
+func TestSamplingIsRestoredAfterTheFallObservationPeriod(t *testing.T) {
+	f := newFixture(t)
+	s, _ := f.open(5000)
+	at := f.clock.Now()
+	var out []app.Outbound
+	motion := func(ax, ay, az float64, n int) {
+		for range n {
+			at = at.Add(100 * time.Millisecond)
+			f.seq++
+			o, err := s.HandleMotion(f.ctx, domain.MotionSample{PatientID: patient1, DeviceID: device1, EffectiveAt: at, Ax: ax, Ay: ay, Az: az, Sequence: f.seq})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, o...)
+		}
+	}
+	motion(0, 0, 1, 10)
+	motion(0.05, 0.05, 0.1, 4)
+	motion(2.4, 1.2, 3.3, 1)
+	motion(1, 0.02, 0.02, 301)
+	if len(commands(out, app.CommandIncreaseSamplingRate)) != 1 {
+		t.Fatalf("setup: want the fall boost, got %+v", out)
+	}
+	out = nil
+	f.clock.Add(time.Minute)
+	for range 3 {
+		out = append(out, f.mustSend(s, f.newTick(74, 16, 97, 132))...)
+	}
+	if len(commands(out, app.CommandRestoreSamplingRate)) != 0 {
+		t.Fatal("sampling restored during the post-fall observation period")
+	}
+	f.clock.Add(16 * time.Minute)
+	out = f.mustSend(s, f.newTick(74, 16, 97, 132))
+	tick, err := s.Tick(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = append(out, tick...)
+	out = append(out, f.mustSend(s, f.newTick(74, 16, 97, 132))...)
+	if n := len(commands(out, app.CommandRestoreSamplingRate)); n != 1 {
+		t.Fatalf("want one RestoreSamplingRate after the observation period, got %d", n)
+	}
+}
+
 func TestAlertPersistenceFailureIsRetried(t *testing.T) {
 	f := newFixture(t)
 	s, _ := f.open(5000)
