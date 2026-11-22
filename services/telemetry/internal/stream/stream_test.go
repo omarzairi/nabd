@@ -375,6 +375,30 @@ func TestSecondConnectionSupersedesTheFirst(t *testing.T) {
 	}
 }
 
+// Clients such as tonic wait for the response headers before streaming: the server must send them as soon as the
+// session is open, even when it has no message to send yet.
+func TestHeadersAreSentAsSoonAsTheSessionIsOpen(t *testing.T) {
+	e := newEnv(t)
+	token := e.issuer.Device(t)
+	d1 := e.connect(token, hello(device1, patient1, 5000), consciousness(device1, patient1, e.at))
+	d1.send(e.tick(device1, patient1, 74, 16, 97, 132)...)
+	eventually(t, "first session acknowledged", func() bool { return d1.lastAck() > 0 })
+	d1.cancel()
+	_ = d1.end()
+
+	d2 := e.connect(token, hello(device1, patient1, 5000)) // consciousness known, no boost: nothing to send
+	got := make(chan error, 1)
+	go func() { _, err := d2.stream.Header(); got <- err }()
+	select {
+	case err := <-got:
+		if err != nil {
+			t.Fatalf("headers: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("response headers not sent at session open")
+	}
+}
+
 func TestFirstMessageMustBeHello(t *testing.T) {
 	e := newEnv(t)
 	d := e.connect(e.issuer.Device(t), e.tick(device1, patient1, 74, 16, 97, 132)[0])
