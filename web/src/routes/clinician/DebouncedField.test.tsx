@@ -1,0 +1,57 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { DebouncedField } from './DebouncedField';
+
+describe('DebouncedField', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const field = (): HTMLInputElement => screen.getByLabelText('Nom ou prénom');
+
+  it('commits the trimmed text once, 300 ms after the last keystroke', () => {
+    const onCommit = vi.fn();
+    render(<DebouncedField label="Nom ou prénom" placeholder="" value="" onCommit={onCommit} />);
+    fireEvent.change(field(), { target: { value: 'Tra' } });
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    fireEvent.change(field(), { target: { value: ' Trabelsi ' } });
+    act(() => {
+      vi.advanceTimersByTime(299);
+    });
+    expect(onCommit).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith('Trabelsi');
+  });
+
+  it('follows the URL when it changes without typing (back / forward)', () => {
+    const { rerender } = render(<DebouncedField label="Nom ou prénom" placeholder="" value="Trabelsi" onCommit={vi.fn()} />);
+    expect(field()).toHaveValue('Trabelsi');
+    rerender(<DebouncedField label="Nom ou prénom" placeholder="" value="" onCommit={vi.fn()} />);
+    expect(field()).toHaveValue('');
+    rerender(<DebouncedField label="Nom ou prénom" placeholder="" value="Gharbi" onCommit={vi.fn()} />);
+    expect(field()).toHaveValue('Gharbi');
+  });
+
+  it('keeps what is being typed when the URL catches up with it', () => {
+    const { rerender } = render(<DebouncedField label="Nom ou prénom" placeholder="" value="" onCommit={vi.fn()} />);
+    fireEvent.change(field(), { target: { value: 'Gharbi ' } });
+    rerender(<DebouncedField label="Nom ou prénom" placeholder="" value="Gharbi" onCommit={vi.fn()} />);
+    expect(field()).toHaveValue('Gharbi ');
+  });
+
+  it('drops a pending keystroke when the person navigates meanwhile', () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(<DebouncedField label="Nom ou prénom" placeholder="" value="Trabelsi" onCommit={onCommit} />);
+    fireEvent.change(field(), { target: { value: 'Trabelsi x' } });
+    rerender(<DebouncedField label="Nom ou prénom" placeholder="" value="" onCommit={onCommit} />);
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(field()).toHaveValue('');
+  });
+});

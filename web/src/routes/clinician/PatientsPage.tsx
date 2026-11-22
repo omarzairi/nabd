@@ -1,14 +1,14 @@
 import { Link, getRouteApi } from '@tanstack/react-router';
-import { Search } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from 'urql';
 
+import { DebouncedField } from './DebouncedField';
 import { PatientListQuery } from '@/api/graphql/documents/patients';
 import type { PatientFilter } from '@/api/graphql/generated/graphql';
 import { errorFromGraphQL } from '@/api/problem';
 import { ErrorNotice } from '@/components/ErrorNotice';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select } from '@/components/ui/form';
+import { Field, Select } from '@/components/ui/form';
 import { EmptyState, PageHeader, Spinner } from '@/components/ui/layout';
 import { RiskChip } from '@/components/vitals/risk';
 import { t, tEnum } from '@/i18n';
@@ -74,29 +74,6 @@ export function PatientsPage() {
       {/* A new filter restarts pagination from the first page. */}
       <PatientPages key={filterKey} filter={toFilter(search)} />
     </>
-  );
-}
-
-function DebouncedField({ label, placeholder, value, onCommit, icon = false }: { label: string; placeholder: string; value: string; onCommit: (value: string) => void; icon?: boolean }) {
-  const [draft, setDraft] = useState(value);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  // The URL (and so the GraphQL query) follows the text 300 ms after the last keystroke.
-  const onChange = (next: string): void => {
-    setDraft(next);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => onCommit(next.trim()), 300);
-  };
-  return (
-    <Field label={label}>
-      {(ids) => (
-        <div className="relative">
-          {icon ? <Search className="pointer-events-none absolute top-3 left-3 size-4 text-ink-soft" aria-hidden /> : null}
-          <Input type="search" value={draft} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} className={icon ? 'pl-9' : undefined} {...ids} />
-        </div>
-      )}
-    </Field>
   );
 }
 
