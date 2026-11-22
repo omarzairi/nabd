@@ -28,7 +28,7 @@ interface Diagram {
  */
 async function loadModel(signal: AbortSignal): Promise<string> {
   try {
-    const response = await fetch(MODEL_URL, { signal });
+    const response = await fetch(new URL(MODEL_URL, window.location.origin), { signal });
     if (response.ok) {
       const xml = await response.text();
       if (xml.includes('definitions') && xml.includes('BPMNDiagram')) return xml;
