@@ -1,0 +1,14 @@
+# Client GraphQL typé (genqlient) du tableau de bord clinique — généré à partir du SDL partagé.
+schema: ../../../../contracts/graphql/clinical-dashboard.graphql
+operations:
+  - operations.graphql
+generated: dashboard.gen.go
+package: dashboard
+optional: pointer
+bindings:
+  DateTime:
+    type: time.Time
+  Date:
+    type: string
+  Millimes:
+    type: int64

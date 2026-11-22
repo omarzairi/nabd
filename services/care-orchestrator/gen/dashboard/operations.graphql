@@ -1,0 +1,10 @@
+# Étape SHEET_PUBLISHED : publication de la fiche d intervention (idempotente sur interventionId).
+mutation PublishInterventionSheet($input: PublishInterventionSheetInput!) {
+  publishInterventionSheet(input: $input) {
+    intervention {
+      id
+      status
+      currentStep
+    }
+  }
+}
