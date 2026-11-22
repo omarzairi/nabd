@@ -38,13 +38,15 @@ export const Patient: PatientResolvers<GraphQLContext> = {
 
   currentTreatment: (p, _args, ctx) =>
     orDegraded(ctx, 'patient-portal', () => ctx.loaders.treatments.load(p.id), []),
-  upcomingAppointments: (p, { first }, ctx) =>
-    orDegraded(
-      ctx,
-      'patient-portal',
-      () => ctx.loaders.upcomingAppointments.load({ patientId: p.id, limit: Math.max(1, Math.min(first, 100)) }),
-      [],
-    ),
+  upcomingAppointments: async (p, { first }, ctx) =>
+    first <= 0
+      ? []
+      : orDegraded(
+          ctx,
+          'patient-portal',
+          () => ctx.loaders.upcomingAppointments.load({ patientId: p.id, limit: Math.min(first, 100) }),
+          [],
+        ),
 
   coverage: async (p, _args, ctx) => {
     const check = await orDegraded(ctx, 'integration-hub', () => ctx.loaders.coverage.load(p.id), null);

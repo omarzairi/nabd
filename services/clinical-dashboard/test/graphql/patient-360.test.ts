@@ -120,6 +120,15 @@ describe('Query.patient — 360° view in one query', () => {
     expect(ahmed.devices[0]).toMatchObject({ id: 'NBD-DEV-0001', online: true, lastSeenAt: '2026-11-17T10:29:50Z' });
   });
 
+  it('returns no appointment for upcomingAppointments(first: 0) without calling the portal', async () => {
+    const { body } = await app.gql(`query ($id: ID!) { patient(id: $id) { upcomingAppointments(first: 0) { id } } }`, {
+      token: await tokens.medecin(),
+      variables: { id: AHMED },
+    });
+    expect(body.data.patient.upcomingAppointments).toEqual([]);
+    expect(app.portal.log.count('getUpcomingAppointments')).toBe(0);
+  });
+
   it('returns null for an unknown patient', async () => {
     const { body } = await app.gql(`{ patient(id: "0190a000-0000-7000-8000-0000000000ff") { id } }`, {
       token: await tokens.medecin(),
