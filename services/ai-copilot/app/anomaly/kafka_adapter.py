@@ -27,6 +27,9 @@ _tracer = trace.get_tracer("ai-copilot.anomaly")
 PROBE_INTERVAL_SECONDS = 10.0
 
 
+_LIBRDKAFKA_LOGGER = logging.getLogger("librdkafka")  # librdkafka logs go through the JSON formatter, not stderr
+
+
 def producer_config(bootstrap: str) -> dict[str, Any]:
     return {
         "bootstrap.servers": bootstrap,
@@ -34,6 +37,7 @@ def producer_config(bootstrap: str) -> dict[str, Any]:
         "acks": "all",
         "enable.idempotence": True,
         "linger.ms": 5,
+        "logger": _LIBRDKAFKA_LOGGER,
     }
 
 
@@ -46,6 +50,7 @@ def consumer_config(bootstrap: str, group_id: str, on_error: Callable[[Any], Non
         # Live stream: a brand-new group starts with current data (no replay of old batches).
         "auto.offset.reset": "latest",
         "error_cb": on_error,
+        "logger": _LIBRDKAFKA_LOGGER,
     }
 
 
