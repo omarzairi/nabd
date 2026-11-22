@@ -24,5 +24,7 @@ export default defineConfig({
     exclude: ['src/**/*.int.test.{ts,tsx}', 'node_modules/**'],
     css: false,
     restoreMocks: true,
+    // jsdom workers are heavy; a small pool keeps the run stable on memory-constrained machines.
+    maxWorkers: 2,
   },
 });
