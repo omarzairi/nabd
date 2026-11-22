@@ -14,17 +14,18 @@ interface Feed {
 const INITIAL_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 30_000;
 
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
+/** Backoff that ends early on abort; the abort listener is removed when the timer fires (no leak per retry). */
+export function sleepUnlessAborted(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      { once: true },
-    );
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener('abort', onAbort, { once: true });
   });
 }
 
@@ -95,7 +96,7 @@ export class VitalsFeed {
         this.logger?.warn({ err: error, backoffMs: backoff }, 'telemetry WatchVitals stream interrupted');
       }
       if (signal.aborted) break;
-      await sleep(backoff, signal);
+      await sleepUnlessAborted(backoff, signal);
       backoff = Math.min(backoff * 2, MAX_BACKOFF_MS);
     }
   }
