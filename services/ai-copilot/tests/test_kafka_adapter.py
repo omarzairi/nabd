@@ -50,6 +50,10 @@ class FlakyService:
     def __init__(self, failures: int) -> None:
         self.failures = failures
         self.calls: list[VitalsEnvelope] = []
+        self.discarded: list[str | None] = []
+
+    def discard_pending(self, event_id: str | None) -> None:
+        self.discarded.append(event_id)
 
     def handle(self, envelope: VitalsEnvelope) -> bool:
         self.calls.append(envelope)
@@ -98,6 +102,7 @@ def test_after_three_failures_the_record_goes_to_the_dead_letter_topic() -> None
     assert headers["dlq_original_topic"] == b"nabd.telemetry.vitals.v1"
     assert headers["dlq_consumer"] == b"ai-copilot"
     assert headers["dlq_attempts"] == b"3"
+    assert service.discarded == ["0190a000-0000-7000-8008-000000000001"], "no outcome kept for a dead letter"
     assert headers["dlq_reason"].startswith(b"RuntimeError")
     assert b"dlq_failed_at" in [name.encode() for name in headers]
 
@@ -109,6 +114,9 @@ class PoisonService:
     def handle(self, envelope: VitalsEnvelope) -> bool:
         self.calls += 1
         raise PoisonMessageError("illisible")
+
+    def discard_pending(self, event_id: str | None) -> None:
+        return None
 
 
 def test_a_poison_message_goes_to_the_dead_letter_topic_without_retries() -> None:

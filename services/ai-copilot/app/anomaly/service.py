@@ -87,6 +87,15 @@ class AnomalyDetectionService:
         self._remember(event_id)
         return True
 
+    @property
+    def pending_count(self) -> int:
+        return len(self._pending)
+
+    def discard_pending(self, event_id: str | None) -> None:
+        """Forget the outcome of a batch moved to the dead-letter topic (it will not be retried here)."""
+        if event_id is not None:
+            self._pending.pop(event_id, None)
+
     def _decide(self, batch: vitals_event_pb2.VitalsBatchEvent, traceparent: str | None) -> OutboundEvent | None:
         observation = _to_observation(batch)
         if observation is None:

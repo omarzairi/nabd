@@ -192,12 +192,14 @@ class VitalsConsumerWorker:
                         return
                     except PoisonMessageError as error:  # retrying cannot help: dead-letter it at once
                         self._dead_letter(message, error, attempts=attempt)
+                        self._service.discard_pending(envelope.ce_id)
                         return
                     except Exception as error:
                         last_error = error
                         if attempt < self._max_attempts:
                             time.sleep(self._backoff * attempt)
                 self._dead_letter(message, last_error, attempts=self._max_attempts)
+                self._service.discard_pending(envelope.ce_id)
         finally:
             otel_context.detach(token)
 
