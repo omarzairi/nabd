@@ -2,20 +2,44 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from fastapi import APIRouter
 
-from app.api.health import HealthCheck, StaticCheck
+from app.api import briefings
+from app.api.health import HealthCheck
+from app.briefing.service import BriefingService
 from app.config import Settings
+from app.llm.port import LlmProvider
+from app.llm.resilience import CircuitBreaker
+from app.llm.rules_adapter import RulesAdapter
+from app.privacy.pseudonymize import Pseudonymizer
 from app.security.jwt import HttpJwksProvider, JwtValidator
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+_log = logging.getLogger(__name__)
 
 
 class BackgroundWorker(Protocol):
     def start(self) -> None: ...
 
     def stop(self) -> None: ...
+
+
+@dataclass
+class LlmCheck:
+    """Readiness detail `checks.llm`: UP when a model is configured and its circuit is not open (non-critical)."""
+
+    service: BriefingService
+    name: str = "llm"
+    critical: bool = False
+
+    def is_up(self) -> bool:
+        return self.service.llm_available
 
 
 @dataclass
@@ -26,9 +50,26 @@ class Container:
     health_checks: list[HealthCheck] = field(default_factory=list)
     routers: list[APIRouter] = field(default_factory=list)
     background_workers: list[BackgroundWorker] = field(default_factory=list)
+    briefing_service: BriefingService | None = None
+    closers: list[Callable[[], Awaitable[None]]] = field(default_factory=list)
 
     async def aclose(self) -> None:
         """Release network clients."""
+        for close in self.closers:
+            await close()
+
+
+def load_pseudonymizer(settings: Settings) -> Pseudonymizer:
+    try:
+        return Pseudonymizer.from_seed(settings.seed_data_path)
+    except OSError:
+        _log.warning("jeu de données de référence introuvable : dictionnaire de noms vide")
+        return Pseudonymizer()
+
+
+def build_primary_llm(settings: Settings) -> LlmProvider | None:
+    """The configured LLM adapter, or None (rules only) when none is usable."""
+    return None
 
 
 def build_container(settings: Settings) -> Container:
@@ -37,9 +78,19 @@ def build_container(settings: Settings) -> Container:
         audiences=[settings.keycloak_audience],
         jwks=HttpJwksProvider(settings.keycloak_jwks_url),
     )
+    primary = build_primary_llm(settings)
+    briefing_service = BriefingService(
+        pseudonymizer=load_pseudonymizer(settings),
+        primary=primary,
+        rules=RulesAdapter(),
+        deadline_seconds=settings.llm_timeout_seconds,
+        breaker=CircuitBreaker(failure_threshold=3, reset_after_seconds=30.0),
+    )
     return Container(
         settings=settings,
         jwt_validator=validator,
-        llm_label=settings.llm_provider,
-        health_checks=[StaticCheck("llm", up=False)],
+        llm_label=primary.name if primary else "rules",
+        health_checks=[LlmCheck(briefing_service)],
+        routers=[briefings.router],
+        briefing_service=briefing_service,
     )
