@@ -60,6 +60,16 @@ describe('buildEnvelope', () => {
     expect(xml).toContain('xmlns:soapenv="http://www.w3.org/2003/05/soap-envelope"');
   });
 
+  it('writes the requested kind of care into the body, escaped, and defaults to a consultation', async () => {
+    const radiology = await buildEnvelope({ ...base, typePrestation: 'RADIOLOGIE', version: '1.1', passwordType: 'PasswordText' });
+    expect(radiology).toContain('<cnam:typePrestation>RADIOLOGIE</cnam:typePrestation>');
+    expect(radiology).not.toContain('CONSULTATION');
+    const hostile = await buildEnvelope({ ...base, typePrestation: '<a/>', version: '1.1', passwordType: 'PasswordText' });
+    expect(hostile).toContain('<cnam:typePrestation>&lt;a/&gt;</cnam:typePrestation>');
+    const byDefault = await buildEnvelope({ ...base, version: '1.1', passwordType: 'PasswordText' });
+    expect(byDefault).toContain('<cnam:typePrestation>CONSULTATION</cnam:typePrestation>');
+  });
+
   it('escapes the insured identifier so it cannot inject markup', async () => {
     const xml = await buildEnvelope({ ...base, identifiantUnique: '<x/>', version: '1.1', passwordType: 'PasswordText' });
     expect(xml).toContain('<cnam:identifiantUnique>&lt;x/&gt;</cnam:identifiantUnique>');
