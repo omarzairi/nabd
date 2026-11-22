@@ -20,7 +20,7 @@ gRPC, SOAP (via le hub), REST, GraphQL, IA et Kafka.
 | Sortie | Kafka `<topic>.dlq.care-orchestrator` | ops | *Dead Letter Channel* |
 
 Le service n'expose aucune API métier : uniquement les sondes HTTP `GET /health/live` et `GET /health/ready`
-(port 8085). `ready` vérifie à la demande que le worker est démarré et que Temporal répond.
+(port 8085). `ready` vérifie à la demande que le worker est démarré, que Temporal répond et que Kafka est joignable.
 
 ## Le workflow `EmergencyCareWorkflow`
 
@@ -28,6 +28,14 @@ Le service n'expose aucune API métier : uniquement les sondes HTTP `GET /health
   *reject duplicate* : une alerte rejouée ne démarre jamais un second processus ; le consommateur traite
   « déjà démarré » comme un succès.
 - **Requête** `currentStep` (identifiant de l'élément BPMN actif) ; **signaux** `acknowledge` et `falseAlarm`.
+  Après l'escalade, `currentStep` reste `AWAITING_ACK` : l'escalade est un événement de bordure **non
+  interruptif**, le processus attend toujours le médecin. L'escalade se lit dans l'événement d'étape `ESCALATED`
+  et dans le statut `ESCALATED` de l'intervention.
+- Un signal reçu avant `AWAITING_ACK` est mis en attente et pris en compte à l'arrivée sur l'étape ; un signal
+  reçu après la décision du médecin est journalisé et ignoré (une seule décision clôt une intervention).
+- **Les événements d'étape passent par une boîte d'envoi ordonnée interne au workflow (décision R17)** : une
+  coroutine de workflow les publie un par un, dans l'ordre ; le chemin de soins ne les attend jamais. Un bus
+  Kafka lent ou en panne ne retarde donc pas l'ambulance. La boîte est vidée avant la clôture, 30 s au plus.
 - Chaque changement d'étape publie `intervention.step.changed` ; `step` est l'identifiant de l'élément BPMN,
   ce qui permet au client Web de surligner l'étape active.
 
@@ -37,7 +45,7 @@ Le service n'expose aucune API métier : uniquement les sondes HTTP `GET /health
 | `PATIENT_CONTEXT` | dossier patient certifié (gRPC → SOAP) | poursuite sans contexte clinique |
 | `COVERAGE_CHECK` | droits CNAM | `UNAVAILABLE` / `DEADLINE_EXCEEDED` réessayés (4 tentatives) puis couverture `UNKNOWN` ; `CLOSED` ou `UNKNOWN` → facturation `TO_REGULARIZE`. **Une urgence n'est jamais refusée.** |
 | `ROUTING_DECISION` | règles explicites : risque `HIGH` ou chute avec immobilité → ambulance, sinon téléconsultation | — |
-| `AMBULANCE_DISPATCH` / `EMERGENCY_APPOINTMENT` | réservation REST avec `Idempotency-Key` = `{workflowId}:{étape}` | issue `FAILED` |
+| `AMBULANCE_DISPATCH` / `EMERGENCY_APPOINTMENT` | réservation REST avec `Idempotency-Key` = `{workflowId}:{étape}` | **réessais durables (décision R16)** : sans limite de tentatives pendant 15 min, 30 s au plus entre deux essais (401, 408, 429, 5xx, 409, réseau) ; refus permanent (autres 4xx) ou fenêtre épuisée → le processus **continue**, marqué « prise en charge non organisée — action manuelle requise » (événement d'étape, synthèse et première recommandation de la fiche), jusqu'à l'acquittement et l'escalade ; aucune feuille de soins n'est émise |
 | `AI_BRIEFING` | fiche IA, délai court, aucune nouvelle tentative | **fiche de repli déterministe** (`RULES`) |
 | `SHEET_PUBLISHED` | mutation GraphQL | 6 tentatives, puis étape signalée **dégradée** ; le processus continue (attente d'acquittement, escalade) et se termine `COMPLETED` |
 | `AWAITING_ACK` | attente du médecin | minuterie → `ESCALATED` (l'attente continue) ; `falseAlarm` → `COMPENSATING` → `FALSE_ALARM` |
@@ -141,11 +149,16 @@ Variables **supplémentaires**, absentes du bloc compose (toutes facultatives, v
 |---|---|---|
 | `SEED_DATA_PATH` | `/app/seed/seed-data.yaml` (copié dans l'image) | jeu de données de référence |
 | `AI_BRIEFING_TIMEOUT` | `10s` | délai maximal de la fiche IA avant repli |
+| `ALERT_MAX_AGE` | `24h` | âge maximal (`raisedAt`) d'une alerte pour démarrer un processus ; au-delà elle est consommée sans effet |
 | `PSEUDONYM_SALT` | valeur de développement | sel du pseudonyme patient envoyé à l'IA (à définir hors démonstration) |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
 
 Exécution locale : `KEYCLOAK_CLIENT_SECRET=… SEED_DATA_PATH=../../contracts/seed/seed-data.yaml go run ./cmd/care-orchestrator`.
-Le service démarre même si Temporal, Kafka ou le collecteur OTLP sont absents (nouvelles tentatives, `ready` = 503).
+Le processus démarre même si Temporal, Kafka ou le collecteur OTLP sont absents : il **attend** que Temporal soit
+sain (frontal joignable et espace de noms présent, attente exponentielle plafonnée à 15 s, `ready` = 503), puis
+démarre le worker **une seule fois** — le SDK mémorise `worker.Start()`, un démarrage en échec ne peut pas être
+retenté sur le même worker. Si ce démarrage unique échoue, ou si le serveur de sondes ne peut pas ouvrir son port,
+le processus s'arrête avec un code non nul et la politique `restart` du conteneur le relance.
 
 ## Observabilité et sécurité
 
