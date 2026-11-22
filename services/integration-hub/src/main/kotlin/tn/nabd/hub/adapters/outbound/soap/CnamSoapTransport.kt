@@ -113,6 +113,8 @@ class CnamCircuitBreaker(private val settings: CnamResilienceSettings = CnamResi
             .failureRateThreshold(settings.failureRateThreshold)
             .waitDurationInOpenState(settings.openDuration)
             .permittedNumberOfCallsInHalfOpenState(1)
+            // Half-open on a timer, not on the next call: readiness recovers even when no traffic reaches the hub.
+            .automaticTransitionFromOpenToHalfOpenEnabled(true)
             .recordException(::isTechnicalFailure)
             .recordResult { it is SoapReply && it.isTechnicalFailure }
             .build(),
