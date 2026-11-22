@@ -108,6 +108,11 @@ type CareSheetInput struct {
 	PatientID      string
 	CareDate       string
 	Routing        domain.RoutingDecision
+	// Coverage and ExpectedBilling carry the workflow's own decision (ruling R11): with closed or
+	// unknown rights the emergency sheet is expected "to regularise". ExpectedBilling is empty
+	// when the rights are open (the CNAM decides).
+	Coverage        domain.CoverageStatus
+	ExpectedBilling domain.BillingStatus
 }
 
 // CareSheetResult describes the issued care sheet.
