@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestApp, type TestApp } from '../support/app.js';
 import { issueToken, tokens } from '../support/tokens.js';
-import { AHMED, FATMA, interventionRecord } from '../fixtures.js';
+import { AHMED, FATMA, alertRecord, interventionRecord } from '../fixtures.js';
 
 const INTERVENTION = '0190a000-0000-7000-8005-000000000001';
 
@@ -137,6 +137,35 @@ describe('Mutation.publishInterventionSheet — orchestrator only', () => {
     const again = await app.gql(PUBLISH, { token, variables: { input: sheetInput('Fiche révisée.') } });
     expect(again.body.data.publishInterventionSheet.intervention.sheet.summary).toBe('Fiche révisée.');
     expect(await app.repository.listInterventions(null)).toHaveLength(1);
+  });
+
+  it('does not let the service account read the patient through the mutation payload', async () => {
+    const { body } = await app.gql(
+      `mutation ($input: PublishInterventionSheetInput!) { publishInterventionSheet(input: $input) { intervention { id patient { fullName cnamIdentifier } } } }`,
+      { token: await tokens.service('svc-orchestrator'), variables: { input: sheetInput() } },
+    );
+    expect(codes(body)).toContain('FORBIDDEN');
+    expect(JSON.stringify(body.data ?? null)).not.toContain('Ben Salah');
+    expect(app.portal.log.count('getProfiles')).toBe(0);
+  });
+
+  it('refuses an alert of another patient or an alert that does not match the intervention (CONFLICT)', async () => {
+    const token = await tokens.service('svc-orchestrator');
+    await app.repository.transaction((tx) =>
+      tx.saveAlert(alertRecord({ id: '0190a000-0000-7000-8005-000000000002', patientId: FATMA })),
+    );
+    const foreignAlert = await app.gql(PUBLISH, {
+      token,
+      variables: { input: { ...sheetInput(), alertId: '0190a000-0000-7000-8005-000000000002' } },
+    });
+    expect(codes(foreignAlert.body)).toEqual(['CONFLICT']);
+
+    expect((await app.gql(PUBLISH, { token, variables: { input: sheetInput() } })).body.errors).toBeUndefined();
+    const otherAlert = await app.gql(PUBLISH, {
+      token,
+      variables: { input: { ...sheetInput(), alertId: '0190a000-0000-7000-8005-000000000077' } },
+    });
+    expect(codes(otherAlert.body)).toEqual(['CONFLICT']);
   });
 
   it('validates the input', async () => {
