@@ -23,6 +23,9 @@
     - un wsse:UsernameToken avec mot de passe « PasswordDigest » (wsse:Nonce + wsu:Created) ;
     - un wsu:Timestamp (wsu:Created / wsu:Expires, durée de vie maximale 5 minutes).
     Une requête sans en-tête valide est rejetée par une faute SOAP wsse:FailedAuthentication.
+    Utilisateurs : svc-hub (integration-hub, PasswordDigest obligatoire) et svc-gateway. Exception (décision R3) :
+    svc-gateway, utilisé par la route de traduction JSON -> SOAP de l'API Gateway sur le réseau interne, peut aussi
+    envoyer un mot de passe « PasswordText » ; ce type est refusé pour tout autre utilisateur.
     La réponse de emettreFeuilleDeSoins contient une signature XMLDSig enveloppée du document
     feuilleDeSoinsCertifiee (certificat de démonstration, jamais versionné).
 
