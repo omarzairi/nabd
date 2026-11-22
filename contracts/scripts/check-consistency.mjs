@@ -93,6 +93,10 @@ same('BriefingSource', { 'ai-copilot': ai('GeneratedBy'), graphql: gql('Briefing
 same('AppointmentStatus', { openapi: oas('AppointmentStatus'), graphql: gql('AppointmentStatus') });
 same('AppointmentType (GraphQL)', { openapi: oas('AppointmentType'), graphql: gql('AppointmentType') });
 same('ConsultationMode (GraphQL)', { openapi: oas('ConsultationMode'), graphql: gql('ConsultationMode') });
+same('AnomalySeverity', {
+  jsonschema: JSON.parse(read('jsonschema/ai.anomaly.detected.v1.schema.json')).properties.severity.enum,
+  graphql: gql('AnomalySeverity'),
+});
 
 // Correspondance en nombre des énumérations SOAP (français) et gRPC couverture (anglais).
 const sizes = [
