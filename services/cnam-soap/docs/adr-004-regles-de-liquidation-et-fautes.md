@@ -52,6 +52,11 @@ Les rejets ne sont pas persistés (faute renvoyée, aucun numéro BS consommé).
 ### Conséquences
 
 * Bon : les 9 bulletins du jeu de données se recalculent exactement (test dédié), ainsi que les exemples du contrat.
+* Neutre : les paliers supérieurs de certaines lettres-clés de la fiche tarifaire CNAM (recherche 03 §A.8) ne sont
+  **pas modélisés** : Z > 25 à 1,425 TND, S > 10 à 9,000 TND, I ≥ 20 à 18,000 TND. Le jeu de données partagé ne
+  porte qu'une valeur par lettre (Z 1,500 ; S 10,000 ; I 20,000), appliquée à tout coefficient ; seuls les paliers KE
+  (forfaits 41–90 et 1,800 TND au-delà de 90) y figurent et sont appliqués. Les ajouter supposerait d'enrichir
+  d'abord `seed-data.yaml` (hors périmètre de cnam-soap).
 * Neutre : `vignetteJointe` et la cohérence filière/mode de paiement ne sont pas contrôlées (aucun code d'erreur ne les
   couvre) ; les majorations de plafond (ascendants, enfant handicapé, dentaire) ne sont pas modélisées (absentes du
   jeu de données).
