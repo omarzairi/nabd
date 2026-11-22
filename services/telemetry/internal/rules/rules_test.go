@@ -404,6 +404,25 @@ func TestOutOfOrderSnapshotsDoNotCountTowardsPersistence(t *testing.T) {
 	}
 }
 
+// Review fix 4: a tick delivered in two parts (mid-tick reconnection, late flush of a superseded session) has one
+// effective time and must count once, otherwise N = 3 would behave as N = 2.
+func TestTickSplitInTwoSnapshotsCountsOnce(t *testing.T) {
+	h := newHarness(t, domain.Spo2Scale1)
+	h.feed(normal, 3)
+	h.feed(with(normal, 85), 1)
+	h.now = h.now.Add(tick)
+	h.evaluate(h.sample(domain.HeartRate, 74), h.sample(domain.SpO2, 85)) // first part of the tick
+	h.evaluate(h.sample(domain.SpO2, 85), h.sample(domain.RespiratoryRate, 16),
+		h.sample(domain.SystolicBP, 132), h.sample(domain.Temperature, 36.8)) // second part, same effective time
+	if len(h.raised) != 0 {
+		t.Fatalf("one tick counted twice: alert after two distinct ticks %+v", h.raised)
+	}
+	h.feed(with(normal, 85), 1)
+	if len(h.raised) != 1 || h.raised[0].Type != domain.AlertHypoxemia {
+		t.Fatalf("want the alert on the third distinct tick, got %+v", h.raised)
+	}
+}
+
 func TestSnapshotsWithoutTheTriggerVitalDoNotCountTowardsPersistence(t *testing.T) {
 	h := newHarness(t, domain.Spo2Scale1)
 	h.feed(normal, 3)
