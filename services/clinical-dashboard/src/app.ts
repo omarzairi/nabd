@@ -64,7 +64,12 @@ export function createDashboard(deps: DashboardDependencies): Dashboard {
     directory: new PatientDirectoryService(deps.repository),
   };
   const schema = buildDashboardSchema(deps.options.schemaSdl);
-  const yoga = createDashboardYoga(schema, services, deps.verifier, { production: deps.options.production });
+  const yoga = createDashboardYoga(schema, services, deps.verifier, {
+    production: deps.options.production,
+    maxDepth: deps.options.maxDepth,
+    maxCost: deps.options.maxCost,
+    persistedDocuments: deps.options.persistedDocuments,
+  });
   const projector = new ReadModelProjector(deps.repository, notifier, () => deps.clock.now());
   return { yoga, projector, pubsub, services };
 }
