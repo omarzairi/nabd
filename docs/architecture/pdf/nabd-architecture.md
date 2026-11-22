@@ -41,10 +41,10 @@ circulent sur Kafka ; le processus d'urgence est une saga durable.
 3. **Les contrats sont le seul couplage.** WSDL, OpenAPI, SDL GraphQL, `.proto`, AsyncAPI et correspondances FHIR
    ont été écrits et relus avant le premier service.
 
-**État au 2026-11-22.** Les dix composants applicatifs sont réalisés et fusionnés, avec 1 264 tests locaux et un
+**État au 2026-11-22.** Les dix composants applicatifs sont réalisés et fusionnés, avec 1 294 tests locaux et un
 Dockerfile chacun. **Limite à connaître :** pendant la réalisation, aucun conteneur n'a été lancé ; la pile complète
-n'a donc pas encore été exécutée de bout en bout, et les tests d'intégration sur infrastructure réelle sont écrits
-mais non exécutés (chapitre 12).
+n'a donc pas encore été exécutée de bout en bout. Les tests d'intégration sur infrastructure réelle, les scénarios
+de bout en bout, les tests de charge et l'intégration continue sont écrits mais non exécutés (chapitre 12).
 
 Chaque choix est consigné dans une décision d'architecture sourcée (chapitre 11) ; les références entre crochets
 sont résolues dans la bibliographie (chapitre 14).
@@ -138,7 +138,7 @@ lecture** alimenté par Kafka [MS-CQRS], ce qui lui permet de répondre en une r
 Abonnements sur SSE, pagination *Relay Cursor Connections* [GQL-CONN], DataLoader, limites de profondeur et de
 coût.
 
-<!-- excerpt contracts/graphql/clinical-dashboard.graphql 682-695 graphql -->
+<!-- excerpt contracts/graphql/clinical-dashboard.graphql 723-736 graphql -->
 
 ## 4.4 gRPC — `telemetry`
 
@@ -282,7 +282,7 @@ n'existent que pour un poste de développement.
 
 ## 10.1 Tests par composant
 
-Comptes relevés dans le registre de réalisation au 2026-11-22, après les tours de revue. Tous ces tests
+Comptes au 2026-11-22, après les tours de revue et la vague d'intégration. Tous ces tests
 s'exécutent **sans conteneur ni réseau**, grâce aux adaptateurs en mémoire placés derrière les ports de chaque
 service.
 
@@ -291,16 +291,16 @@ service.
 | `contracts` | `validate-all.mjs` (XSD, Spectral, GraphQL, Buf, AsyncAPI, exemples, jeu de données) | 8 contrôles | Tous verts |
 | Plateforme | Vérification statique de Compose, Keycloak, APISIX | 213 contrôles | Sans démarrage de la pile |
 | `cnam-soap` | JUnit 5, `mvn verify` | 165 | Dont validation XSD des messages et signature |
-| `patient-portal` | xUnit, Schemathesis | 185 | 3 tests réservés à la phase conteneurs |
-| `telemetry` | `go test` | 89 | Essai local avec les binaires réels du simulateur |
+| `patient-portal` | xUnit, Schemathesis | 199 | 3 tests réservés à la phase conteneurs |
+| `telemetry` | `go test` | 90 | Essai local avec les binaires réels du simulateur |
 | `device-simulator` | `cargo test`, clippy | 35 | — |
 | `integration-hub` | JUnit 5 | 205 | — |
 | `care-orchestrator` | `go test`, environnement de test Temporal | 136 | Essai de bout en bout sur un serveur Temporal local |
-| `clinical-dashboard` | Vitest | 144 | — |
+| `clinical-dashboard` | Vitest | 153 | — |
 | `ai-copilot` | pytest, ruff, mypy strict | 132 | — |
 | `mcp-server` | pytest, client MCP officiel | 38 | — |
-| `web` | Vitest | 135 | — |
-| **Total des services et du client** | | **1 264** | |
+| `web` | Vitest | 141 | — |
+| **Total des services et du client** | | **1 294** | |
 
 Chaque service a été relu par un relecteur indépendant, avec un à deux tours de corrections ; les points mineurs
 reportés sont listés au chapitre 12.
@@ -312,7 +312,7 @@ reportés sont listés au chapitre 12.
 | Unitaires et en processus | Exécutés (table ci-dessus) |
 | Contrats | Exécutés : validation de tous les contrats, `buf lint`, conventions OpenAPI, Schemathesis sur le portail |
 | Intégration (PostgreSQL, Kafka, Keycloak réels) | **Écrits et étiquetés, non exécutés** — phase conteneurs |
-| Bout en bout, charge, intégration continue | Livrés par la tâche d'intégration, menée en parallèle de ce document |
+| Bout en bout (Playwright, 3 scénarios), charge (k6), intégration continue (GitHub Actions) | **Écrits et vérifiés statiquement, non exécutés** — `tests/e2e/`, `tests/load/`, `.github/workflows/` (chapitre 12) |
 
 La répartition suit la pyramide de tests [FOWLER-TESTPYR] : beaucoup de tests rapides près du domaine, peu de
 tests de bout en bout.
