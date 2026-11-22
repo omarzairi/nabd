@@ -61,8 +61,13 @@ pub fn acceleration(fall: Option<&FallProfile>, elapsed_s: f64, rng: &mut Prng) 
 mod tests {
     use super::*;
 
-    const SEED_FALL: FallProfile =
-        FallProfile { delay_seconds: 2.0, free_fall_ms: 350.0, impact_g: 4.2, immobility_seconds: 30.0, cancelled: false };
+    const SEED_FALL: FallProfile = FallProfile {
+        delay_seconds: 2.0,
+        free_fall_ms: 350.0,
+        impact_g: 4.2,
+        immobility_seconds: 30.0,
+        cancelled: false,
+    };
 
     fn magnitude(a: [f64; 3]) -> f64 {
         (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()

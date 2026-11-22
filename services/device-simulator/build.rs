@@ -18,7 +18,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .build_server(true) // used by the in-process fake telemetry server of the tests
         // The `connect` transport helper would collide with the `Connect` RPC: channels are built explicitly.
         .build_transport(false)
-        .compile_protos(&[telemetry.clone()], &[contracts.clone(), third_party, protoc_bin_vendored::include_path()?])?;
+        .compile_protos(
+            std::slice::from_ref(&telemetry),
+            &[contracts, third_party, protoc_bin_vendored::include_path()?],
+        )?;
 
     println!("cargo:rerun-if-changed={}", telemetry.display());
     println!("cargo:rerun-if-changed=build.rs");

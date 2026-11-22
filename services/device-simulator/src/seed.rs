@@ -121,7 +121,8 @@ pub struct DeviceSpec {
 
 /// Loads the devices of the seed file.
 pub fn load(path: &Path) -> Result<Vec<DeviceSpec>, SeedError> {
-    let raw = std::fs::read_to_string(path).map_err(|e| SeedError::Read { path: path.display().to_string(), source: e })?;
+    let raw =
+        std::fs::read_to_string(path).map_err(|e| SeedError::Read { path: path.display().to_string(), source: e })?;
     parse(&raw)
 }
 
@@ -130,11 +131,9 @@ pub fn parse(raw: &str) -> Result<Vec<DeviceSpec>, SeedError> {
     let seed: SeedFile = serde_saphyr::from_str(raw).map_err(|e| SeedError::Parse(e.to_string()))?;
     let mut specs = Vec::with_capacity(seed.devices.len());
     for d in seed.devices {
-        let patient = seed
-            .patients
-            .iter()
-            .find(|p| p.id == d.patient_id)
-            .ok_or_else(|| SeedError::Inconsistent(format!("device {} worn by unknown patient {}", d.id, d.patient_id)))?;
+        let patient = seed.patients.iter().find(|p| p.id == d.patient_id).ok_or_else(|| {
+            SeedError::Inconsistent(format!("device {} worn by unknown patient {}", d.id, d.patient_id))
+        })?;
         if patient.monitoring.device_id != d.id {
             return Err(SeedError::Inconsistent(format!("patient {} is not monitored by {}", patient.id, d.id)));
         }
