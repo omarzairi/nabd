@@ -26,7 +26,7 @@ generates:
         VitalObservation: ../domain/model.js#VitalObservationRecord
         Coverage: ../domain/model.js#CoverageView
         Device: ../domain/model.js#DeviceView
-        CareHistoryBucket: ../domain/care-history.js#CareHistoryBucket
+        CareHistoryBucket: ../domain/care-history.js#CareHistoryBucketRecord
         VitalsUpdate: ../domain/model.js#VitalsUpdateEvent
         PatientConnection: ../domain/model.js#PatientConnectionView
         PatientEdge: ../domain/model.js#PatientEdgeView
