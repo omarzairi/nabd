@@ -14,16 +14,6 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
-    rollupOptions: {
-      output: {
-        // Heavy, rarely-changing libraries get their own long-lived cache entries.
-        manualChunks: {
-          bpmn: ['bpmn-js'],
-          charts: ['uplot'],
-          auth: ['oidc-client-ts'],
-        },
-      },
-    },
   },
   test: {
     environment: 'jsdom',

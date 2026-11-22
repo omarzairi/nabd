@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 
 import { cleanup } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll } from 'vitest';
+import { afterAll, afterEach, beforeAll, vi } from 'vitest';
 
 import { server } from './server';
 
@@ -11,20 +11,18 @@ class ResizeObserverStub {
   unobserve(): void {}
   disconnect(): void {}
 }
-globalThis.ResizeObserver ??= ResizeObserverStub as unknown as typeof ResizeObserver;
-window.matchMedia ??= ((query: string) => ({
+vi.stubGlobal('ResizeObserver', ResizeObserverStub);
+vi.stubGlobal('matchMedia', (query: string) => ({
   matches: false,
   media: query,
   onchange: null,
   addEventListener: () => {},
   removeEventListener: () => {},
-  addListener: () => {},
-  removeListener: () => {},
   dispatchEvent: () => false,
-})) as typeof window.matchMedia;
-Element.prototype.scrollIntoView ??= () => {};
+}));
+Element.prototype.scrollIntoView = () => {};
 
-beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
 afterEach(() => {
   cleanup();
   server.resetHandlers();
