@@ -22,11 +22,18 @@ export default tseslint.config(
       '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: { attributes: false } }],
       // TanStack Router signals redirects and not-found states by throwing non-Error objects.
       '@typescript-eslint/only-throw-error': 'off',
+      // Labels that wrap their control (radio cards) carry their text one level deeper than the default.
+      'jsx-a11y/label-has-associated-control': ['error', { assert: 'either', depth: 3 }],
     },
   },
   {
-    files: ['scripts/**/*.mjs', '*.config.{js,ts}', 'codegen.ts'],
+    files: ['scripts/**/*.mjs', '*.config.js'],
     extends: [js.configs.recommended],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['*.config.ts', 'codegen.ts'],
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
     languageOptions: { globals: globals.node },
   },
 );
