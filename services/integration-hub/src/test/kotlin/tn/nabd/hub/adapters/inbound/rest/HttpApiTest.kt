@@ -219,6 +219,22 @@ class HttpApiTest : HttpApiTestBase() {
     }
 
     @Test
+    fun `a patient naming himself by reference cannot smuggle another insured's CNAM identifier`() {
+        cnam.enqueue(cnam.ok(Fixtures.wsdlExample("verifierDroitsCNAM-response.xml")))
+        // Own platform reference plus Fatma's CNAM identifier: the reference wins, the foreign identifier is discarded.
+        val mixed = eligibilityRequest.format(Fixtures.AHMED).replace(
+            """"reference":"Patient/${Fixtures.AHMED}"""",
+            """"reference":"Patient/${Fixtures.AHMED}","identifier":{"system":"https://nabd.tn/fhir/sid/cnam-identifiant-unique","value":"1987654302"}""",
+        )
+
+        val response = send("POST", "/fhir/CoverageEligibilityRequest/\$check", TestTokens.token("patient", patientId = Fixtures.AHMED), mixed)
+
+        assertThat(response.statusCode()).isEqualTo(200)
+        assertThat(cnam.requests).hasSize(1)
+        assertThat(cnam.lastBody()).contains("1987654301").doesNotContain("1987654302")
+    }
+
+    @Test
     fun `a technical failure of the CNAM is a 503 with Retry-After`() {
         cnam.fallback = MockResponse.Builder().code(503).body("Service Unavailable").build()
 
