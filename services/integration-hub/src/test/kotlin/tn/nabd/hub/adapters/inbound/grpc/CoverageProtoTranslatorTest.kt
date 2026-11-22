@@ -54,6 +54,17 @@ class CoverageProtoTranslatorTest {
         check("ALLERGY_SEVERITY", AllergySeverity.entries.toTypedArray(), Pb.AllergySeverity.values())
     }
 
+    @Test
+    fun `every domain value is mapped explicitly, both ways`() {
+        val all: List<Enum<*>> = CoverageStatus.entries + BillingStatus.entries + CarePathway.entries + ClosureReason.entries +
+            BeneficiaryRole.entries + PrestationType.entries + KeyLetter.entries + MedicineCategory.entries + ApciStatus.entries +
+            LineKind.entries + ComparisonOutcome.entries + Sex.entries + AllergySeverity.entries
+
+        assertThat(ProtoEnums.mappedDomainValues).containsExactlyInAnyOrderElementsOf(all)
+        all.forEach { value -> assertThat(ProtoEnums.domain(ProtoEnums.proto<ProtocolMessageEnum>(value))).isSameAs(value) }
+        assertThat(ProtoEnums.domain(Pb.PrestationType.PRESTATION_TYPE_UNSPECIFIED)).isNull()
+    }
+
     @ParameterizedTest
     @MethodSource("messages")
     fun `every field of the coverage API survives the translation`(message: BusinessMessage) {

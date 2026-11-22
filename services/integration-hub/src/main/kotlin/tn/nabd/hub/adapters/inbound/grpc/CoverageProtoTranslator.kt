@@ -45,7 +45,7 @@ import nabd.coverage.v1.CoverageOuterClass as Pb
 
 /**
  * Message Translator between the modern coverage API (`nabd.coverage.v1`, Protobuf) and the business messages.
- * Enumerations correspond one to one in declaration order: Protobuf number = domain ordinal + 1 (0 = UNSPECIFIED).
+ * Enumerations are mapped by the explicit table of [ProtoEnums] (`*_UNSPECIFIED` has no domain value).
  */
 object CoverageProtoTranslator {
 
@@ -105,8 +105,8 @@ object CoverageProtoTranslator {
         .setPatientId(request.patient.requirePatientId())
         .setCareDate(request.careDate.toString())
         .setProviderCode(request.providerCode)
-        .setPrestationType(Pb.PrestationType.forNumber(request.prestationType.ordinal + 1))
-        .setBeneficiaryRole(Pb.BeneficiaryRole.forNumber(request.beneficiary.role.ordinal + 1))
+        .setPrestationType(ProtoEnums.proto<Pb.PrestationType>(request.prestationType))
+        .setBeneficiaryRole(ProtoEnums.proto<Pb.BeneficiaryRole>(request.beneficiary.role))
         .setBeneficiaryRank(request.beneficiary.rank)
         .build()
 
@@ -114,17 +114,17 @@ object CoverageProtoTranslator {
         val coverage = Pb.Coverage.newBuilder()
             .setPatientId(result.patient.patientId ?: "")
             .setCnamIdentifier(if (result.status == CoverageStatus.UNKNOWN) "" else result.patient.cnamIdentifier ?: "")
-            .setStatus(Pb.CoverageStatus.forNumber(result.status.ordinal + 1))
+            .setStatus(ProtoEnums.proto<Pb.CoverageStatus>(result.status))
             .setOutsideCeiling(result.outsideCeiling)
             .setCheckedAt(timestamp(result.checkedAt))
-        result.closureReason?.let { coverage.closureReason = Pb.ClosureReason.forNumber(it.ordinal + 1) }
-        result.pathway?.let { coverage.pathway = Pb.CarePathway.forNumber(it.ordinal + 1) }
+        result.closureReason?.let { coverage.closureReason = ProtoEnums.proto<Pb.ClosureReason>(it) }
+        result.pathway?.let { coverage.pathway = ProtoEnums.proto<Pb.CarePathway>(it) }
         result.familyDoctorCode?.let { coverage.familyDoctorCode = it }
         result.cardValidUntil?.let { coverage.cardValidUntil = it.toString() }
         result.fiscalYear?.let { coverage.fiscalYear = it }
         result.ceiling?.let { coverage.ceiling = toProto(it) }
         result.activeApci.forEach { coverage.addActiveApci(toProto(it)) }
-        result.prestationType?.let { coverage.prestationType = Pb.PrestationType.forNumber(it.ordinal + 1) }
+        result.prestationType?.let { coverage.prestationType = ProtoEnums.proto<Pb.PrestationType>(it) }
         result.applicableRatePercent?.let { coverage.applicableRatePercent = it }
         return Pb.CheckCoverageResponse.newBuilder().setCoverage(coverage).build()
     }
@@ -207,8 +207,8 @@ object CoverageProtoTranslator {
                 Pb.CareAct.newBuilder()
                     .setActCode(act.actCode)
                     .setLabel(act.label ?: "")
-                    .setPrestationType(Pb.PrestationType.forNumber(act.prestationType.ordinal + 1))
-                    .setKeyLetter(Pb.KeyLetter.forNumber(act.keyLetter.ordinal + 1))
+                    .setPrestationType(ProtoEnums.proto<Pb.PrestationType>(act.prestationType))
+                    .setKeyLetter(ProtoEnums.proto<Pb.KeyLetter>(act.keyLetter))
                     .setCoefficient(act.coefficient.toDouble())
                     .setFeeMillimes(act.feeMillimes)
                     .setApciRelated(act.apciRelated),
@@ -237,16 +237,16 @@ object CoverageProtoTranslator {
             .setCnamShareMillimes(sheet.cnamShareMillimes)
             .setCopaymentMillimes(sheet.copaymentMillimes)
             .setOutsideCeiling(sheet.outsideCeiling)
-            .setBillingStatus(Pb.BillingStatus.forNumber(sheet.billingStatus.ordinal + 1))
+            .setBillingStatus(ProtoEnums.proto<Pb.BillingStatus>(sheet.billingStatus))
             .setSignatureVerified(sheet.signatureVerified)
         sheet.remainingAfterMillimes?.let { builder.remainingAfterMillimes = it }
         sheet.signedDocument?.let { builder.signedDocument = ByteString.copyFromUtf8(it) }
         sheet.lines.forEach { line ->
             builder.addLines(
                 Pb.Adjudication.newBuilder()
-                    .setKind(Pb.LineKind.forNumber(line.kind.ordinal + 1))
+                    .setKind(ProtoEnums.proto<Pb.LineKind>(line.kind))
                     .setCode(line.code)
-                    .setPrestationType(Pb.PrestationType.forNumber(line.prestationType.ordinal + 1))
+                    .setPrestationType(ProtoEnums.proto<Pb.PrestationType>(line.prestationType))
                     .setBilledMillimes(line.billedMillimes)
                     .setReimbursementBaseMillimes(line.reimbursementBaseMillimes)
                     .setRatePercent(line.ratePercent)
@@ -315,8 +315,8 @@ object CoverageProtoTranslator {
                     .setActDate(act.actDate.toString())
                     .setActCode(act.actCode)
                     .setLabel(act.label)
-                    .setPrestationType(Pb.PrestationType.forNumber(act.prestationType.ordinal + 1))
-                    .setKeyLetter(Pb.KeyLetter.forNumber(act.keyLetter.ordinal + 1))
+                    .setPrestationType(ProtoEnums.proto<Pb.PrestationType>(act.prestationType))
+                    .setKeyLetter(ProtoEnums.proto<Pb.KeyLetter>(act.keyLetter))
                     .setCoefficient(act.coefficient.toDouble())
                     .setProviderCode(act.providerCode)
                     .setIcd10Code(act.icd10Code ?: "")
@@ -343,7 +343,7 @@ object CoverageProtoTranslator {
                     .setCnamShareMillimes(sheet.cnamShareMillimes)
                     .setCopaymentMillimes(sheet.copaymentMillimes)
                     .setOutsideCeiling(sheet.outsideCeiling)
-                    .setBillingStatus(Pb.BillingStatus.forNumber(sheet.billingStatus.ordinal + 1))
+                    .setBillingStatus(ProtoEnums.proto<Pb.BillingStatus>(sheet.billingStatus))
                     .setRejectionReason(sheet.rejectionReason?.name ?: ""),
             )
         }
@@ -422,13 +422,13 @@ object CoverageProtoTranslator {
     private fun toProto(prestation: Prestation): Pb.Prestation {
         val builder = Pb.Prestation.newBuilder()
             .setLabel(prestation.label ?: "")
-            .setPrestationType(Pb.PrestationType.forNumber(prestation.prestationType.ordinal + 1))
+            .setPrestationType(ProtoEnums.proto<Pb.PrestationType>(prestation.prestationType))
             .setBilledMillimes(prestation.billedMillimes)
             .setApciRelated(prestation.apciRelated)
         when (val item = prestation.item) {
             is PrestationItem.Act -> builder.setAct(
                 Pb.Prestation.ActItem.newBuilder()
-                    .setKeyLetter(Pb.KeyLetter.forNumber(item.keyLetter.ordinal + 1))
+                    .setKeyLetter(ProtoEnums.proto<Pb.KeyLetter>(item.keyLetter))
                     .setCoefficient(item.coefficient.toDouble()),
             )
             is PrestationItem.Medicine -> builder.setMedicine(
@@ -440,17 +440,17 @@ object CoverageProtoTranslator {
 
     fun toProto(comparison: Comparison): Pb.ComparePrestationsResponse = Pb.ComparePrestationsResponse.newBuilder()
         .setPatientId(comparison.patient.requirePatientId())
-        .setPathway(Pb.CarePathway.forNumber(comparison.pathway.ordinal + 1))
+        .setPathway(ProtoEnums.proto<Pb.CarePathway>(comparison.pathway))
         .setGuaranteeA(toProto(comparison.a))
         .setGuaranteeB(toProto(comparison.b))
         .setCnamShareDeltaMillimes(comparison.cnamShareDeltaMillimes)
         .setOutOfPocketDeltaMillimes(comparison.outOfPocketDeltaMillimes)
-        .setMoreAdvantageous(Pb.ComparisonOutcome.forNumber(comparison.moreAdvantageous.ordinal + 1))
+        .setMoreAdvantageous(ProtoEnums.proto<Pb.ComparisonOutcome>(comparison.moreAdvantageous))
         .build()
 
     private fun toProto(guarantee: Guarantee): Pb.Guarantee = Pb.Guarantee.newBuilder()
         .setLabel(guarantee.label ?: "")
-        .setPrestationType(Pb.PrestationType.forNumber(guarantee.prestationType.ordinal + 1))
+        .setPrestationType(ProtoEnums.proto<Pb.PrestationType>(guarantee.prestationType))
         .setBilledMillimes(guarantee.billedMillimes)
         .setRatePercent(guarantee.ratePercent)
         .setReimbursementBaseMillimes(guarantee.reimbursementBaseMillimes)
@@ -494,7 +494,7 @@ object CoverageProtoTranslator {
             .setFamilyName(record.familyName)
             .setGivenName(record.givenName)
             .setBirthDate(record.birthDate.toString())
-            .setSex(Pb.Sex.forNumber(record.sex.ordinal + 1))
+            .setSex(ProtoEnums.proto<Pb.Sex>(record.sex))
             .setBloodGroup(record.bloodGroup ?: "")
             .setUpdatedAt(timestamp(record.updatedAt))
             .setCertification(toProto(record.certification))
@@ -512,7 +512,7 @@ object CoverageProtoTranslator {
                 Pb.Allergy.newBuilder()
                     .setSubstance(allergy.substance)
                     .setReaction(allergy.reaction ?: "")
-                    .setSeverity(Pb.AllergySeverity.forNumber(allergy.severity.ordinal + 1)),
+                    .setSeverity(ProtoEnums.proto<Pb.AllergySeverity>(allergy.severity)),
             )
         }
         record.treatments.forEach { treatment ->
@@ -522,7 +522,7 @@ object CoverageProtoTranslator {
                     .setBrandName(treatment.brandName)
                     .setDci(treatment.dci)
                     .setAtcCode(treatment.atcCode ?: "")
-                    .setCategory(Pb.MedicineCategory.forNumber(treatment.category.ordinal + 1))
+                    .setCategory(ProtoEnums.proto<Pb.MedicineCategory>(treatment.category))
                     .setDosage(treatment.dosage)
                     .setSince(treatment.since.toString()),
             )
@@ -580,7 +580,7 @@ object CoverageProtoTranslator {
         .setIcd10Code(decision.icd10Code)
         .setStartDate(decision.startDate.toString())
         .setDurationMonths(decision.durationMonths)
-        .setStatus(Pb.ApciStatus.forNumber(decision.status.ordinal + 1))
+        .setStatus(ProtoEnums.proto<Pb.ApciStatus>(decision.status))
         .setTreatingDoctorCode(decision.treatingDoctorCode)
         .build()
 
@@ -626,7 +626,7 @@ object CoverageProtoTranslator {
         } catch (e: IllegalArgumentException) {
             throw UntranslatableMessageException("Valeur d'énumération inconnue pour ${D::class.simpleName}.", e)
         }
-        return if (number == 0) null else enumValues<D>().getOrNull(number - 1)
+        return if (number == 0) null else ProtoEnums.domain(value) as? D
     }
 
     private inline fun <reified D : Enum<D>> required(value: ProtocolMessageEnum, field: String): D =
