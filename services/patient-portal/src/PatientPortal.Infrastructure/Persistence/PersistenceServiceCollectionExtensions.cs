@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using PatientPortal.Domain.Application;
 
 namespace PatientPortal.Infrastructure.Persistence;
@@ -31,8 +32,25 @@ public sealed record DatabaseSettings(DatabaseProvider Provider, string Connecti
             configuration.GetConnectionString("Portal") ?? DefaultConnectionString);
     }
 
+    /// <summary>Name of the only environment allowed to run on SQLite (in-process tests, contract tests).</summary>
+    public const string TestingEnvironment = "Testing";
+
     public bool IsInMemorySqlite =>
         Provider == DatabaseProvider.Sqlite && ConnectionString.Contains("Mode=Memory", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Startup check: SQLite has no migrations, no row-level locking and serialises writers, so the concurrency
+    /// guarantees of the portal hold only on PostgreSQL. A misconfigured deployment fails fast instead of running on it.
+    /// </summary>
+    public void EnsureAllowedIn(IHostEnvironment environment)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        if (Provider == DatabaseProvider.Sqlite && !environment.IsEnvironment(TestingEnvironment))
+        {
+            throw new InvalidOperationException(
+                $"Database:Provider=Sqlite is only allowed in the {TestingEnvironment} environment (current: {environment.EnvironmentName}).");
+        }
+    }
 }
 
 /// <summary>A shared in-memory SQLite database lives as long as one connection is open: this one lives with the app.</summary>

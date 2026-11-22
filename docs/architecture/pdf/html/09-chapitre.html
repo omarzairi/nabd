@@ -101,7 +101,7 @@ body.cover-page { background: var(--accent); }
 </tr>
 <tr>
 <td><code>apps</code></td>
-<td><code>cnam-soap</code>, <code>integration-hub</code> 512 Mo ; <code>patient-portal</code>, <code>clinical-dashboard</code>, <code>ai-copilot</code>, <code>mcp-server</code> 256 Mo ; <code>telemetry</code>, <code>care-orchestrator</code> 128 Mo ; <code>device-simulator</code>, <code>web</code> 64 Mo</td>
+<td><code>cnam-soap</code>, <code>integration-hub</code> 512 Mo ; <code>ai-copilot</code> 320 Mo ; <code>patient-portal</code>, <code>clinical-dashboard</code>, <code>mcp-server</code> 256 Mo ; <code>telemetry</code>, <code>care-orchestrator</code> 128 Mo ; <code>device-simulator</code>, <code>web</code> 64 Mo ; <code>cnam-signing-init</code> (ponctuel)</td>
 <td>≈ 2,5 Go</td>
 </tr>
 <tr>
@@ -129,7 +129,7 @@ body.cover-page { background: var(--accent); }
 </thead>
 <tbody><tr>
 <td><code>http://localhost:8000</code></td>
-<td><strong>Passerelle</strong> : client Web, API, Keycloak (<code>/auth</code>), MCP (<code>/mcp</code>) — seul port publié sur toutes les interfaces</td>
+<td><strong>Passerelle</strong> : client Web, API, Keycloak (<code>/auth</code>), MCP (<code>/mcp</code>) — liée à <code>127.0.0.1</code> par défaut ; <code>GATEWAY_BIND=0.0.0.0</code> dans <code>.env</code> l&#39;expose au réseau local (démonstration sur un autre poste)</td>
 </tr>
 <tr>
 <td><code>http://localhost:8233</code></td>
@@ -154,6 +154,13 @@ body.cover-page { background: var(--accent); }
 <p>Chaque service applicatif a un <code>Dockerfile</code> multi-étapes (contexte = racine du dépôt, pour lire <code>contracts/</code>),
 tourne en utilisateur <strong>non root</strong> avec <code>cap_drop: [ALL]</code> et <code>no-new-privileges</code>, et n&#39;est joignable que par la
 passerelle. Les dépendances de démarrage utilisent <code>depends_on: condition: service_healthy</code>.</p>
+<p>La clé de signature des feuilles de soins (WS-Security) est générée une seule fois par le service ponctuel
+<code>cnam-signing-init</code> dans le volume <code>cnam-signing</code> (magasin PKCS#12 RSA-3072 et son certificat PEM) ; <code>cnam-soap</code> et
+<code>integration-hub</code> le montent en lecture seule et attendent sa fin (<code>service_completed_successfully</code>). Les variables
+ajoutées à l&#39;intégration (<code>SEED_DATA_PATH</code>, <code>LOG_LEVEL</code>, <code>PSEUDONYM_SALT</code>, <code>CNAM_SIGNING_*</code>, <code>NABD_*</code> du client Web…)
+sont décrites dans <code>deploy/compose/README.md</code> ; les secrets (<code>PSEUDONYM_SALT</code>, <code>CNAM_SIGNING_KEYSTORE_PASSWORD</code>) se
+remplacent dans <code>.env</code>. Sur une pile déjà lancée avant ces changements, les volumes <code>cnam-signing</code> et <code>kafka-data</code>
+sont à recréer (nouvel identifiant de cluster KRaft).</p>
 <p><strong>Évolution vers Kubernetes (non réalisée).</strong> Les services sont déjà sans état, configurés par l&#39;environnement et
 dotés de sondes distinctes de vivacité et de disponibilité : ils se déploient tels quels. Resteraient à faire :
 remplacer le serveur de développement Temporal par un cluster avec une base dédiée, Kafka à trois courtiers,

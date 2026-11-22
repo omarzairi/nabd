@@ -79,6 +79,7 @@ public static class PortalApi
     {
         ArgumentNullException.ThrowIfNull(app);
         app.Services.GetRequiredService<AuthSettings>().EnsureAllowedIn(app.Environment);
+        app.Services.GetRequiredService<DatabaseSettings>().EnsureAllowedIn(app.Environment);
         _ = app.Services.GetRequiredService<ContractSchemas>();
         var seed = app.Services.GetRequiredService<SeedReference>();
         if (seed.Document is null)

@@ -96,7 +96,7 @@ ou sans réseau, un repli par règles prend le relais. »
 ### 9:00 – 10:00 · Qualité, limites, conclusion
 
 **Dire.** « Les contrats ont été écrits avant le code : c'est ce qui a permis de développer neuf services en
-parallèle. Chacun se teste sans infrastructure — 1 264 tests au total. Chaque décision est consignée dans un ADR
+parallèle. Chacun se teste sans infrastructure — 1 294 tests au total. Chaque décision est consignée dans un ADR
 avec ses alternatives et ses sources. »
 
 **Dire aussi, sans attendre la question.** « Nos limites sont écrites dans le dossier : une seule instance
@@ -104,7 +104,8 @@ PostgreSQL, un seul nœud Kafka, un serveur Temporal de développement — c'est
 production. La CNAM et les capteurs sont simulés. »
 
 Si la pile n'a pas été validée de bout en bout en conteneurs avant la soutenance, le dire tel quel : les tests
-d'intégration sur infrastructure réelle sont écrits, pas encore exécutés.
+d'intégration sur infrastructure réelle, les scénarios Playwright, les tests de charge k6 et l'intégration continue
+sont écrits, pas encore exécutés.
 
 ## Arguments par décision
 

@@ -19,7 +19,7 @@ Trois barrières, de la moins chère à la plus forte :
 2. **Identifiant de workflow = `alertId`**, politique de conflit `FAIL` et politique de réutilisation
    `REJECT_DUPLICATE` : Temporal refuse tout second démarrage, que le premier soit en cours ou terminé. Le
    consommateur traite « déjà démarré » comme un succès. C'est la garantie durable.
-3. **Clés d'idempotence dérivées de l'identité du workflow** : `Idempotency-Key = {workflowId}:{étape}` pour les
+3. **Clés d'idempotence dérivées de l'identité du workflow** : `Idempotency-Key = {interventionId}:ambulance-dispatch` ou `{interventionId}:emergency-appointment` (interventionId = workflowId = alertId) pour les
    `POST` du portail, `idempotency_key = workflowId` pour `IssueCareSheet`, `ce_id` = UUIDv5 de
    (intervention, type, séquence) pour les événements. Fonctions pures : un réessai rejoue la même clé.
 

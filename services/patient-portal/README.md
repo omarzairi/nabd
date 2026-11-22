@@ -81,7 +81,7 @@ autre corps, et `400` pour un curseur opaque fabriqué (ST202).
 |---|---|---|
 | `ASPNETCORE_URLS` | `http://+:8083` | Adresse d'écoute (compose : `http://+:8083`). |
 | `ConnectionStrings__Portal` | `Host=localhost;Port=5432;Database=portal;Username=portal` | Base PostgreSQL (compose : mot de passe `PORTAL_DB_PASSWORD`). |
-| `Database__Provider` | `Postgres` | `Postgres` ou `Sqlite` (tests / environnement `Testing`). |
+| `Database__Provider` | `Postgres` | `Postgres` ou `Sqlite` — `Sqlite` est refusé au démarrage hors de l'environnement `Testing`. |
 | `KAFKA_BOOTSTRAP` | `localhost:9094` | Courtier Kafka (compose : `kafka:9092`). |
 | `KEYCLOAK_ISSUER` | `http://localhost:8000/auth/realms/nabd` | Émetteur attendu des jetons. |
 | `KEYCLOAK_JWKS_URL` | `http://localhost:8000/auth/realms/nabd/protocol/openid-connect/certs` | Clés de signature (compose : réseau interne). |
@@ -90,7 +90,7 @@ autre corps, et `400` pour un curseur opaque fabriqué (ST202).
 | `OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_SDK_DISABLED`… | — | OpenTelemetry standard ; collecteur absent = télémétrie perdue, jamais d'erreur. |
 | `Portal__Emergency__AllowedClients` | `svc-orchestrator` | Comptes de service admis sur `/emergency/*` (liste séparée par des virgules). |
 | `Portal__Emergency__SlotSearchWindowMinutes` | `60` | Fenêtre de recherche d'un créneau d'urgence avant création à la volée. |
-| `Portal__Outbox__Enabled` / `__BatchSize` / `__PollIntervalMilliseconds` / `__MaxBackoffSeconds` | `true` / `50` / `500` / `60` | Relais de l'outbox. |
+| `Portal__Outbox__Enabled` / `__BatchSize` / `__PollIntervalMilliseconds` / `__MaxBackoffSeconds` / `__MaxAttempts` / `__PublishedRetentionHours` | `true` / `50` / `500` / `60` / `10` / `168` | Relais de l'outbox (ordre garanti par clé patientId : un message en échec ne bloque que les événements de son patient ; après `MaxAttempts` échecs il est mis de côté — `parked_at` — pour un opérateur) et purge horaire des lignes publiées au-delà de la rétention. `Enabled=false` coupe relais et purge. |
 | `Portal__Ambulance__SimulateMissions` / `__OnSceneMinutes` / `__TickSeconds` | `true` / `20` / `30` | Progression simulée des missions (la flotte fictive libère ses ambulances). |
 | `Auth__TestSigningKey` | — | **Uniquement** en environnement `Testing` (décision R4) ; le service refuse de démarrer sinon. |
 

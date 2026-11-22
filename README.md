@@ -76,7 +76,9 @@ fonctionne hors ligne.
 
 > **État au 2026-11-22.** Chaque service est vérifié par ses tests locaux, mais la pile complète n'a pas encore été
 > lancée en conteneurs pendant la réalisation. Le premier `up apps` est donc aussi la première construction des
-> images : voir « Risques et dette technique » dans [`docs/architecture/arc42.md`](docs/architecture/arc42.md#11-risques-et-dette-technique).
+> images. Les scénarios de bout en bout (Playwright), les tests de charge (k6) et l'intégration continue (GitHub
+> Actions) sont écrits et vérifiés statiquement, pas encore exécutés : voir « Risques et dette technique » dans
+> [`docs/architecture/arc42.md`](docs/architecture/arc42.md#11-risques-et-dette-technique).
 
 ## Scénario de démonstration pour le jury
 
@@ -160,16 +162,27 @@ Depuis le dossier du service :
 |---|---|---|
 | `contracts` | `npm run validate` | 8 contrôles |
 | `cnam-soap` | `./mvnw verify` | 165 |
-| `patient-portal` | `dotnet test` | 185 |
-| `telemetry` | `go test ./...` | 89 |
+| `patient-portal` | `dotnet test` | 199 |
+| `telemetry` | `go test ./...` | 90 |
 | `device-simulator` | `cargo test` | 35 |
 | `integration-hub` | `./gradlew test` | 205 |
 | `care-orchestrator` | `go test ./...` | 136 |
-| `clinical-dashboard` | `npm test` | 144 |
+| `clinical-dashboard` | `npm test` | 153 |
 | `ai-copilot` | `uv run pytest` | 132 |
 | `mcp-server` | `uv run pytest` | 38 |
-| `web` | `npm test` | 135 |
+| `web` | `npm test` | 141 |
+| **Total** | | **1 294** |
 
 Les tests d'intégration sur PostgreSQL, Kafka et Keycloak réels sont écrits et étiquetés (`integration`) ; ils
 s'exécutent en phase conteneurs. Les versions d'outils requises et les commandes exactes sont dans le README de
 chaque service.
+
+**Bout en bout, charge et intégration continue** — écrits, à exécuter sur la pile démarrée :
+
+| Dossier | Contenu | Vérifié sans conteneur |
+|---|---|---|
+| [`tests/e2e/`](tests/e2e) | Playwright : événement cardiaque d'Ahmed de bout en bout (fiche, étape BPMN, acquittement, feuille de soins), droits fermés de Salma (« À régulariser »), réservation depuis le portail patient | `npx playwright test --list` (3 scénarios), `npm run typecheck` |
+| [`tests/load/`](tests/load) | k6 : 200 capteurs en flux gRPC bidirectionnel pendant 2 min, prise de rendez-vous REST | syntaxe des scripts |
+| [`.github/workflows/`](.github/workflows) | Un workflow par composant (lint, tests, construction de l'image), déclenché par chemin sur `push` et `pull_request` ; `e2e.yml` démarre la pile Compose et lance Playwright à la demande (`workflow_dispatch`) ; actions épinglées par SHA | YAML et épinglage contrôlés |
+
+Le mode d'emploi détaillé est dans [`tests/README.md`](tests/README.md).
