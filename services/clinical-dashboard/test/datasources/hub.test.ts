@@ -113,6 +113,11 @@ describe('HubFhirAdapter (REST/FHIR of integration-hub)', () => {
     });
   });
 
+  it('reads an empty searchset without entry as no care sheet', async () => {
+    const { adapter } = hub(() => Response.json({ resourceType: 'Bundle', type: 'searchset', total: 0 }));
+    expect(await adapter.searchCareSheets(MOHAMED, '2026-01-01', '2026-11-17')).toEqual([]);
+  });
+
   it('reports the hub unavailable on 503 (CNAM unreachable or circuit open)', async () => {
     const { adapter } = hub(() => new Response('{}', { status: 503, headers: { 'retry-after': '5' } }));
     await expect(adapter.checkCoverages([FATMA])).rejects.toBeInstanceOf(UpstreamUnavailableError);

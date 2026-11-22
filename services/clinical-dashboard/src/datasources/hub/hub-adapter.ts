@@ -68,7 +68,7 @@ export function toCoverageCheck(response: EligibilityResponse): CoverageCheck {
 }
 
 export function toCareSheets(bundle: EobBundle): CareSheetRecord[] {
-  return bundle.entry.map(({ resource }) => {
+  return (bundle.entry ?? []).map(({ resource }) => {
     const total = (code: string) =>
       BigInt(toMillimes(resource.total?.find((t) => codes(t.category).includes(code))?.amount.value ?? 0));
     return {
