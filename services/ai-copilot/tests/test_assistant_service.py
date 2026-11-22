@@ -47,7 +47,7 @@ class ScriptedConversation:
 
     async def step(self) -> AssistantStep:
         step = self._steps.pop(0)
-        if isinstance(step, Exception):
+        if isinstance(step, BaseException):
             raise step
         return step
 

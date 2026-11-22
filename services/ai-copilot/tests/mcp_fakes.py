@@ -11,7 +11,7 @@ from mcp import Client
 from mcp.server.mcpserver import MCPServer
 from mcp_types import CallToolResult, TextContent
 
-from app.assistant.mcp_client import McpClientGateway
+from app.assistant.mcp_client import McpClientGateway, _single_leaf
 from app.assistant.ports import McpToolGateway
 from tests.conftest import AHMED_ID
 
@@ -103,8 +103,14 @@ class InProcessMcpFactory:
     @asynccontextmanager
     async def open(self, access_token: str) -> AsyncIterator[McpToolGateway]:
         self.tokens.append(access_token)
-        async with Client(self._server) as client:
-            yield McpClientGateway(client)
+        try:
+            async with Client(self._server) as client:
+                yield McpClientGateway(client)
+        except BaseExceptionGroup as group:  # like HttpMcpSessionFactory: surface the single underlying failure
+            leaf = _single_leaf(group)
+            if isinstance(leaf, Exception) and not isinstance(leaf, BaseExceptionGroup):
+                raise leaf from group
+            raise
 
 
 class FakeExchanger:
