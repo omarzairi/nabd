@@ -185,6 +185,10 @@ function Get-ExpectedTopics {
 
 function Invoke-Verify {
     if (-not (Test-Path $EnvFile)) { throw 'deploy\compose\.env missing: run scripts\dev.ps1 init' }
+    # Windows PowerShell 5.1 turns every stderr line of a redirected native command (`docker inspect` on a missing
+    # container, `2>$null`) into an ErrorRecord, which the script-wide 'Stop' makes terminating: the verifier would
+    # crash on the first absent container instead of reporting a failed check. Function scope only.
+    $ErrorActionPreference = 'Continue'
     $orchestratorSecret = Get-EnvValue 'SVC_ORCHESTRATOR_CLIENT_SECRET'
     $mcpSecret = Get-EnvValue 'SVC_MCP_CLIENT_SECRET'
     $aiSecret = Get-EnvValue 'SVC_AI_CLIENT_SECRET'
