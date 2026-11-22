@@ -9,3 +9,4 @@ web/dist/
 web/coverage/
 web/public/emergency-care.bpmn
 **/*.tsbuildinfo
+web/nginx/*.test.ts

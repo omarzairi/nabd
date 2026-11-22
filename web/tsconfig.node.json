@@ -12,5 +12,5 @@
     "strict": true,
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "vitest.int.config.ts", "codegen.ts"]
+  "include": ["vite.config.ts", "vitest.int.config.ts", "codegen.ts", "nginx/**/*.test.ts"]
 }

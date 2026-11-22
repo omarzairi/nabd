@@ -19,7 +19,7 @@ export default defineConfig({
     environment: 'jsdom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'nginx/**/*.test.ts'],
     // Suites that need the running platform (gateway, Keycloak) are deferred to the container phase.
     exclude: ['src/**/*.int.test.{ts,tsx}', 'node_modules/**'],
     css: false,
