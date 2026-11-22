@@ -105,14 +105,12 @@ def build_container(settings: Settings) -> Container:
     primary = build_primary_llm(settings)
     pseudonymizer = load_pseudonymizer(settings)
     rules = RulesAdapter()
-    # One circuit for the model: briefings and the assistant share the same upstream.
-    breaker = CircuitBreaker(failure_threshold=3, reset_after_seconds=30.0)
     briefing_service = BriefingService(
         pseudonymizer=pseudonymizer,
         primary=primary,
         rules=rules,
         deadline_seconds=settings.llm_timeout_seconds,
-        breaker=breaker,
+        breaker=CircuitBreaker(failure_threshold=3, reset_after_seconds=30.0),
     )
     exchanger = KeycloakTokenExchanger(
         token_url=settings.keycloak_token_url,
@@ -128,7 +126,8 @@ def build_container(settings: Settings) -> Container:
         mcp=HttpMcpSessionFactory(settings.mcp_server_url),
         store=InMemoryConversationStore(),
         pseudonymizer=pseudonymizer,
-        breaker=breaker,
+        # Own circuit: assistant failures (long tool loops) must not cut emergency briefings off the model.
+        breaker=CircuitBreaker(failure_threshold=3, reset_after_seconds=30.0),
         step_timeout_seconds=settings.llm_timeout_seconds,
         deadline_seconds=settings.assistant_timeout_seconds,
     )

@@ -107,6 +107,10 @@ class AssistantService:
         self._deadline = deadline_seconds
         self._max_rounds = max_tool_rounds
 
+    @property
+    def breaker(self) -> CircuitBreaker:
+        return self._breaker
+
     async def reply(self, principal: Principal, request: AssistantMessageRequest) -> AssistantMessageResponse:
         if principal.patient_id is None:
             raise PatientContextMissingError

@@ -31,6 +31,7 @@ class CircuitBreaker:
         self._clock = clock
         self._failures = 0
         self._opened_at: float | None = None
+        self._trial_in_flight = False
         self._lock = threading.Lock()
 
     @property
@@ -46,16 +47,25 @@ class CircuitBreaker:
         return CircuitState.OPEN
 
     def allow(self) -> bool:
+        """Closed: always. Open: never. Half-open: exactly one trial call until its outcome is recorded."""
         with self._lock:
-            return self._state() is not CircuitState.OPEN
+            state = self._state()
+            if state is CircuitState.CLOSED:
+                return True
+            if state is CircuitState.HALF_OPEN and not self._trial_in_flight:
+                self._trial_in_flight = True
+                return True
+            return False
 
     def record_success(self) -> None:
         with self._lock:
             self._failures = 0
             self._opened_at = None
+            self._trial_in_flight = False
 
     def record_failure(self) -> None:
         with self._lock:
             self._failures += 1
             if self._state() is CircuitState.HALF_OPEN or self._failures >= self._threshold:
                 self._opened_at = self._clock()
+            self._trial_in_flight = False
