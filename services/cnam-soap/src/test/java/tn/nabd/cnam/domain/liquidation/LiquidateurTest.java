@@ -28,6 +28,10 @@ import tn.nabd.cnam.domain.model.EtatPlafond;
 import tn.nabd.cnam.domain.model.LettreCle;
 import tn.nabd.cnam.domain.model.StatutFeuille;
 import tn.nabd.cnam.domain.model.TypePrestation;
+import tn.nabd.cnam.domain.model.Prestataire;
+import tn.nabd.cnam.domain.model.SecteurPrestataire;
+import tn.nabd.cnam.domain.model.TypePrestataire;
+import tn.nabd.cnam.domain.referentiel.Referentiel;
 
 class LiquidateurTest {
 
@@ -243,6 +247,21 @@ class LiquidateurTest {
             // APCI n°11 de Fatma : accès direct au médecin traitant (pneumologue)
             assertThat(liquider(FeuilleBuilder.pour(FATMA).chez(DR_CHAABANE_PNEUMOLOGUE).acteApci("CS").build())
                     .statut()).isEqualTo(StatutFeuille.ACCEPTEE);
+        }
+
+        @Test
+        void medecin_sans_specialite_renseignee_ne_fait_pas_echouer_la_regle() {
+            Referentiel seed = SeedFixture.referentiel();
+            java.util.Map<String, Prestataire> prestataires = new java.util.HashMap<>(seed.prestataires());
+            prestataires.put("CNV-MED-0042", new Prestataire("CNV-MED-0042", TypePrestataire.MEDECIN,
+                    "Dr Sans Spécialité", SecteurPrestataire.PRIVE, null, true));
+            Referentiel referentiel = new Referentiel(seed.taux(), seed.tauxApci(), seed.typesHorsPlafond(),
+                    seed.filieresPlafonnees(), seed.plafonds(), seed.delaiDepotRemboursement(), seed.delaiTiersPayant(),
+                    seed.valeursLettres(), seed.tranchesKe(), seed.valeurKeAuDela90(), seed.actes(), seed.libellesApci(),
+                    seed.medicaments(), prestataires);
+            Assure fatma = SeedFixture.assure(FATMA);
+            assertRejet(new Liquidateur(referentiel).liquider(FeuilleBuilder.pour(FATMA).chez("CNV-MED-0042")
+                    .acte("CS").build(), fatma, plafondDuJeu(fatma)), CodeErreur.MEDECIN_FAMILLE_REQUIS);
         }
 
         @Test

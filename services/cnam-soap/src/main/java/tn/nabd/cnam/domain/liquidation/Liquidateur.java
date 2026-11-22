@@ -169,7 +169,7 @@ public final class Liquidateur {
         if (assure.filiere() != Filiere.PRIVEE || feuille.urgence() || feuille.orienteParMedecinFamille()
                 || prestataire.type() != TypePrestataire.MEDECIN
                 || prestataire.codeConventionnel().equals(assure.codeMedecinFamille())
-                || SPECIALITES_ACCES_DIRECT.contains(prestataire.specialite())) {
+                || (prestataire.specialite() != null && SPECIALITES_ACCES_DIRECT.contains(prestataire.specialite()))) {
             return Optional.empty();
         }
         boolean ligneHorsParcours = feuille.actes().stream()
