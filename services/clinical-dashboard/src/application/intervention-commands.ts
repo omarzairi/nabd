@@ -7,7 +7,14 @@ import {
   type SheetPublication,
 } from '../domain/intervention.js';
 import type { InterventionRecord } from '../domain/model.js';
+import { correlationId } from '../observability/context.js';
 import type { ChangeNotifier, Clock, CommandPublisher, ReadModelRepository } from './ports.js';
+
+type WarnLogger = { warn(details: Record<string, unknown>, message: string): void };
+
+/** Request id (x-correlation-id, reused by a client retry) completing the command idempotency key. */
+const requestKey = (interventionId: string, command: string, actor: string) =>
+  `${interventionId}|${command}|${actor}|${correlationId() ?? 'no-request-id'}`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_TEXT = 1000;
@@ -27,7 +34,18 @@ export class InterventionCommands {
     private readonly publisher: CommandPublisher,
     private readonly notifier: ChangeNotifier,
     private readonly clock: Clock,
+    private readonly logger?: WarnLogger,
   ) {}
+
+  /** The command is out: the local trace is best-effort (the orchestrator's events bring the state back anyway). */
+  private async trace(intervention: InterventionRecord, change: (current: InterventionRecord) => InterventionRecord) {
+    try {
+      return await this.update(intervention.id, change);
+    } catch (error) {
+      this.logger?.warn({ err: error, interventionId: intervention.id }, 'local trace of a published command not recorded');
+      return change(intervention);
+    }
+  }
 
   private async openIntervention(id: string): Promise<InterventionRecord> {
     const [intervention] = await this.repository.getInterventions([id]);
@@ -60,6 +78,7 @@ export class InterventionCommands {
     const at = this.clock.now().toISOString();
     await this.publisher.publish({
       type: 'tn.nabd.care.intervention.acknowledge.v1',
+      idempotencyKey: requestKey(intervention.id, 'acknowledge', actor),
       patientId: intervention.patientId,
       correlationId: intervention.alertId,
       data: {
@@ -70,7 +89,7 @@ export class InterventionCommands {
         acknowledgedAt: at,
       },
     });
-    return this.update(interventionId, (current) => recordAcknowledgement(current, { by: actor, note: text, at }));
+    return this.trace(intervention, (current) => recordAcknowledgement(current, { by: actor, note: text, at }));
   }
 
   /** `Mutation.markFalseAlarm` → command `intervention.false-alarm` (the saga runs the compensations). */
@@ -81,6 +100,7 @@ export class InterventionCommands {
     const intervention = await this.openIntervention(interventionId);
     await this.publisher.publish({
       type: 'tn.nabd.care.intervention.false-alarm.v1',
+      idempotencyKey: requestKey(intervention.id, 'false-alarm', actor),
       patientId: intervention.patientId,
       correlationId: intervention.alertId,
       data: {
@@ -91,7 +111,7 @@ export class InterventionCommands {
         declaredAt: this.clock.now().toISOString(),
       },
     });
-    return this.update(interventionId, (current) => recordFalseAlarm(current, text));
+    return this.trace(intervention, (current) => recordFalseAlarm(current, text));
   }
 
   /** `Mutation.publishInterventionSheet` (orchestrator only): idempotent on interventionId. */

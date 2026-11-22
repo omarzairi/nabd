@@ -141,6 +141,11 @@ export type CareCommandType = 'tn.nabd.care.intervention.acknowledge.v1' | 'tn.n
 
 export interface CareCommand {
   type: CareCommandType;
+  /**
+   * (interventionId, command, actor, request id): the CloudEvents `ce_id` is derived from it, so a retried command
+   * keeps its id and the orchestrator (Idempotent Consumer on `ce_id`) applies it once.
+   */
+  idempotencyKey: string;
   patientId: string;
   /** Chain of the alert: the alertId. */
   correlationId: string;

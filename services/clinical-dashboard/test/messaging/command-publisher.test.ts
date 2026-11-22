@@ -6,7 +6,7 @@ import { EventSchemaValidator } from '../../src/messaging/schema-validator.js';
 import { AHMED } from '../fixtures.js';
 
 const SCHEMAS_DIR = fileURLToPath(new URL('../../../../contracts/jsonschema/', import.meta.url));
-const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/;
 
 let validator: EventSchemaValidator;
@@ -23,6 +23,7 @@ describe('KafkaCommandPublisher (nabd.care.commands.v1)', () => {
     const publisher = new KafkaCommandPublisher(sender, validator, clock);
     await publisher.publish({
       type: 'tn.nabd.care.intervention.false-alarm.v1',
+      idempotencyKey: 'i1|false-alarm|dr.dridi|req-1',
       patientId: AHMED,
       correlationId: '0190a000-0000-7000-8005-000000000001',
       data: {
@@ -37,7 +38,7 @@ describe('KafkaCommandPublisher (nabd.care.commands.v1)', () => {
     const [record] = sent;
     expect(record?.topic).toBe('nabd.care.commands.v1');
     expect(record?.key).toBe(AHMED);
-    expect(record?.headers.ce_id).toMatch(UUID_V7);
+    expect(record?.headers.ce_id).toMatch(UUID);
     expect(record?.headers.traceparent).toMatch(TRACEPARENT);
     expect(record?.headers).toMatchObject({
       ce_type: 'tn.nabd.care.intervention.false-alarm.v1',
@@ -47,11 +48,35 @@ describe('KafkaCommandPublisher (nabd.care.commands.v1)', () => {
     });
   });
 
+  it('derives the ce_id from the idempotency key: a retried command keeps its id', async () => {
+    const publisher = new KafkaCommandPublisher(sender, validator, clock);
+    const command = (key: string) => ({
+      type: 'tn.nabd.care.intervention.acknowledge.v1' as const,
+      idempotencyKey: key,
+      patientId: AHMED,
+      correlationId: '0190a000-0000-7000-8005-000000000001',
+      data: {
+        interventionId: '0190a000-0000-7000-8005-000000000001',
+        patientId: AHMED,
+        acknowledgedBy: 'dr.belhadj',
+        acknowledgedAt: '2026-11-17T10:22:05Z',
+      },
+    });
+    sent.length = 0;
+    await publisher.publish(command('i1|acknowledge|dr.belhadj|req-7'));
+    await publisher.publish(command('i1|acknowledge|dr.belhadj|req-7'));
+    await publisher.publish(command('i1|acknowledge|dr.belhadj|req-8'));
+    const [first, retried, other] = sent.map((r) => r.headers.ce_id);
+    expect(retried).toBe(first);
+    expect(other).not.toBe(first);
+  });
+
   it('refuses to emit a command that breaks its contract', async () => {
     const publisher = new KafkaCommandPublisher(sender, validator, clock);
     await expect(
       publisher.publish({
         type: 'tn.nabd.care.intervention.acknowledge.v1',
+        idempotencyKey: 'i1|acknowledge|x|req',
         patientId: AHMED,
         correlationId: '0190a000-0000-7000-8005-000000000001',
         data: { interventionId: 'not-a-uuid', patientId: AHMED, acknowledgedAt: '2026-11-17T10:22:05Z' },
