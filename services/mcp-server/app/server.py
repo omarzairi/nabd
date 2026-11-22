@@ -19,6 +19,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from app.audit import ToolAuditMiddleware
 from app.auth.jwks import JwksProvider
 from app.auth.token_verifier import KeycloakTokenVerifier
 from app.config import Settings
@@ -61,6 +62,7 @@ def build_mcp_server(settings: Settings, deps: Dependencies) -> MCPServer:
         instructions=INSTRUCTIONS,
         website_url="https://nabd.tn",
         token_verifier=verifier,
+        middleware=[ToolAuditMiddleware()],
         auth=AuthSettings(
             issuer_url=AnyHttpUrl(settings.mcp_authorization_server),
             resource_server_url=AnyHttpUrl(settings.mcp_resource_url),

@@ -318,6 +318,24 @@ async def test_closed_rights_are_explained(app: Starlette, make_token: TokenFact
     assert request.headers["content-type"] == "application/fhir+json"
 
 
+async def test_every_tool_invocation_is_audited_without_personal_data(
+    app: Starlette, make_token: TokenFactory, platform: FakePlatform, caplog: pytest.LogCaptureFixture
+) -> None:
+    portal_records(platform)
+    token = make_token(roles=["patient"], patient_id=AHMED_ID, subject="user-ahmed")
+    with caplog.at_level("INFO", logger="nabd.audit"):
+        async with mcp_client(app, token) as client:
+            await client.call_tool("get_patient_summary", {})
+            await client.call_tool("search_patients", {"search": "Trabelsi"})
+    audits = [r for r in caplog.records if r.name == "nabd.audit"]
+    assert [(r.tool, r.outcome) for r in audits] == [  # type: ignore[attr-defined]
+        ("get_patient_summary", "SUCCEEDED"),
+        ("search_patients", "FAILED"),
+    ]
+    assert all(r.subject == "user-ahmed" and r.patient_scope == AHMED_ID for r in audits)  # type: ignore[attr-defined]
+    assert all("Trabelsi" not in r.getMessage() and not hasattr(r, "arguments") for r in audits)
+
+
 async def test_identifiers_cannot_rewrite_downstream_paths(
     app: Starlette, make_token: TokenFactory, platform: FakePlatform
 ) -> None:
