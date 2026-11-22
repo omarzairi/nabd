@@ -292,7 +292,8 @@ services:
       - ../../platform/gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ../../platform/gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
     ports:
-      - "8000:9080"
+      # Loopback by default like every other published port; GATEWAY_BIND=0.0.0.0 in .env exposes it on the LAN.
+      - "${GATEWAY_BIND:-127.0.0.1}:8000:9080"
     healthcheck:
       # No curl in the image (and /bin/sh is dash): bash /dev/tcp on the status port.
       test:

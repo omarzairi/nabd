@@ -33,7 +33,7 @@ Sans les scripts : `cp deploy/compose/.env.example deploy/compose/.env` (puis re
 
 | URL / adresse | Usage |
 |---|---|
-| `http://localhost:8000` | **Passerelle** : client Web, API, Keycloak (`/auth`), MCP — seul port publié sur toutes les interfaces |
+| `http://localhost:8000` | **Passerelle** : client Web, API, Keycloak (`/auth`), MCP — liée à `127.0.0.1` comme les autres ports (`GATEWAY_BIND=0.0.0.0` dans `.env` pour l'exposer sur le réseau local) |
 | `http://localhost:8000/auth/admin/` | Console d'administration Keycloak (compte `admin`, mot de passe `KEYCLOAK_ADMIN_PASSWORD` du `.env`) |
 | `http://localhost:8233` | Interface Web Temporal (namespace `nabd`) |
 | `localhost:7233` | Temporal gRPC (workers lancés sur l'hôte) |
