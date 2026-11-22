@@ -1,0 +1,6 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+# Copied from docs/architecture/diagrams at dev/build time (scripts/sync-bpmn.mjs).
+public/emergency-care.bpmn
