@@ -169,13 +169,15 @@ class AnthropicConversation:
             tools=self._tools,
         )
         self._model = message.model
-        self._messages.append({"role": "assistant", "content": _echo(message.content)})
+        echoed = _echo(message.content)
+        self._messages.append({"role": "assistant", "content": echoed})
+        # Only the tool uses kept in the transcript get executed: every tool_result must answer an echoed tool_use.
         calls = [
             ToolCallRequest(call_id=block.id, name=block.name, arguments=_as_arguments(block.input))
-            for block in message.content
+            for block in echoed
             if block.type == "tool_use"
         ]
-        text = "".join(block.text for block in message.content if block.type == "text").strip()
+        text = "".join(block.text for block in echoed if block.type == "text").strip()
         return AssistantStep(text=text, tool_calls=calls, finished=message.stop_reason != "tool_use")
 
     def add_tool_results(self, results: Sequence[ToolResult]) -> None:
