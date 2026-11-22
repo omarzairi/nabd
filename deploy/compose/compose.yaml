@@ -367,6 +367,13 @@ services:
       JAVA_OPTS: -XX:MaxRAMPercentage=70
     ports:
       - "127.0.0.1:8090:8080"
+    healthcheck:
+      # Alpine-based image: busybox wget against the Spring Boot actuator.
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
     deploy:
       resources:
         limits:
