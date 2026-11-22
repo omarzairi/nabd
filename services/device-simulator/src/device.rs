@@ -42,6 +42,8 @@ pub struct SessionConfig {
     pub healthy_after: Duration,
     /// Maximum number of unacknowledged samples kept for re-sending.
     pub buffer_limit: usize,
+    /// Capacity of the outbound gRPC message channel.
+    pub channel_capacity: usize,
 }
 
 impl SessionConfig {
@@ -57,6 +59,7 @@ impl SessionConfig {
             backoff_max: Duration::from_secs(30),
             healthy_after: Duration::from_secs(10),
             buffer_limit: 2_000,
+            channel_capacity: 1_024,
         }
     }
 }
@@ -177,7 +180,7 @@ async fn session<T: TokenSource>(
         .connect()
         .await?;
     let mut client = DeviceGatewayClient::new(channel);
-    let (tx, rx) = mpsc::channel::<DeviceMessage>(1024);
+    let (tx, rx) = mpsc::channel::<DeviceMessage>(cfg.channel_capacity);
 
     // Opening: hello, consciousness, then every sample the server has not acknowledged (in order).
     let now = Utc::now();
@@ -191,22 +194,21 @@ async fn session<T: TokenSource>(
             sampling_interval_ms: handle.sampling_interval_ms(now),
         })),
     };
-    tx.send(hello).await?;
-    tx.send(consciousness_report(handle, now)).await?;
-    let backlog: Vec<DeviceMessage> =
-        outbox.lock().unwrap_or_else(|e| e.into_inner()).pending.iter().map(|(_, m)| m.clone()).collect();
-    for msg in backlog {
-        tx.send(msg).await?;
-    }
+    let mut opening = vec![hello, consciousness_report(handle, now)];
+    opening.extend(outbox.lock().unwrap_or_else(|e| e.into_inner()).pending.iter().map(|(_, m)| m.clone()));
 
-    // The writer produces the measurements while the call is being established and afterwards.
+    // The writer task sends the opening messages (any number: the channel is drained by the call being
+    // established concurrently), then produces the measurements.
     let wake = Arc::new(Notify::new());
-    let writer = tokio::spawn(writer(handle.clone(), tx.clone(), outbox.clone(), cfg.clone(), wake.clone()));
+    let writer = tokio::spawn(writer(handle.clone(), tx.clone(), outbox.clone(), cfg.clone(), wake.clone(), opening));
     let _abort_writer = AbortOnDrop(writer);
 
     let mut request = Request::new(ReceiverStream::new(rx));
     request.metadata_mut().insert("authorization", format!("Bearer {token}").parse()?);
-    let mut inbound = client.connect(request).await?.into_inner();
+    let mut inbound = tokio::select! {
+        response = client.connect(request) => response?.into_inner(),
+        _ = shutdown.changed() => return Ok(true),
+    };
     handle.set_connected(true);
     tracing::info!(device_id = %spec.device_id, "device connected to telemetry");
 
@@ -320,7 +322,14 @@ async fn writer(
     outbox: Arc<Mutex<Outbox>>,
     cfg: SessionConfig,
     wake: Arc<Notify>,
+    opening: Vec<DeviceMessage>,
 ) {
+    // Hello first, then consciousness and the unacknowledged backlog, in order.
+    for msg in opening {
+        if tx.send(msg).await.is_err() {
+            return; // the session ended
+        }
+    }
     let spec = handle.spec.clone();
     let mut last_tick = Instant::now();
     let mut next_tick = Instant::now();
