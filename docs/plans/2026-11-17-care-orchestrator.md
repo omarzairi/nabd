@@ -35,9 +35,9 @@ services/care-orchestrator/
 | `PATIENT_CONTEXT` | tâche de service | gRPC `GetPatientRecord` | réessais, puis poursuite sans contexte (étape `FAILED`) |
 | `COVERAGE_CHECK` | tâche de service | gRPC `CheckCoverage` | `UNAVAILABLE`/`DEADLINE_EXCEEDED` réessayés ; épuisés → `UNKNOWN`, poursuite ; `CLOSED` → `TO_REGULARIZE` |
 | `ROUTING_DECISION` | tâche de règle + passerelle XOR | règles pures | — |
-| `AMBULANCE_DISPATCH` / `EMERGENCY_APPOINTMENT` | tâches de service + compensation | REST portail, `Idempotency-Key` | réessais, puis compensation et issue `FAILED` |
+| `AMBULANCE_DISPATCH` / `EMERGENCY_APPOINTMENT` | tâches de service + compensation | REST portail, `Idempotency-Key` | réessais, puis issue `FAILED` (aucun soin engagé à défaire) |
 | `AI_BRIEFING` | tâche de service + événement d'erreur | REST `POST /v1/briefings` (délai court) | fiche de repli déterministe (`RULES`) |
-| `SHEET_PUBLISHED` | tâche de service | GraphQL `publishInterventionSheet` | réessais, puis compensation et issue `FAILED` |
+| `SHEET_PUBLISHED` | tâche de service | GraphQL `publishInterventionSheet` | réessais, puis étape dégradée et poursuite — jamais de compensation (décision R14) |
 | `AWAITING_ACK` | tâche utilisateur | signal `acknowledge` | minuterie non interruptive → `ESCALATED` ; signal `falseAlarm` → `COMPENSATING` → `FALSE_ALARM` |
 | `CARE_SHEET_ISSUED` | tâche de service | gRPC `IssueCareSheet` (urgence) | réessais, puis clôture « à régulariser » (les soins ont eu lieu) |
 | `COMPLETED` | événement de fin | — | — |

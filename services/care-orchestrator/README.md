@@ -39,12 +39,29 @@ Le service n'expose aucune API métier : uniquement les sondes HTTP `GET /health
 | `ROUTING_DECISION` | règles explicites : risque `HIGH` ou chute avec immobilité → ambulance, sinon téléconsultation | — |
 | `AMBULANCE_DISPATCH` / `EMERGENCY_APPOINTMENT` | réservation REST avec `Idempotency-Key` = `{workflowId}:{étape}` | issue `FAILED` |
 | `AI_BRIEFING` | fiche IA, délai court, aucune nouvelle tentative | **fiche de repli déterministe** (`RULES`) |
-| `SHEET_PUBLISHED` | mutation GraphQL | compensation puis issue `FAILED` |
+| `SHEET_PUBLISHED` | mutation GraphQL | 6 tentatives, puis étape signalée **dégradée** ; le processus continue (attente d'acquittement, escalade) et se termine `COMPLETED` |
 | `AWAITING_ACK` | attente du médecin | minuterie → `ESCALATED` (l'attente continue) ; `falseAlarm` → `COMPENSATING` → `FALSE_ALARM` |
 | `CARE_SHEET_ISSUED` | feuille de soins certifiée | clôture « à régulariser » (les soins ont eu lieu, rien n'est annulé) |
 | `COMPLETED` | fin | — |
 
 Compensations (ordre inverse des réservations) : annulation de l'envoi d'ambulance, libération du créneau.
+
+**Règle de sécurité du patient (décision R14).** Les compensations ne s'exécutent **que** sur une décision clinique
+explicite : le signal `falseAlarm` émis par un médecin. Une panne technique d'une étape hors soins (fiche IA,
+publication GraphQL, publication d'un événement, émission de la feuille de soins) ne défait **jamais** des soins
+engagés : l'étape est réessayée selon sa politique, puis dégradée (événement d'étape `FAILED` avec
+`attributes.degraded = true`, ou journal si le bus d'événements est lui-même en panne) et le processus continue
+jusqu'à `COMPLETED`. L'annulation technique du workflow ne compense pas non plus.
+
+## Exploitation : alerte rangée en DLQ (décision R15)
+
+Conformément au contrat d'événements, une alerte que le service n'a pas pu traiter après **3 tentatives** est
+déplacée vers `nabd.telemetry.alerts.v1.dlq.care-orchestrator` (en-têtes `dlq_*` : motif, nombre de tentatives,
+horodatage). Cas typique : indisponibilité prolongée de Temporal. **Le processus d'urgence n'est alors pas démarré
+automatiquement : un opérateur doit rejouer le message** vers `nabd.telemetry.alerts.v1` une fois Temporal rétabli
+(valeur, clé et en-têtes `ce_*` recopiés tels quels). Le rejeu est sans risque : l'identifiant du workflow étant
+l'`alertId`, une alerte déjà prise en charge n'est jamais démarrée deux fois. Pendant la panne, l'alerte reste
+visible des médecins : le tableau de bord la consomme avec son propre consommateur.
 
 ## Architecture (hexagonale)
 
