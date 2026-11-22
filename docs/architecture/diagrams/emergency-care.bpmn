@@ -1,0 +1,410 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Nabd — Processus métier « prise en charge automatisée d'une urgence à domicile » (spécification §7).
+  Modèle BPMN 2.0 exécuté de façon durable par Temporal (EmergencyCareWorkflow, service care-orchestrator).
+  Les identifiants des éléments (TRIGGERED, PATIENT_CONTEXT, …) sont la LISTE CANONIQUE InterventionStep des contrats
+  (contracts/jsonschema/common.schema.json, énumération GraphQL InterventionStep) : chaque événement
+  `intervention.step.changed` porte l'un de ces identifiants dans `step`, ce qui permet au client Web (bpmn-js)
+  de surligner l'étape active.
+-->
+<bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  id="Definitions_EmergencyCare"
+                  targetNamespace="https://nabd.tn/bpmn/emergency-care"
+                  exporter="Nabd care-orchestrator"
+                  exporterVersion="1.0.0">
+
+  <bpmn:message id="Message_AlertRaised" name="tn.nabd.telemetry.alert.raised.v1" />
+  <bpmn:message id="Message_FalseAlarm" name="tn.nabd.care.intervention.false-alarm.v1" />
+  <bpmn:error id="Error_AiUnavailable" name="IA indisponible ou délai dépassé" errorCode="AI_UNAVAILABLE" />
+
+  <bpmn:process id="EmergencyCareWorkflow" name="Prise en charge automatisée d'une urgence à domicile" isExecutable="false">
+    <bpmn:documentation>Saga orchestrée [MS-SAGA] : identifiant du workflow Temporal = alertId (démarrage exactement une fois), file de tâches « emergency-care ». Règle éthique : une urgence n'est jamais refusée.</bpmn:documentation>
+
+    <bpmn:startEvent id="TRIGGERED" name="Alerte critique reçue">
+      <bpmn:documentation>Kafka nabd.telemetry.alerts.v1 (alert.raised). Démarrage si risque MEDIUM/HIGH ou type FALL / SUSPECTED_CARDIAC_EVENT (décision R10).</bpmn:documentation>
+      <bpmn:outgoing>Flow_Triggered_PatientContext</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="MessageEventDefinition_AlertRaised" messageRef="Message_AlertRaised" />
+    </bpmn:startEvent>
+
+    <bpmn:serviceTask id="PATIENT_CONTEXT" name="Lire le dossier patient certifié (DPI)">
+      <bpmn:documentation>gRPC integration-hub CoverageService.GetPatientRecord → SOAP consulterDossierPatient.</bpmn:documentation>
+      <bpmn:incoming>Flow_Triggered_PatientContext</bpmn:incoming>
+      <bpmn:outgoing>Flow_PatientContext_CoverageCheck</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:serviceTask id="COVERAGE_CHECK" name="Vérifier les droits CNAM">
+      <bpmn:documentation>gRPC CoverageService.CheckCoverage → SOAP verifierDroitsCNAM. Droits fermés ou CNAM injoignable après réessais : l'intervention se poursuit, facturation « à régulariser » (TO_REGULARIZE).</bpmn:documentation>
+      <bpmn:incoming>Flow_PatientContext_CoverageCheck</bpmn:incoming>
+      <bpmn:outgoing>Flow_CoverageCheck_RoutingDecision</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:businessRuleTask id="ROUTING_DECISION" name="Décider de l'orientation">
+      <bpmn:documentation>Règles explicites et déterministes (aucune IA) : risque HIGH ou chute avec immobilité → ambulance ; sinon téléconsultation d'urgence.</bpmn:documentation>
+      <bpmn:incoming>Flow_CoverageCheck_RoutingDecision</bpmn:incoming>
+      <bpmn:outgoing>Flow_RoutingDecision_Gateway</bpmn:outgoing>
+    </bpmn:businessRuleTask>
+
+    <bpmn:exclusiveGateway id="Gateway_Routing" name="Orientation ?" default="Flow_Gateway_EmergencyAppointment">
+      <bpmn:incoming>Flow_RoutingDecision_Gateway</bpmn:incoming>
+      <bpmn:outgoing>Flow_Gateway_AmbulanceDispatch</bpmn:outgoing>
+      <bpmn:outgoing>Flow_Gateway_EmergencyAppointment</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:serviceTask id="AMBULANCE_DISPATCH" name="Dépêcher une ambulance">
+      <bpmn:documentation>REST patient-portal POST /emergency/ambulance-dispatches, Idempotency-Key = {interventionId}:ambulance-dispatch.</bpmn:documentation>
+      <bpmn:incoming>Flow_Gateway_AmbulanceDispatch</bpmn:incoming>
+      <bpmn:outgoing>Flow_AmbulanceDispatch_Join</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:serviceTask id="EMERGENCY_APPOINTMENT" name="Réserver une téléconsultation d'urgence">
+      <bpmn:documentation>REST patient-portal POST /emergency/appointments, Idempotency-Key = {interventionId}:emergency-appointment.</bpmn:documentation>
+      <bpmn:incoming>Flow_Gateway_EmergencyAppointment</bpmn:incoming>
+      <bpmn:outgoing>Flow_EmergencyAppointment_Join</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:exclusiveGateway id="Gateway_RoutingJoin">
+      <bpmn:incoming>Flow_AmbulanceDispatch_Join</bpmn:incoming>
+      <bpmn:incoming>Flow_EmergencyAppointment_Join</bpmn:incoming>
+      <bpmn:outgoing>Flow_Join_AiBriefing</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:serviceTask id="AI_BRIEFING" name="Générer la fiche d'intervention (IA)">
+      <bpmn:documentation>REST ai-copilot POST /v1/briefings, contexte pseudonymisé, délai borné. L'IA n'est jamais dans le chemin de décision.</bpmn:documentation>
+      <bpmn:incoming>Flow_Join_AiBriefing</bpmn:incoming>
+      <bpmn:outgoing>Flow_AiBriefing_SheetPublished</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:boundaryEvent id="Boundary_AiUnavailable" name="IA indisponible / délai dépassé" attachedToRef="AI_BRIEFING">
+      <bpmn:outgoing>Flow_AiUnavailable_Fallback</bpmn:outgoing>
+      <bpmn:errorEventDefinition id="ErrorEventDefinition_AiUnavailable" errorRef="Error_AiUnavailable" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:businessRuleTask id="Fallback_RulesBriefing" name="Fiche de repli déterministe (règles)">
+      <bpmn:documentation>Repli déterministe calculé par l'orchestrateur (source RULES) : la fiche est toujours publiée.</bpmn:documentation>
+      <bpmn:incoming>Flow_AiUnavailable_Fallback</bpmn:incoming>
+      <bpmn:outgoing>Flow_Fallback_SheetPublished</bpmn:outgoing>
+    </bpmn:businessRuleTask>
+
+    <bpmn:serviceTask id="SHEET_PUBLISHED" name="Publier la fiche sur le tableau de bord">
+      <bpmn:documentation>GraphQL clinical-dashboard mutation publishInterventionSheet (affichage immédiat par subscription SSE).</bpmn:documentation>
+      <bpmn:incoming>Flow_AiBriefing_SheetPublished</bpmn:incoming>
+      <bpmn:incoming>Flow_Fallback_SheetPublished</bpmn:incoming>
+      <bpmn:outgoing>Flow_SheetPublished_AwaitingAck</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:userTask id="AWAITING_ACK" name="Attendre l'acquittement médical">
+      <bpmn:documentation>Humain dans la boucle : signal Temporal « acknowledge » issu de la commande Kafka intervention.acknowledge (nabd.care.commands.v1).</bpmn:documentation>
+      <bpmn:incoming>Flow_SheetPublished_AwaitingAck</bpmn:incoming>
+      <bpmn:outgoing>Flow_AwaitingAck_CareSheetIssued</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:boundaryEvent id="Boundary_EscalationTimer" name="2 min sans acquittement" cancelActivity="false" attachedToRef="AWAITING_ACK">
+      <bpmn:outgoing>Flow_EscalationTimer_Escalated</bpmn:outgoing>
+      <bpmn:timerEventDefinition id="TimerEventDefinition_Escalation">
+        <bpmn:timeDuration xsi:type="bpmn:tFormalExpression">PT2M</bpmn:timeDuration>
+      </bpmn:timerEventDefinition>
+    </bpmn:boundaryEvent>
+
+    <bpmn:sendTask id="ESCALATED" name="Notifier un second médecin (escalade)">
+      <bpmn:documentation>Minuterie d'escalade (ESCALATION_TIMEOUT, 2 min en démonstration) : événement intervention.step.changed ESCALATED ; l'attente d'acquittement se poursuit.</bpmn:documentation>
+      <bpmn:incoming>Flow_EscalationTimer_Escalated</bpmn:incoming>
+      <bpmn:outgoing>Flow_Escalated_End</bpmn:outgoing>
+    </bpmn:sendTask>
+
+    <bpmn:endEvent id="End_Escalated" name="Second médecin notifié">
+      <bpmn:incoming>Flow_Escalated_End</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:serviceTask id="CARE_SHEET_ISSUED" name="Émettre la feuille de soins certifiée">
+      <bpmn:documentation>gRPC CoverageService.IssueCareSheet (emergency = true) → SOAP emettreFeuilleDeSoins, feuille signée XMLDSig.</bpmn:documentation>
+      <bpmn:incoming>Flow_AwaitingAck_CareSheetIssued</bpmn:incoming>
+      <bpmn:outgoing>Flow_CareSheetIssued_Completed</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:endEvent id="COMPLETED" name="Prise en charge terminée">
+      <bpmn:incoming>Flow_CareSheetIssued_Completed</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:boundaryEvent id="Boundary_FalseAlarm" name="Fausse alerte déclarée" attachedToRef="AWAITING_ACK">
+      <bpmn:documentation>Signal Temporal « falseAlarm » issu de la commande Kafka intervention.false-alarm.</bpmn:documentation>
+      <bpmn:outgoing>Flow_FalseAlarm_Compensating</bpmn:outgoing>
+      <bpmn:messageEventDefinition id="MessageEventDefinition_FalseAlarm" messageRef="Message_FalseAlarm" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:intermediateThrowEvent id="COMPENSATING" name="Compenser (ordre inverse)">
+      <bpmn:documentation>Compensations de la saga exécutées dans l'ordre inverse des réservations.</bpmn:documentation>
+      <bpmn:incoming>Flow_FalseAlarm_Compensating</bpmn:incoming>
+      <bpmn:outgoing>Flow_Compensating_FalseAlarm</bpmn:outgoing>
+      <bpmn:compensateEventDefinition id="CompensateEventDefinition_All" />
+    </bpmn:intermediateThrowEvent>
+
+    <bpmn:endEvent id="FALSE_ALARM" name="Fausse alerte clôturée">
+      <bpmn:incoming>Flow_Compensating_FalseAlarm</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:boundaryEvent id="Boundary_CompensateAmbulance" attachedToRef="AMBULANCE_DISPATCH">
+      <bpmn:compensateEventDefinition id="CompensateEventDefinition_Ambulance" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:serviceTask id="Compensate_CancelAmbulance" name="Annuler l'envoi d'ambulance" isForCompensation="true">
+      <bpmn:documentation>REST patient-portal POST /emergency/ambulance-dispatches/{dispatchId}/cancel (idempotent).</bpmn:documentation>
+    </bpmn:serviceTask>
+
+    <bpmn:boundaryEvent id="Boundary_CompensateAppointment" attachedToRef="EMERGENCY_APPOINTMENT">
+      <bpmn:compensateEventDefinition id="CompensateEventDefinition_Appointment" />
+    </bpmn:boundaryEvent>
+
+    <bpmn:serviceTask id="Compensate_ReleaseAppointment" name="Libérer le créneau d'urgence" isForCompensation="true">
+      <bpmn:documentation>REST patient-portal DELETE /appointments/{appointmentId} (idempotent).</bpmn:documentation>
+    </bpmn:serviceTask>
+
+    <bpmn:sequenceFlow id="Flow_Triggered_PatientContext" sourceRef="TRIGGERED" targetRef="PATIENT_CONTEXT" />
+    <bpmn:sequenceFlow id="Flow_PatientContext_CoverageCheck" sourceRef="PATIENT_CONTEXT" targetRef="COVERAGE_CHECK" />
+    <bpmn:sequenceFlow id="Flow_CoverageCheck_RoutingDecision" sourceRef="COVERAGE_CHECK" targetRef="ROUTING_DECISION" />
+    <bpmn:sequenceFlow id="Flow_RoutingDecision_Gateway" sourceRef="ROUTING_DECISION" targetRef="Gateway_Routing" />
+    <bpmn:sequenceFlow id="Flow_Gateway_AmbulanceDispatch" name="Risque élevé ou chute avec immobilité" sourceRef="Gateway_Routing" targetRef="AMBULANCE_DISPATCH">
+      <bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">routingDecision == "AMBULANCE"</bpmn:conditionExpression>
+    </bpmn:sequenceFlow>
+    <bpmn:sequenceFlow id="Flow_Gateway_EmergencyAppointment" name="Risque moyen" sourceRef="Gateway_Routing" targetRef="EMERGENCY_APPOINTMENT" />
+    <bpmn:sequenceFlow id="Flow_AmbulanceDispatch_Join" sourceRef="AMBULANCE_DISPATCH" targetRef="Gateway_RoutingJoin" />
+    <bpmn:sequenceFlow id="Flow_EmergencyAppointment_Join" sourceRef="EMERGENCY_APPOINTMENT" targetRef="Gateway_RoutingJoin" />
+    <bpmn:sequenceFlow id="Flow_Join_AiBriefing" sourceRef="Gateway_RoutingJoin" targetRef="AI_BRIEFING" />
+    <bpmn:sequenceFlow id="Flow_AiBriefing_SheetPublished" sourceRef="AI_BRIEFING" targetRef="SHEET_PUBLISHED" />
+    <bpmn:sequenceFlow id="Flow_AiUnavailable_Fallback" sourceRef="Boundary_AiUnavailable" targetRef="Fallback_RulesBriefing" />
+    <bpmn:sequenceFlow id="Flow_Fallback_SheetPublished" sourceRef="Fallback_RulesBriefing" targetRef="SHEET_PUBLISHED" />
+    <bpmn:sequenceFlow id="Flow_SheetPublished_AwaitingAck" sourceRef="SHEET_PUBLISHED" targetRef="AWAITING_ACK" />
+    <bpmn:sequenceFlow id="Flow_AwaitingAck_CareSheetIssued" name="Acquittée" sourceRef="AWAITING_ACK" targetRef="CARE_SHEET_ISSUED" />
+    <bpmn:sequenceFlow id="Flow_CareSheetIssued_Completed" sourceRef="CARE_SHEET_ISSUED" targetRef="COMPLETED" />
+    <bpmn:sequenceFlow id="Flow_EscalationTimer_Escalated" sourceRef="Boundary_EscalationTimer" targetRef="ESCALATED" />
+    <bpmn:sequenceFlow id="Flow_Escalated_End" sourceRef="ESCALATED" targetRef="End_Escalated" />
+    <bpmn:sequenceFlow id="Flow_FalseAlarm_Compensating" sourceRef="Boundary_FalseAlarm" targetRef="COMPENSATING" />
+    <bpmn:sequenceFlow id="Flow_Compensating_FalseAlarm" sourceRef="COMPENSATING" targetRef="FALSE_ALARM" />
+
+    <bpmn:association id="Association_CompensateAmbulance" associationDirection="One" sourceRef="Boundary_CompensateAmbulance" targetRef="Compensate_CancelAmbulance" />
+    <bpmn:association id="Association_CompensateAppointment" associationDirection="One" sourceRef="Boundary_CompensateAppointment" targetRef="Compensate_ReleaseAppointment" />
+
+    <bpmn:textAnnotation id="Annotation_NeverRefused">
+      <bpmn:text>Une urgence n'est jamais refusée : droits fermés ou inconnus → facturation « à régulariser »</bpmn:text>
+    </bpmn:textAnnotation>
+    <bpmn:association id="Association_NeverRefused" sourceRef="COVERAGE_CHECK" targetRef="Annotation_NeverRefused" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_EmergencyCare">
+    <bpmndi:BPMNPlane id="BPMNPlane_EmergencyCare" bpmnElement="EmergencyCareWorkflow">
+      <bpmndi:BPMNShape id="TRIGGERED_di" bpmnElement="TRIGGERED">
+        <dc:Bounds x="162" y="282" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="140" y="325" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="PATIENT_CONTEXT_di" bpmnElement="PATIENT_CONTEXT">
+        <dc:Bounds x="250" y="260" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="COVERAGE_CHECK_di" bpmnElement="COVERAGE_CHECK">
+        <dc:Bounds x="400" y="260" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="ROUTING_DECISION_di" bpmnElement="ROUTING_DECISION">
+        <dc:Bounds x="550" y="260" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_Routing_di" bpmnElement="Gateway_Routing" isMarkerVisible="true">
+        <dc:Bounds x="700" y="275" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="760" y="293" width="64" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="AMBULANCE_DISPATCH_di" bpmnElement="AMBULANCE_DISPATCH">
+        <dc:Bounds x="840" y="150" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="EMERGENCY_APPOINTMENT_di" bpmnElement="EMERGENCY_APPOINTMENT">
+        <dc:Bounds x="840" y="370" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Gateway_RoutingJoin_di" bpmnElement="Gateway_RoutingJoin" isMarkerVisible="true">
+        <dc:Bounds x="1000" y="275" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="AI_BRIEFING_di" bpmnElement="AI_BRIEFING">
+        <dc:Bounds x="1100" y="260" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Boundary_AiUnavailable_di" bpmnElement="Boundary_AiUnavailable">
+        <dc:Bounds x="1132" y="322" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1040" y="358" width="92" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Fallback_RulesBriefing_di" bpmnElement="Fallback_RulesBriefing">
+        <dc:Bounds x="1100" y="420" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="SHEET_PUBLISHED_di" bpmnElement="SHEET_PUBLISHED">
+        <dc:Bounds x="1250" y="260" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="AWAITING_ACK_di" bpmnElement="AWAITING_ACK">
+        <dc:Bounds x="1400" y="260" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Boundary_EscalationTimer_di" bpmnElement="Boundary_EscalationTimer">
+        <dc:Bounds x="1432" y="322" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1474" y="352" width="86" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="ESCALATED_di" bpmnElement="ESCALATED">
+        <dc:Bounds x="1400" y="420" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="End_Escalated_di" bpmnElement="End_Escalated">
+        <dc:Bounds x="1562" y="442" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1540" y="485" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="CARE_SHEET_ISSUED_di" bpmnElement="CARE_SHEET_ISSUED">
+        <dc:Bounds x="1560" y="260" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="COMPLETED_di" bpmnElement="COMPLETED">
+        <dc:Bounds x="1722" y="282" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1700" y="325" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Boundary_FalseAlarm_di" bpmnElement="Boundary_FalseAlarm">
+        <dc:Bounds x="1432" y="242" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1474" y="222" width="76" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="COMPENSATING_di" bpmnElement="COMPENSATING">
+        <dc:Bounds x="1432" y="132" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1408" y="95" width="84" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="FALSE_ALARM_di" bpmnElement="FALSE_ALARM">
+        <dc:Bounds x="1562" y="132" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1540" y="175" width="80" height="27" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Boundary_CompensateAmbulance_di" bpmnElement="Boundary_CompensateAmbulance">
+        <dc:Bounds x="872" y="132" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Compensate_CancelAmbulance_di" bpmnElement="Compensate_CancelAmbulance">
+        <dc:Bounds x="980" y="40" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Boundary_CompensateAppointment_di" bpmnElement="Boundary_CompensateAppointment">
+        <dc:Bounds x="872" y="432" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Compensate_ReleaseAppointment_di" bpmnElement="Compensate_ReleaseAppointment">
+        <dc:Bounds x="980" y="520" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Annotation_NeverRefused_di" bpmnElement="Annotation_NeverRefused">
+        <dc:Bounds x="400" y="140" width="220" height="56" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="Flow_Triggered_PatientContext_di" bpmnElement="Flow_Triggered_PatientContext">
+        <di:waypoint x="198" y="300" />
+        <di:waypoint x="250" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_PatientContext_CoverageCheck_di" bpmnElement="Flow_PatientContext_CoverageCheck">
+        <di:waypoint x="350" y="300" />
+        <di:waypoint x="400" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_CoverageCheck_RoutingDecision_di" bpmnElement="Flow_CoverageCheck_RoutingDecision">
+        <di:waypoint x="500" y="300" />
+        <di:waypoint x="550" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_RoutingDecision_Gateway_di" bpmnElement="Flow_RoutingDecision_Gateway">
+        <di:waypoint x="650" y="300" />
+        <di:waypoint x="700" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gateway_AmbulanceDispatch_di" bpmnElement="Flow_Gateway_AmbulanceDispatch">
+        <di:waypoint x="725" y="275" />
+        <di:waypoint x="725" y="190" />
+        <di:waypoint x="840" y="190" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="734" y="150" width="96" height="40" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Gateway_EmergencyAppointment_di" bpmnElement="Flow_Gateway_EmergencyAppointment">
+        <di:waypoint x="725" y="325" />
+        <di:waypoint x="725" y="410" />
+        <di:waypoint x="840" y="410" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="745" y="415" width="70" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AmbulanceDispatch_Join_di" bpmnElement="Flow_AmbulanceDispatch_Join">
+        <di:waypoint x="940" y="190" />
+        <di:waypoint x="1025" y="190" />
+        <di:waypoint x="1025" y="275" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_EmergencyAppointment_Join_di" bpmnElement="Flow_EmergencyAppointment_Join">
+        <di:waypoint x="940" y="410" />
+        <di:waypoint x="1025" y="410" />
+        <di:waypoint x="1025" y="325" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Join_AiBriefing_di" bpmnElement="Flow_Join_AiBriefing">
+        <di:waypoint x="1050" y="300" />
+        <di:waypoint x="1100" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AiBriefing_SheetPublished_di" bpmnElement="Flow_AiBriefing_SheetPublished">
+        <di:waypoint x="1200" y="300" />
+        <di:waypoint x="1250" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AiUnavailable_Fallback_di" bpmnElement="Flow_AiUnavailable_Fallback">
+        <di:waypoint x="1150" y="358" />
+        <di:waypoint x="1150" y="420" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Fallback_SheetPublished_di" bpmnElement="Flow_Fallback_SheetPublished">
+        <di:waypoint x="1200" y="460" />
+        <di:waypoint x="1300" y="460" />
+        <di:waypoint x="1300" y="340" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_SheetPublished_AwaitingAck_di" bpmnElement="Flow_SheetPublished_AwaitingAck">
+        <di:waypoint x="1350" y="300" />
+        <di:waypoint x="1400" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_AwaitingAck_CareSheetIssued_di" bpmnElement="Flow_AwaitingAck_CareSheetIssued">
+        <di:waypoint x="1500" y="300" />
+        <di:waypoint x="1560" y="300" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1506" y="282" width="48" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_CareSheetIssued_Completed_di" bpmnElement="Flow_CareSheetIssued_Completed">
+        <di:waypoint x="1660" y="300" />
+        <di:waypoint x="1722" y="300" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_EscalationTimer_Escalated_di" bpmnElement="Flow_EscalationTimer_Escalated">
+        <di:waypoint x="1450" y="358" />
+        <di:waypoint x="1450" y="420" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Escalated_End_di" bpmnElement="Flow_Escalated_End">
+        <di:waypoint x="1500" y="460" />
+        <di:waypoint x="1562" y="460" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_FalseAlarm_Compensating_di" bpmnElement="Flow_FalseAlarm_Compensating">
+        <di:waypoint x="1450" y="242" />
+        <di:waypoint x="1450" y="168" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Flow_Compensating_FalseAlarm_di" bpmnElement="Flow_Compensating_FalseAlarm">
+        <di:waypoint x="1468" y="150" />
+        <di:waypoint x="1562" y="150" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Association_CompensateAmbulance_di" bpmnElement="Association_CompensateAmbulance">
+        <di:waypoint x="890" y="132" />
+        <di:waypoint x="890" y="80" />
+        <di:waypoint x="980" y="80" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Association_CompensateAppointment_di" bpmnElement="Association_CompensateAppointment">
+        <di:waypoint x="890" y="468" />
+        <di:waypoint x="890" y="560" />
+        <di:waypoint x="980" y="560" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Association_NeverRefused_di" bpmnElement="Association_NeverRefused">
+        <di:waypoint x="450" y="260" />
+        <di:waypoint x="450" y="196" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
