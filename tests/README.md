@@ -118,6 +118,9 @@ pas prouver sur les fichiers seuls ; les vérifier dans cet ordre au premier `up
   l'émetteur public ; Keycloak doit annoncer `http://localhost:8000/auth/realms/nabd` sur le canal interne aussi
   (`KC_HOSTNAME`, `KC_HOSTNAME_BACKCHANNEL_DYNAMIC`). Test : `GET /api/portal/v1/practitioners` avec un jeton valide
   répond `200` et non `401`.
+- [ ] **Limitation de débit à la passerelle** : les réglages `limit-count` reposent sur des clés de fusion YAML (`<<:`)
+  jamais passées par le chargeur d'APISIX ; une route limitée (ex. `GET /api/portal/v1/practitioners`) doit renvoyer
+  les en-têtes `X-RateLimit-Limit` / `X-RateLimit-Remaining`, puis `429` une fois le quota épuisé.
 - [ ] **Échange de jeton Keycloak (RFC 8693)** : ouvrir l'assistant patient de bout en bout. Premier saut : portée
   `delegate-mcp` et audience `svc-mcp` ; second saut : `aud: nabd-api`, rôles du patient et `patient_id`.
 - [ ] **gRPC-Web depuis le serveur Vite** (`localhost:5173`) : le pré-vol CORS accepte `x-grpc-web`, `x-user-agent`
