@@ -85,6 +85,7 @@ public static class PortalApi
         app.UseAuthentication();
         app.UseAuthorization();
 
+        app.MapDocumentation();
         var api = app.MapGroup(BasePath);
         api.MapReadEndpoints();
         api.MapAppointmentEndpoints();
