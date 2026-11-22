@@ -98,8 +98,8 @@ class DetectorConfig:
     warmup: int = 60  # observations before any scoring (builds the patient's baseline)
     reference_size: int = 60  # robust-z reference window (observations)
     hst_window: int = 50
-    hst_trees: int = 25
-    hst_height: int = 8
+    hst_trees: int = 10
+    hst_height: int = 6
     z_moderate: float = 3.5
     z_strong: float = 5.0
     hst_threshold: float = 0.6

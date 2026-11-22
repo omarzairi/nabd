@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     kafka_bootstrap: str = "localhost:9094"
     kafka_group_id: str = "ai-copilot"
     anomaly_enabled: bool = True
+    # Detectors kept in memory (LRU, ~0.25 MiB each) — sized for the 256 MiB container limit.
+    anomaly_max_patients: int = 100
 
     # --- Assistant: MCP client + token exchange (RFC 8693) ---
     mcp_server_url: str = "http://localhost:8087/mcp"

@@ -157,7 +157,9 @@ def build_anomaly_worker(settings: Settings) -> VitalsConsumerWorker:
     from confluent_kafka import Consumer, Producer
 
     producer = Producer(producer_config(settings.kafka_bootstrap))
-    service = AnomalyDetectionService(KafkaAnomalyPublisher(producer), DetectorConfig())
+    service = AnomalyDetectionService(
+        KafkaAnomalyPublisher(producer), DetectorConfig(), max_patients=settings.anomaly_max_patients
+    )
     return VitalsConsumerWorker(
         consumer_factory=lambda on_error: Consumer(
             consumer_config(settings.kafka_bootstrap, settings.kafka_group_id, on_error)

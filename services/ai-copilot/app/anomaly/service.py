@@ -46,7 +46,7 @@ class AnomalyDetectionService:
         publisher: AnomalyPublisher,
         config: DetectorConfig,
         *,
-        max_patients: int = 5000,
+        max_patients: int = 100,
         dedupe_capacity: int = 50_000,
     ) -> None:
         self._publisher = publisher
