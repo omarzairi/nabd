@@ -3,6 +3,7 @@ package stream
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"time"
@@ -68,6 +69,17 @@ func (g *Gateway) Connect(stream telemetryv1.DeviceGateway_ConnectServer) error 
 	msgs := make(chan *telemetryv1.DeviceMessage)
 	recvErr := make(chan error, 1)
 	go func() {
+		// The interceptor's recovery does not cover this goroutine (RecvMsg runs protovalidate here): a panic ends
+		// this session with INTERNAL, never the service.
+		defer func() {
+			if r := recover(); r != nil {
+				log.ErrorContext(ctx, "panic recovered while reading the device stream", "panic", fmt.Sprint(r))
+				select {
+				case recvErr <- Errorf(codes.Internal, ReasonInternal, "erreur interne"):
+				default:
+				}
+			}
+		}()
 		for {
 			m, err := stream.Recv()
 			if err != nil {
