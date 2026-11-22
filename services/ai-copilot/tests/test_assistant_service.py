@@ -145,6 +145,14 @@ async def test_dates_in_the_patients_message_are_kept_but_identifiers_are_not(ps
         assert identifier not in sent
 
 
+async def test_a_booking_is_confirmed_when_the_loop_runs_out_of_rounds(pseudonymizer: Pseudonymizer) -> None:
+    summary = AssistantStep("", [ToolCallRequest("s", "get_patient_summary", {})], False)
+    llm = SlotReusingLlm(then=[summary, summary, summary, summary])
+    service, _, _ = build(pseudonymizer, llm, FakeNabdMcp())
+    response = await service.reply(principal(), ask("Un rendez-vous en cardiologie jeudi"))
+    assert "confirmé" in response.reply.content
+
+
 async def test_validation_errors_do_not_echo_argument_values(pseudonymizer: Pseudonymizer) -> None:
     bad = ToolCallRequest("t1", "find_available_slots", {"specialty": 1987654301})
     llm = ScriptedLlm([AssistantStep("", [bad], False), AssistantStep("OK")])

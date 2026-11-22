@@ -126,7 +126,7 @@ class AssistantService:
                     turn = await self._converse(context, user_text)
             except (TimeoutError, TokenExchangeError, McpUnavailableError) as error:
                 _log.warning("assistant indisponible, réponse de repli", extra={"reason": type(error).__name__})
-                text = _booking_confirmation(context.booked) if context.booked else UNAVAILABLE_REPLY
+                text = _booking_confirmation(context.booked) if context.booked is not None else UNAVAILABLE_REPLY
                 turn = _Turn(text=text, generated_by="RULES", tool_calls=context.records)
         self._store.append(conversation, user_text, turn.text)
         _audit.info(
@@ -198,7 +198,8 @@ class AssistantService:
                 _error(call, "TROP_D_APPELS", f"Au plus {MAX_TOOL_CALLS_PER_STEP} outils par étape.") for call in excess
             ]
             conversation.add_tool_results(results)
-        return INCOMPLETE_REPLY
+        # Out of rounds: a booking already made is still confirmed deterministically.
+        return _booking_confirmation(turn.booked) if turn.booked is not None else INCOMPLETE_REPLY
 
     async def _execute(self, call: ToolCallRequest, turn: _TurnContext) -> ToolResult:
         spec = turn.tools.get(call.name)
