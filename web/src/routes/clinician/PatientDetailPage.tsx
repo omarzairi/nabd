@@ -4,6 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useQuery } from 'urql';
 
 import { useAlertFeed } from './AlertFeedContext';
+import { AiAnomalyBadges } from './AiAnomalyBadges';
 import { AlertList } from './AlertList';
 import { LiveIndicator } from './AlertsPage';
 import { Patient360Query } from '@/api/graphql/documents/patients';
@@ -146,6 +147,10 @@ function PatientView({ patient, canSeeCoverage }: { patient: Patient; canSeeCove
         <div className="grid content-start gap-6">
           <Panel title={t('clinician.patient.alerts')} aside={<LiveIndicator live={feed.live} />} flush>
             {alerts.length === 0 ? <p className="p-5 text-sm text-ink-soft">{t('clinician.patient.noAlert')}</p> : <AlertList alerts={alerts} showPatient={false} />}
+          </Panel>
+
+          <Panel title={t('clinician.patient.aiAnomalies')}>
+            <AiAnomalyBadges anomalies={patient.aiAnomalies} />
           </Panel>
 
           <Panel title={t('clinician.patient.treatment')} flush>

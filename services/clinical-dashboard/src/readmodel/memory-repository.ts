@@ -86,6 +86,7 @@ export class InMemoryReadModelRepository implements ReadModelRepository {
         saveAppointment: (a) => this.write(() => s.appointments.set(a.id, copy(a))),
         getDispatch: async (id) => copy(s.dispatches.get(id) ?? null),
         saveDispatch: (d) => this.write(() => s.dispatches.set(d.id, copy(d))),
+        getAnomaly: async (id) => copy(s.anomalies.get(id) ?? null),
         saveAnomaly: (a) => this.write(() => s.anomalies.set(a.id, copy(a))),
       };
       try {
@@ -131,6 +132,18 @@ export class InMemoryReadModelRepository implements ReadModelRepository {
     return patientIds.map((patientId) =>
       all
         .filter((a) => a.patientId === patientId && (!options.status || a.status === options.status))
+        .slice(0, Math.max(0, options.first))
+        .map(copy),
+    );
+  }
+
+  async listAnomaliesForPatients(patientIds: readonly string[], options: { first: number }): Promise<AnomalyRecord[][]> {
+    const all = [...this.state.anomalies.values()].sort(
+      (a, b) => newestFirst(a.detectedAt, b.detectedAt) || a.id.localeCompare(b.id),
+    );
+    return patientIds.map((patientId) =>
+      all
+        .filter((a) => a.patientId === patientId)
         .slice(0, Math.max(0, options.first))
         .map(copy),
     );

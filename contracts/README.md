@@ -31,7 +31,7 @@ vérité** et précèdent le code. Chaque service génère ses types et ses sque
 | REST copilote IA | `POST /v1/briefings`, `POST /v1/assistant/messages` |
 | REST simulateur | `GET /devices`, `GET /scenarios`, `POST /scenarios/{patientId}` (`CARDIAC_EVENT`, `RESPIRATORY_DISTRESS`, `TACHYCARDIA`, `FALL`, `NORMAL`) |
 | Sondes | `GET /health/live`, `GET /health/ready` (hub, copilote IA, simulateur) |
-| GraphQL | `Query.{patient, patients, careHistory, interventions, intervention}`, `Mutation.{publishInterventionSheet, acknowledgeIntervention, markFalseAlarm}`, `Subscription.{alertRaised, interventionUpdated, vitalsUpdated}` |
+| GraphQL | `Query.{patient, patients, careHistory, interventions, intervention}`, `Mutation.{publishInterventionSheet, acknowledgeIntervention, markFalseAlarm}`, `Subscription.{alertRaised, interventionUpdated, vitalsUpdated, anomalyDetected}` + `Patient.aiAnomalies` (pré-alertes IA, R21) |
 | gRPC | `nabd.telemetry.v1.DeviceGateway.Connect`, `MonitoringService.{WatchVitals, GetVitalsWindow}`, `AlertService.{SubscribeAlerts, AcknowledgeAlert, ListAlerts}` ; `nabd.coverage.v1.CoverageService.{CheckCoverage, IssueCareSheet, GetCertifiedHistory, ComparePrestations, GetPatientRecord}` |
 | Kafka | `nabd.telemetry.vitals.v1`, `nabd.telemetry.alerts.v1`, `nabd.ai.anomalies.v1`, `nabd.portal.appointments.v1`, `nabd.portal.dispatches.v1`, `nabd.care.interventions.v1`, `nabd.care.commands.v1`, `<topic>.dlq.<consommateur>` |
 
