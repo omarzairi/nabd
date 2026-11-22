@@ -59,6 +59,7 @@ public sealed class PortalApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("SEED_DATA_PATH", TestPaths.SeedData);
         builder.UseSetting("Portal:ContractPath", TestPaths.OpenApiContract);
         builder.UseSetting("Portal:Outbox:Enabled", "false");
+        builder.UseSetting("Portal:Ambulance:SimulateMissions", "false");
         builder.UseSetting("OTEL_SDK_DISABLED", "true");
         builder.ConfigureTestServices(services =>
         {
