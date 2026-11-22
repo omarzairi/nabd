@@ -12,7 +12,9 @@ type LeafPaths<T, Prefix extends string = ''> = {
 
 export type MessageKey = LeafPaths<Messages>;
 
-const LOCALE = 'fr-TN';
+/** French typography and 24-hour clock for dates; Tunisian conventions (dinar, three decimals) for money. */
+const DATE_LOCALE = 'fr-FR';
+const MONEY_LOCALE = 'fr-TN';
 
 function lookup(key: string): string | undefined {
   let node: unknown = fr;
@@ -39,11 +41,11 @@ export function tEnum(prefix: string, value: string | null | undefined): string 
   return lookup(`${prefix}.${value}`) ?? value;
 }
 
-const dateTime = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
-const dateOnly = new Intl.DateTimeFormat(LOCALE, { dateStyle: 'long' });
-const dayAndTime = new Intl.DateTimeFormat(LOCALE, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-const timeOnly = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-const dinars = new Intl.NumberFormat(LOCALE, { style: 'currency', currency: 'TND', minimumFractionDigits: 3 });
+const dateTime = new Intl.DateTimeFormat(DATE_LOCALE, { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' });
+const dateOnly = new Intl.DateTimeFormat(DATE_LOCALE, { dateStyle: 'long' });
+const dayAndTime = new Intl.DateTimeFormat(DATE_LOCALE, { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const timeOnly = new Intl.DateTimeFormat(DATE_LOCALE, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+const dinars = new Intl.NumberFormat(MONEY_LOCALE, { style: 'currency', currency: 'TND', minimumFractionDigits: 3 });
 
 const parse = (value: string | Date): Date | null => {
   const date = value instanceof Date ? value : new Date(value);
