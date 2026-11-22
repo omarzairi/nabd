@@ -13,11 +13,11 @@ WORKDIR /workspace
 # Maven wrapper and POM first: the dependency layer is cached until pom.xml changes.
 COPY services/cnam-soap/mvnw services/cnam-soap/pom.xml services/cnam-soap/
 COPY services/cnam-soap/.mvn services/cnam-soap/.mvn
-COPY contracts/wsdl contracts/wsdl
 WORKDIR /workspace/services/cnam-soap
 RUN --mount=type=cache,target=/root/.m2 chmod +x mvnw && ./mvnw -B -ntp dependency:go-offline
 
-# Sources, seed and contract examples (the tests read contracts/seed and contracts/wsdl/examples).
+# Contract (JAXB generation, served WSDL/XSD, examples used by the tests), seed and sources.
+COPY contracts/wsdl /workspace/contracts/wsdl
 COPY contracts/seed /workspace/contracts/seed
 COPY services/cnam-soap/src src
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -ntp verify
