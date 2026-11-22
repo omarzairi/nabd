@@ -48,7 +48,7 @@ const format = (value: number | undefined, digits: number): string =>
  * canvases repaint on a fixed clock, independently of React.
  */
 export function VitalsMonitor({ stream }: { stream: VitalsStream }) {
-  const { buffer, latest, status, error } = stream;
+  const { buffer, latest, status, error, restart } = stream;
   const diastolic = latest.DIASTOLIC_BP?.value;
   const temperature = latest.TEMPERATURE?.value;
 
@@ -92,7 +92,9 @@ export function VitalsMonitor({ stream }: { stream: VitalsStream }) {
         </p>
       </footer>
 
-      {error && status !== 'live' ? <ErrorNotice error={error} className="border-l-news-3" /> : null}
+      {error && status !== 'live' ? (
+        <ErrorNotice error={error} onRetry={status === 'failed' ? restart : undefined} className="border-l-news-3" />
+      ) : null}
     </section>
   );
 }

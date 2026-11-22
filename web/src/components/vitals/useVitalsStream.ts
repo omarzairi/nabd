@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import { VitalsBuffer } from './vitalsBuffer';
-import { monitoring, toApiError, vitalPoint, type VitalKey, type VitalPoint } from '@/api/grpc/telemetry';
+import { monitoring, toApiError, vitalPoint, type MonitoringClient, type VitalKey, type VitalPoint } from '@/api/grpc/telemetry';
 import type { ApiError } from '@/api/problem';
 
 export type StreamStatus = 'connecting' | 'live' | 'reconnecting' | 'failed';
@@ -12,11 +12,19 @@ export interface VitalsStream {
   error: ApiError | null;
   /** Latest value per vital sign, refreshed at most once per animation frame. */
   latest: Partial<Record<VitalKey, VitalPoint>>;
+  /** Subscribes again after a refusal (`failed`), e.g. once access has been granted. */
+  restart: () => void;
 }
 
-/** gRPC codes for which retrying cannot help: the request itself is refused. */
-const FATAL = new Set(['UNAUTHENTICATED', 'PERMISSION_DENIED', 'INVALID_ARGUMENT', 'NOT_FOUND', 'UNIMPLEMENTED']);
+/**
+ * gRPC codes for which retrying the same request cannot help: it is refused as such. The stream then stops
+ * until `restart()` is called. UNAUTHENTICATED is here too: `toApiError` ends the session, the person signs
+ * in again and the screen — with a fresh stream — is mounted again.
+ */
+const REFUSED = new Set(['UNAUTHENTICATED', 'PERMISSION_DENIED', 'INVALID_ARGUMENT', 'UNIMPLEMENTED']);
 const MAX_BACKOFF_MS = 15_000;
+/** NOT_FOUND means "no sample for this patient yet": the sensor may connect later, so keep asking, slowly. */
+export const NOT_FOUND_RETRY_MS = 15_000;
 
 /**
  * Subscribes to the server-streaming RPC `MonitoringService.WatchVitals` (gRPC-Web through the gateway).
@@ -24,11 +32,18 @@ const MAX_BACKOFF_MS = 15_000;
  * connection drops and stops when the component unmounts. Mount the consumer with `key={patientId}` so each
  * patient starts from an empty buffer.
  */
-export function useVitalsStream(patientId: string): VitalsStream {
+export function useVitalsStream(patientId: string, client: MonitoringClient = monitoring): VitalsStream {
   const [buffer] = useState(() => new VitalsBuffer());
   const [status, setStatus] = useState<StreamStatus>('connecting');
   const [error, setError] = useState<ApiError | null>(null);
   const [latest, setLatest] = useState<Partial<Record<VitalKey, VitalPoint>>>({});
+  const [generation, setGeneration] = useState(0);
+
+  const restart = useCallback(() => {
+    setError(null);
+    setStatus('connecting');
+    setGeneration((value) => value + 1);
+  }, []);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -43,7 +58,7 @@ export function useVitalsStream(patientId: string): VitalsStream {
 
     const run = async (): Promise<void> => {
       try {
-        for await (const sample of monitoring.watchVitals({ patientId }, { signal: abort.signal })) {
+        for await (const sample of client.watchVitals({ patientId }, { signal: abort.signal })) {
           attempt = 0;
           setError(null);
           setStatus('live');
@@ -56,17 +71,17 @@ export function useVitalsStream(patientId: string): VitalsStream {
         if (abort.signal.aborted) return;
         const failure = toApiError(thrown);
         setError(failure);
-        if (failure.code && FATAL.has(failure.code)) {
+        if (failure.code && REFUSED.has(failure.code)) {
           setStatus('failed');
           return;
         }
-        schedule();
+        schedule(failure.code === 'NOT_FOUND' ? NOT_FOUND_RETRY_MS : undefined);
       }
     };
 
-    const schedule = (): void => {
+    const schedule = (fixedDelay?: number): void => {
       setStatus('reconnecting');
-      const delay = Math.min(1000 * 2 ** attempt, MAX_BACKOFF_MS);
+      const delay = fixedDelay ?? Math.min(1000 * 2 ** attempt, MAX_BACKOFF_MS);
       attempt += 1;
       timer = setTimeout(() => void run(), delay);
     };
@@ -77,7 +92,7 @@ export function useVitalsStream(patientId: string): VitalsStream {
       if (timer !== undefined) clearTimeout(timer);
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
-  }, [patientId, buffer]);
+  }, [patientId, buffer, client, generation]);
 
-  return { buffer, status, error, latest };
+  return { buffer, status, error, latest, restart };
 }
