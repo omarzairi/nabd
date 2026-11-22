@@ -1,0 +1,3 @@
+.proto/
+*.json.summary
+summary.json
