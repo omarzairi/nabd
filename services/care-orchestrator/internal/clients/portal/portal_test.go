@@ -147,6 +147,7 @@ func TestDispatchAmbulance_ErrorClassification(t *testing.T) {
 		{http.StatusNotFound, true},
 		{http.StatusUnprocessableEntity, true},
 		{http.StatusUnauthorized, false},        // token expired: a new one is fetched on retry
+		{http.StatusRequestTimeout, false},      // request timeout
 		{http.StatusConflict, false},            // no ambulance available yet / original request still in progress
 		{http.StatusTooManyRequests, false},     // rate limited
 		{http.StatusServiceUnavailable, false},  // portal down
