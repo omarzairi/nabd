@@ -37,7 +37,11 @@ export const alerts = createClient(AlertService, transport);
 /** Converts whatever a gRPC call threw into the client's error model. */
 export function toApiError(error: unknown): ApiError {
   if (error instanceof ApiError) return error;
-  if (error instanceof ConnectError) return errorFromGrpc({ code: error.code, rawMessage: error.rawMessage });
+  if (error instanceof ConnectError) {
+    // A failed `fetch` (gateway down, CORS) surfaces as UNKNOWN with a TypeError cause: that is a network problem.
+    if (error.cause instanceof TypeError) return new ApiError({ kind: 'network', message: error.rawMessage });
+    return errorFromGrpc({ code: error.code, rawMessage: error.rawMessage });
+  }
   return new ApiError({ kind: 'network', message: error instanceof Error ? error.message : 'gRPC transport error' });
 }
 
