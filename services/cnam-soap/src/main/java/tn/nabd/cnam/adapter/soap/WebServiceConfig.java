@@ -6,6 +6,7 @@ import jakarta.xml.soap.SOAPException;
 import java.time.Clock;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,9 +20,7 @@ import org.springframework.ws.config.annotation.WsConfigurer;
 import org.springframework.ws.server.EndpointInterceptor;
 import org.springframework.ws.soap.saaj.SaajSoapMessageFactory;
 import org.springframework.ws.soap.server.endpoint.interceptor.PayloadValidatingInterceptor;
-import org.springframework.ws.wsdl.wsdl11.SimpleWsdl11Definition;
 import org.springframework.xml.xsd.SimpleXsdSchema;
-import org.springframework.xml.xsd.XsdSchema;
 import tn.nabd.cnam.adapter.soap.security.CnamWsSecurityInterceptor;
 import tn.nabd.cnam.adapter.soap.signature.CleDeSignature;
 import tn.nabd.cnam.adapter.soap.signature.CleDeSignatureFactory;
@@ -29,7 +28,7 @@ import tn.nabd.cnam.adapter.soap.signature.SignatureXml;
 
 /**
  * SOAP transport: SOAP 1.1 on {@code /ws/cnam}, SOAP 1.2 on {@code /ws/cnam/soap12} (one dispatcher servlet per
- * protocol, sharing the endpoints), the contract WSDL served verbatim on {@code /ws/cnam.wsdl} and its schema on
+ * protocol, sharing the endpoints), the contract WSDL and its schema served byte for byte on {@code /ws/cnam.wsdl} and
  * {@code /ws/cnam.xsd}. Interceptor chain: WS-Security first (unauthenticated callers learn nothing), then XSD
  * validation of requests and responses.
  */
@@ -89,36 +88,22 @@ public class WebServiceConfig implements WsConfigurer {
         return new SaajSoapMessageFactory(MessageFactory.newInstance(SOAPConstants.SOAP_1_2_PROTOCOL));
     }
 
-    /** The contract WSDL, served as is (no address rewriting) so the documentation is exactly the contract. */
-    @Bean(name = "cnam")
-    SimpleWsdl11Definition cnam() {
-        return new SimpleWsdl11Definition(WSDL);
+    /** SOAP 1.1 on /ws/cnam; also serves the contract documents /ws/cnam.wsdl and /ws/cnam.xsd verbatim. */
+    @Bean
+    ServletRegistrationBean<CnamMessageDispatcherServlet> soap11DispatcherServlet(ApplicationContext context) {
+        return dispatcher(context, SOAP11_FACTORY, "cnamSoap11", "/ws/*");
     }
 
     @Bean
-    XsdSchema cnamSchema() {
-        return schemaSeul();
-    }
-
-    @Bean
-    ServletRegistrationBean<CnamMessageDispatcherServlet> soap11DispatcherServlet(ApplicationContext context,
-                                                                                    XsdSchema cnamSchema) {
-        return dispatcher(context, cnamSchema, SOAP11_FACTORY, "cnamSoap11", "/ws/*");
-    }
-
-    @Bean
-    ServletRegistrationBean<CnamMessageDispatcherServlet> soap12DispatcherServlet(ApplicationContext context,
-                                                                                    XsdSchema cnamSchema) {
-        return dispatcher(context, cnamSchema, SOAP12_FACTORY, "cnamSoap12", "/ws/cnam/soap12", "/ws/cnam/soap12/*");
+    ServletRegistrationBean<CnamMessageDispatcherServlet> soap12DispatcherServlet(ApplicationContext context) {
+        return dispatcher(context, SOAP12_FACTORY, "cnamSoap12", "/ws/cnam/soap12", "/ws/cnam/soap12/*");
     }
 
     private static ServletRegistrationBean<CnamMessageDispatcherServlet> dispatcher(
-            ApplicationContext context, XsdSchema schema, String fabrique, String nom, String... chemins) {
-        CnamMessageDispatcherServlet servlet = new CnamMessageDispatcherServlet(schema);
+            ApplicationContext context, String fabrique, String nom, String... chemins) {
+        CnamMessageDispatcherServlet servlet = new CnamMessageDispatcherServlet(Map.of("cnam.wsdl", WSDL, "cnam.xsd", XSD));
         servlet.setApplicationContext(context);
         servlet.setMessageFactoryBeanName(fabrique);
-        servlet.setTransformWsdlLocations(false);
-        servlet.setTransformSchemaLocations(false);
         ServletRegistrationBean<CnamMessageDispatcherServlet> registration = new ServletRegistrationBean<>(servlet, chemins);
         registration.setName(nom);
         registration.setLoadOnStartup(1);
