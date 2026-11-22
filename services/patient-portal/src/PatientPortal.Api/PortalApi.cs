@@ -87,6 +87,7 @@ public static class PortalApi
         api.MapReadEndpoints();
         api.MapAppointmentEndpoints();
         api.MapPatientEndpoints();
+        api.MapEmergencyEndpoints();
         return app;
     }
 
