@@ -1,0 +1,10 @@
+# FALL — chute libre (< 0,5 g), impact ≥ 3,5 g, puis immobilité de 30 s (alerte FALL).
+# Valeurs du jeu de données (scenarios[chute].motion) ; le capteur est porté au tronc (gravité sur z debout, sur x
+# allongé). Les constantes montent légèrement (stress) vers la cible du patient 5.
+scenario: FALL
+label: Chute avec immobilité
+onsetSeconds: 20
+genericTarget: {heartRate: 88, respiratoryRate: 18}
+consciousness: ALERT
+onSupplementalOxygen: false
+fall: {delaySeconds: 2, freeFallMs: 350, impactG: 4.2, immobilitySeconds: 30, cancelled: false}
