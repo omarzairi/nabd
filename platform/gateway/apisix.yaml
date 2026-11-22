@@ -508,6 +508,25 @@ routes:
       proxy-buffering:
         disable_proxy_buffering: true
 
+  # Unknown API / well-known paths answer a JSON 404 instead of falling through to the SPA catch-all (which would
+  # return index.html with 200 and hide client mistakes). Known prefixes have a higher priority and win.
+  - id: api-not-found
+    name: api-not-found
+    uris: ["/api", "/api/*", "/.well-known/*"]
+    priority: 1
+    upstream_id: web                        # never contacted: the request is aborted in the rewrite phase
+    plugins:
+      fault-injection:
+        abort:
+          http_status: 404
+          body: "{\"type\":\"about:blank\",\"title\":\"Not Found\",\"status\":404}"
+      response-rewrite:
+        headers:
+          set:
+            Content-Type: application/problem+json
+            X-Content-Type-Options: nosniff
+            Cache-Control: no-store
+
   # W web client (React, served by nginx) — catch-all, lowest priority.
   - id: web
     name: web
