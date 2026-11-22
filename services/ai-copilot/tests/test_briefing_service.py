@@ -192,3 +192,8 @@ def test_every_rules_source_ref_resolves_in_the_context(pseudonymizer: Pseudonym
     context = build_context(_request(), pseudonymizer)
     sheet = asyncio.run(RulesAdapter().generate_briefing(context)).sheet
     assert all(f.source_ref in context.source_refs for f in sheet.findings)
+
+
+async def test_an_unexpected_adapter_crash_still_yields_the_rules_fiche(pseudonymizer: Pseudonymizer) -> None:
+    response = await _service(pseudonymizer, primary=FakeProvider(error=RuntimeError("bug"))).create(_request())
+    assert response.generated_by == "RULES"
