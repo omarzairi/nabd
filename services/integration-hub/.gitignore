@@ -1,0 +1,5 @@
+# Build outputs and local logs (nothing generated is committed)
+build/
+.gradle/
+.kotlin/
+*.log
