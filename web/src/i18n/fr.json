@@ -1,0 +1,262 @@
+{
+  "app": {
+    "name": "Nabd",
+    "tagline": "Télésurveillance et coordination des soins",
+    "skipToContent": "Aller au contenu",
+    "loading": "Chargement…",
+    "retry": "Réessayer",
+    "close": "Fermer",
+    "cancel": "Annuler",
+    "save": "Enregistrer",
+    "none": "Aucun",
+    "yes": "Oui",
+    "no": "Non",
+    "copy": "Copier",
+    "copied": "Copié",
+    "open": "Ouvrir",
+    "loadMore": "Afficher la suite",
+    "updatedAt": "Mis à jour le {date}",
+    "notProvided": "Non renseigné"
+  },
+  "auth": {
+    "signingIn": "Connexion en cours…",
+    "signIn": "Se connecter",
+    "signOut": "Se déconnecter",
+    "signInTitle": "Suivre un patient, de la mesure au soin",
+    "signInLead": "Nabd relie les capteurs à domicile, l’équipe soignante et la CNAM. Connectez-vous avec votre compte pour ouvrir votre espace.",
+    "signInFailedTitle": "La connexion n’a pas abouti",
+    "signInFailedDetail": "Le fournisseur d’identité n’a pas pu vous authentifier. Réessayez ; si le problème persiste, vérifiez que la passerelle est démarrée.",
+    "sessionExpired": "Votre session a expiré. Reconnectez-vous pour continuer.",
+    "demoAccounts": "Comptes de démonstration",
+    "demoPatient": "Patient",
+    "demoPhysician": "Médecin",
+    "demoNurse": "Infirmière",
+    "demoAdmin": "Administrateur",
+    "forbiddenTitle": "Cet espace ne vous est pas ouvert",
+    "forbiddenDetail": "Votre compte ({username}) n’a pas le rôle requis pour l’espace {space}.",
+    "forbiddenNoRole": "Votre compte n’a aucun rôle reconnu par Nabd. Contactez l’administrateur de la plateforme.",
+    "goHome": "Revenir à mon espace",
+    "notFoundTitle": "Cette page n’existe pas",
+    "notFoundDetail": "L’adresse demandée ne correspond à aucun écran de Nabd.",
+    "roles": {
+      "patient": "Patient",
+      "medecin": "Médecin",
+      "infirmier": "Infirmier·ère",
+      "admin": "Administrateur"
+    }
+  },
+  "spaces": {
+    "patient": "Espace patient",
+    "soignant": "Espace soignant",
+    "admin": "Administration"
+  },
+  "nav": {
+    "main": "Navigation principale",
+    "patient": {
+      "profile": "Mon dossier",
+      "appointments": "Rendez-vous",
+      "prescriptions": "Ordonnances",
+      "coverage": "Couverture CNAM",
+      "assistant": "Assistant"
+    },
+    "soignant": {
+      "patients": "Patients",
+      "alerts": "Alertes",
+      "interventions": "Interventions"
+    },
+    "admin": {
+      "status": "État de la plateforme",
+      "simulator": "Simulateur",
+      "lab": "Laboratoire de protocoles",
+      "soap": "Explorateur SOAP",
+      "edge": "Traduction en bordure",
+      "tools": "Outils d’exploitation"
+    }
+  },
+  "errors": {
+    "unexpected": "Une erreur inattendue est survenue",
+    "network": "La passerelle est injoignable",
+    "networkDetail": "Vérifiez votre connexion et que la plateforme est démarrée, puis réessayez.",
+    "traceId": "Identifiant de trace",
+    "code": "Code",
+    "fields": "Champs à corriger",
+    "retryAfter": "Nouvel essai possible dans {seconds} s.",
+    "http": {
+      "400": "La demande est invalide",
+      "401": "Votre session n’est plus valide",
+      "403": "Accès refusé",
+      "404": "Élément introuvable",
+      "409": "Cette action entre en conflit avec l’état actuel",
+      "412": "La fiche a été modifiée entre-temps",
+      "422": "La demande ne respecte pas une règle métier",
+      "428": "La version de la fiche est requise",
+      "429": "Trop de demandes en peu de temps",
+      "502": "Un service amont ne répond pas",
+      "503": "Le service est momentanément indisponible",
+      "504": "Un service amont a mis trop de temps à répondre",
+      "default": "Le service a renvoyé une erreur ({status})"
+    },
+    "httpHint": {
+      "401": "Reconnectez-vous pour continuer.",
+      "412": "Rechargez la fiche pour repartir de sa dernière version, puis appliquez de nouveau votre modification.",
+      "428": "Rechargez la fiche puis réessayez."
+    },
+    "graphql": {
+      "UNAUTHENTICATED": "Votre session n’est plus valide",
+      "FORBIDDEN": "Accès refusé",
+      "NOT_FOUND": "Élément introuvable",
+      "BAD_USER_INPUT": "La demande est invalide",
+      "CONFLICT": "Cette action entre en conflit avec l’état actuel",
+      "QUERY_TOO_COMPLEX": "La requête est trop coûteuse pour le tableau de bord",
+      "PERSISTED_QUERY_NOT_FOUND": "Cette requête n’est pas autorisée en production",
+      "UPSTREAM_UNAVAILABLE": "Un service amont ne répond pas",
+      "INTERNAL_SERVER_ERROR": "Le tableau de bord a rencontré une erreur",
+      "default": "Le tableau de bord a renvoyé une erreur"
+    },
+    "grpc": {
+      "CANCELLED": "Le flux temps réel a été interrompu",
+      "INVALID_ARGUMENT": "La demande est invalide",
+      "DEADLINE_EXCEEDED": "Le service de télémétrie a mis trop de temps à répondre",
+      "NOT_FOUND": "Aucune mesure pour ce patient",
+      "PERMISSION_DENIED": "Accès refusé",
+      "RESOURCE_EXHAUSTED": "Trop de demandes en peu de temps",
+      "UNAUTHENTICATED": "Votre session n’est plus valide",
+      "UNAVAILABLE": "Le flux temps réel est indisponible",
+      "INTERNAL": "Le service de télémétrie a rencontré une erreur",
+      "default": "Le service de télémétrie a renvoyé une erreur"
+    }
+  },
+  "enums": {
+    "sex": { "MALE": "Homme", "FEMALE": "Femme" },
+    "service": {
+      "CARDIOLOGY": "Cardiologie",
+      "PNEUMOLOGY": "Pneumologie",
+      "ENDOCRINOLOGY": "Endocrinologie",
+      "GERIATRICS": "Gériatrie",
+      "EMERGENCY": "Urgences"
+    },
+    "specialty": {
+      "CARDIOLOGY": "Cardiologie",
+      "PNEUMOLOGY": "Pneumologie",
+      "FAMILY_MEDICINE": "Médecine de famille",
+      "NURSING": "Soins infirmiers"
+    },
+    "language": { "fr": "Français", "ar": "Arabe", "en": "Anglais" },
+    "appointmentStatus": { "BOOKED": "Confirmé", "CANCELLED": "Annulé", "COMPLETED": "Passé" },
+    "appointmentType": { "ROUTINE": "Consultation", "EMERGENCY": "Urgence" },
+    "mode": { "IN_PERSON": "Au cabinet", "TELECONSULTATION": "Téléconsultation" },
+    "prescriptionStatus": { "ACTIVE": "En cours", "COMPLETED": "Terminée", "CANCELLED": "Annulée" },
+    "medicineCategory": {
+      "V": "Vital — pris en charge à 100 %",
+      "E": "Essentiel — pris en charge à 85 %",
+      "I": "Intermédiaire — pris en charge à 40 %",
+      "NOT_REIMBURSABLE": "Non remboursable"
+    },
+    "medicineCategoryShort": { "V": "Vital", "E": "Essentiel", "I": "Intermédiaire", "NOT_REIMBURSABLE": "Non remboursable" },
+    "risk": { "LOW": "Faible", "LOW_MEDIUM": "Faible à moyen", "MEDIUM": "Moyen", "HIGH": "Élevé" },
+    "vital": {
+      "HEART_RATE": "Fréquence cardiaque",
+      "RESPIRATORY_RATE": "Fréquence respiratoire",
+      "SPO2": "Saturation en oxygène",
+      "SYSTOLIC_BP": "Pression systolique",
+      "DIASTOLIC_BP": "Pression diastolique",
+      "TEMPERATURE": "Température",
+      "BLOOD_GLUCOSE": "Glycémie"
+    },
+    "vitalShort": {
+      "HEART_RATE": "FC",
+      "RESPIRATORY_RATE": "FR",
+      "SPO2": "SpO2",
+      "SYSTOLIC_BP": "PAS",
+      "DIASTOLIC_BP": "PAD",
+      "TEMPERATURE": "T°",
+      "BLOOD_GLUCOSE": "Gly."
+    },
+    "news2Parameter": {
+      "RESPIRATORY_RATE": "Fréquence respiratoire",
+      "SPO2": "Saturation en oxygène",
+      "SUPPLEMENTAL_OXYGEN": "Oxygène d’appoint",
+      "SYSTOLIC_BP": "Pression systolique",
+      "PULSE": "Pouls",
+      "CONSCIOUSNESS": "Conscience",
+      "TEMPERATURE": "Température"
+    },
+    "spo2Scale": { "SCALE_1": "Échelle SpO2 n° 1", "SCALE_2": "Échelle SpO2 n° 2 (hypercapnie)" },
+    "alertType": {
+      "TACHYCARDIA": "Tachycardie",
+      "BRADYCARDIA": "Bradycardie",
+      "HYPOXEMIA": "Hypoxémie",
+      "RESPIRATORY_DISTRESS": "Détresse respiratoire",
+      "FALL": "Chute",
+      "SUSPECTED_CARDIAC_EVENT": "Suspicion d’événement cardiaque",
+      "NEWS2_THRESHOLD": "Seuil NEWS2 dépassé"
+    },
+    "alertStatus": { "ACTIVE": "Active", "ACKNOWLEDGED": "Acquittée", "RESOLVED": "Résolue" },
+    "coverageStatus": { "COVERED": "Droits ouverts", "CLOSED": "Droits fermés", "UNKNOWN": "Droits non vérifiés" },
+    "billingStatus": { "ACCEPTED": "Facturation acceptée", "REJECTED": "Facturation rejetée", "TO_REGULARIZE": "À régulariser" },
+    "pathway": { "PUBLIC": "Filière publique", "PRIVATE": "Filière privée (médecin de famille)", "REIMBURSEMENT": "Remboursement des frais" },
+    "closureReason": {
+      "INSUFFICIENT_CONTRIBUTIONS": "Cotisations insuffisantes",
+      "AFFILIATION_SUSPENDED": "Affiliation suspendue",
+      "STRUCK_OFF": "Radiation",
+      "CARD_EXPIRED": "Carte de soins expirée",
+      "OTHER": "Autre motif"
+    },
+    "interventionStatus": {
+      "IN_PROGRESS": "En cours",
+      "AWAITING_ACK": "En attente d’acquittement",
+      "ESCALATED": "Escaladée",
+      "COMPLETED": "Terminée",
+      "FALSE_ALARM": "Fausse alerte",
+      "FAILED": "Échec technique"
+    },
+    "step": {
+      "TRIGGERED": "Alerte reçue",
+      "PATIENT_CONTEXT": "Dossier patient",
+      "COVERAGE_CHECK": "Droits CNAM",
+      "ROUTING_DECISION": "Orientation",
+      "AMBULANCE_DISPATCH": "Envoi d’ambulance",
+      "EMERGENCY_APPOINTMENT": "Téléconsultation d’urgence",
+      "AI_BRIEFING": "Fiche d’intervention",
+      "SHEET_PUBLISHED": "Fiche publiée",
+      "AWAITING_ACK": "Attente d’acquittement",
+      "ESCALATED": "Escalade",
+      "CARE_SHEET_ISSUED": "Feuille de soins",
+      "COMPENSATING": "Compensations",
+      "COMPLETED": "Terminé",
+      "FALSE_ALARM": "Fausse alerte"
+    },
+    "stepStatus": {
+      "PENDING": "À venir",
+      "STARTED": "En cours",
+      "COMPLETED": "Terminée",
+      "FAILED": "En échec",
+      "SKIPPED": "Non applicable",
+      "COMPENSATED": "Compensée"
+    },
+    "routing": { "AMBULANCE": "Ambulance dépêchée", "EMERGENCY_APPOINTMENT": "Téléconsultation d’urgence" },
+    "briefingSource": { "LLM": "Rédigée par l’IA", "RULES": "Rédigée par règles" },
+    "pattern": {
+      "CANONICAL_DATA_MODEL": "Modèle de données canonique",
+      "MESSAGE_TRANSLATOR": "Traducteur de messages",
+      "NORMALIZER": "Normaliseur",
+      "CONTENT_BASED_ROUTER": "Routeur par contenu",
+      "CONTENT_ENRICHER": "Enrichisseur de contenu",
+      "ANTI_CORRUPTION_LAYER": "Couche anticorruption",
+      "CIRCUIT_BREAKER": "Disjoncteur",
+      "DEAD_LETTER_CHANNEL": "Canal des messages en échec"
+    },
+    "messageType": {
+      "CHECK_COVERAGE_REQUEST": "Vérification des droits — demande",
+      "CHECK_COVERAGE_RESPONSE": "Vérification des droits — réponse",
+      "ISSUE_CARE_SHEET_REQUEST": "Feuille de soins — demande",
+      "ISSUE_CARE_SHEET_RESPONSE": "Feuille de soins — réponse",
+      "GET_CERTIFIED_HISTORY_REQUEST": "Historique certifié — demande",
+      "GET_CERTIFIED_HISTORY_RESPONSE": "Historique certifié — réponse",
+      "COMPARE_PRESTATIONS_REQUEST": "Comparaison de prestations — demande",
+      "COMPARE_PRESTATIONS_RESPONSE": "Comparaison de prestations — réponse",
+      "GET_PATIENT_RECORD_REQUEST": "Dossier patient — demande",
+      "GET_PATIENT_RECORD_RESPONSE": "Dossier patient — réponse"
+    }
+  }
+}
