@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using PatientPortal.Api.Contract;
 using PatientPortal.Api.Endpoints;
 using PatientPortal.Api.Http;
+using PatientPortal.Api.Observability;
 using PatientPortal.Api.Security;
 using PatientPortal.Domain.Application;
 using PatientPortal.Infrastructure.Messaging;
@@ -25,7 +26,16 @@ public static class PortalApi
         ArgumentNullException.ThrowIfNull(builder);
         var services = builder.Services;
 
+        // Port 8083 (design spec §4) unless ASPNETCORE_URLS / ASPNETCORE_HTTP_PORTS say otherwise (compose sets the former).
+        if (string.IsNullOrEmpty(builder.Configuration[WebHostDefaults.ServerUrlsKey]) && string.IsNullOrEmpty(builder.Configuration["HTTP_PORTS"]))
+        {
+            builder.WebHost.UseUrls("http://+:8083");
+        }
+
         builder.WebHost.ConfigureKestrel(kestrel => kestrel.Limits.MaxRequestBodySize = 1024 * 1024);
+        services.Configure<HostOptions>(host => host.ShutdownTimeout = TimeSpan.FromSeconds(20));
+        builder.AddPortalObservability();
+        services.AddPortalHealthChecks();
         services.ConfigureHttpJsonOptions(json => PortalJson.Configure(json.SerializerOptions));
         services.AddProblemDetails();
         services.AddExceptionHandler<PortalExceptionHandler>();
@@ -80,11 +90,13 @@ public static class PortalApi
     public static WebApplication UsePortal(this WebApplication app)
     {
         ArgumentNullException.ThrowIfNull(app);
+        app.UseCorrelationId();
         app.UseExceptionHandler();
         app.UseStatusCodePages(context => WriteStatusProblemAsync(context.HttpContext));
         app.UseAuthentication();
         app.UseAuthorization();
 
+        app.MapPortalHealth();
         app.MapDocumentation();
         var api = app.MapGroup(BasePath);
         api.MapReadEndpoints();
