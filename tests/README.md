@@ -105,3 +105,34 @@ docker run --rm --network nabd -v "$PWD/tests/load:/scripts" -w /scripts \
 
 `k6 inspect <script>` lorsque k6 est installé. Sans k6, `node --check` sur une copie `.mjs` de chaque script
 valide la syntaxe (les modules `k6/*` ne sont résolus qu'à l'exécution).
+
+## Liste de contrôle du premier lancement conteneurs
+
+Aucun conteneur n'a été lancé pendant la réalisation (R13). La revue finale a relevé les points qu'elle ne pouvait
+pas prouver sur les fichiers seuls ; les vérifier dans cet ordre au premier `up`, et consigner tout écart dans
+`docs/architecture/arc42.md` §11.
+
+- [ ] **Clé de signature CNAM** : `cnam-signing-init` se termine en `exited (0)` ; `cnam-signing.p12` (0400) et
+  `cnam-signing.crt` (0444) appartiennent à l'uid 10001 ; `cnam-soap` puis `integration-hub` deviennent `healthy`.
+- [ ] **JWT à la périphérie** : la passerelle découvre Keycloak par `keycloak:8080` alors que les jetons portent
+  l'émetteur public ; Keycloak doit annoncer `http://localhost:8000/auth/realms/nabd` sur le canal interne aussi
+  (`KC_HOSTNAME`, `KC_HOSTNAME_BACKCHANNEL_DYNAMIC`). Test : `GET /api/portal/v1/practitioners` avec un jeton valide
+  répond `200` et non `401`.
+- [ ] **Échange de jeton Keycloak (RFC 8693)** : ouvrir l'assistant patient de bout en bout. Premier saut : portée
+  `delegate-mcp` et audience `svc-mcp` ; second saut : `aud: nabd-api`, rôles du patient et `patient_id`.
+- [ ] **gRPC-Web depuis le serveur Vite** (`localhost:5173`) : le pré-vol CORS accepte `x-grpc-web`, `x-user-agent`
+  et `grpc-timeout`, et la réponse expose `grpc-status` et `grpc-message` (seul cas de pré-vol : la démo compose est
+  de même origine).
+- [ ] **Réponses FHIR lues par les clients** : chemins `outcome` et `insurance[0].inforce` dans
+  `services/mcp-server/app/tools/coverage.py` et dans l'adaptateur hub du tableau de bord
+  (`src/datasources/hub/hub-adapter.ts`), face au JSON réellement sérialisé par HAPI.
+- [ ] **Date des soins** : l'orchestrateur envoie la date UTC (`care_date`) alors que le hub date le dépôt en
+  `Africa/Tunis` ; entre 23 h et minuit UTC, la date des soins est la veille à Tunis. Vérifier que `cnam-soap` ne
+  rejette ni ne tarife mal la feuille.
+- [ ] **k6 `telemetry-stream.js`** : la télémétrie accepte des capteurs et des patients hors seed (sinon fournir des
+  identifiants enregistrés) ; l'abonnement aux alertes de `svc-dashboard` est confirmé dans le code.
+- [ ] **k6 `booking-rest.js`** : seuils atteints à 50 VU sur le portail en direct (`409` hors `http_req_failed`,
+  une seconde de réflexion par itération) ; sinon ajuster `BOOKING_VUS` / `THINK_TIME_SECONDS` et noter la capacité
+  mesurée.
+- [ ] **Comportement à l'exécution en général** : tout ce qui précède a été vérifié statiquement seulement
+  (contrats, code, configuration), pas en fonctionnement.
