@@ -23,7 +23,9 @@ const gatewayMiddleware: Middleware = {
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type -- openapi-fetch constrains `Paths` to `{}`.
 export function createRestClient<Paths extends {}>(baseUrl: string) {
-  const client = createClient<Paths>({ baseUrl });
+  // `fetch` is resolved at call time, not captured at module load, so instrumentation installed later
+  // (tracing, the test HTTP mock) still sees every request.
+  const client = createClient<Paths>({ baseUrl, fetch: (request) => globalThis.fetch(request) });
   client.use(gatewayMiddleware);
   return client;
 }
