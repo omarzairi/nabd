@@ -117,7 +117,7 @@ contrats, utilisateur non root, `curl` pour la sonde compose).
 | `OTEL_*` | — | OpenTelemetry standard (`OTEL_SDK_DISABLED=true` pour le couper) |
 
 Variables ajoutées (absentes de `compose.yaml`, valeurs par défaut adaptées) : `LLM_EFFORT` (`low`),
-`ANOMALY_ENABLED` (`true`), `KAFKA_GROUP_ID` (`ai-copilot`), `MCP_TOKEN_AUDIENCE` (`svc-mcp`), `MCP_TOKEN_SCOPE`
+`ANOMALY_ENABLED` (`true`), `ANOMALY_MAX_PATIENTS` (`100`), `KAFKA_GROUP_ID` (`ai-copilot`), `MCP_TOKEN_AUDIENCE` (`svc-mcp`), `MCP_TOKEN_SCOPE`
 (`delegate-mcp`), `ASSISTANT_TIMEOUT_SECONDS` (`25`), `SEED_DATA_PATH` (`/app/seed/seed-data.yaml` dans l'image).
 
 **Prérequis d'intégration** : le jeton du patient reçu par `/v1/assistant/messages` doit contenir `svc-ai` dans

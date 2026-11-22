@@ -25,7 +25,9 @@ multiplier les fausses pré-alertes (pics isolés de capteur).
 
 Option 3 (`app/anomaly/detector.py`, détecteur `half-space-trees+robust-z/1`) :
 - caractéristiques = moyenne par constante de chaque lot, normalisées par des bornes physiologiques fixes ;
-  arbres créés après 60 lots d'apprentissage (rejoués), 25 arbres, hauteur 8, fenêtre 50, graine fixe ;
+  arbres créés après 60 lots d'apprentissage (rejoués), 10 arbres, hauteur 6, fenêtre 50, graine fixe
+  (≈ 0,25 Mio par patient, contre ≈ 2,4 Mio avec 25 arbres de hauteur 8, à qualité de détection égale sur nos
+  séries) ;
 - candidat si |z| ≥ 5, ou |z| ≥ 3,5 avec un score HST ≥ 0,6 ; émission après 3 candidats consécutifs (anti-rebond),
   puis 30 lots de silence sauf passage d'`INFO` à `WATCH` ; score = max(HST, |z|/10) borné à [0, 1] ;
   `WATCH` si score ≥ 0,8.
@@ -39,6 +41,8 @@ dérive (glycémie +1,5 mg/dL et FC +0,25/min par lot) signalée dans les 60 lot
 ## Conséquences
 
 - Positif : explicable (constantes et sens de la dérive dans `explanation`), robuste aux pics, mémoire bornée
-  (fenêtres fixes, LRU de 5 000 patients).
+  (fenêtres fixes, LRU de `ANOMALY_MAX_PATIENTS` = 100 détecteurs).
+- Négatif : importer River coûte ≈ 75 Mio (paquet `river.tree` requis par Half-Space Trees) ; le service tient
+  dans la limite de 256 Mio mais avec peu de marge (mesure locale : ≈ 225 Mio après démarrage).
 - Négatif : seuils calibrés sur données synthétiques — à recalibrer sur les scénarios du simulateur ; la
   normalisation par bornes fixes suppose des unités UCUM conformes au contrat.
