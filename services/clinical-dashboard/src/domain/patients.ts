@@ -10,9 +10,13 @@ export function normalizeText(value: string): string {
     .trim();
 }
 
-/** Ordering key of the patient directory: family name, given name, then id (total order → stable cursors). */
+/**
+ * Ordering key of the patient directory: family name, given name, then id (total order → stable cursors). The
+ * separator U+0001 sorts before any printable character and, unlike U+0000, can be stored by PostgreSQL; the key is
+ * compared code unit by code unit in JavaScript and with `COLLATE "C"` in SQL (same order).
+ */
 export function patientSortKey(patient: Pick<PatientRecord, 'familyName' | 'givenName' | 'id'>): string {
-  return `${normalizeText(patient.familyName)}\u0000${normalizeText(patient.givenName)}\u0000${patient.id}`;
+  return `${normalizeText(patient.familyName)}\u0001${normalizeText(patient.givenName)}\u0001${patient.id}`;
 }
 
 export function comparePatients(a: PatientRecord, b: PatientRecord): number {
