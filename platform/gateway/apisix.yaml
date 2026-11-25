@@ -28,7 +28,8 @@ x-plugins:
     claim_validator:
       issuer:
         valid_issuers:
-          - http://localhost:8000/auth/realms/nabd
+          # Public URL of the deployment (Compose: localhost:8000; Kubernetes/OpenShift: the Route's https URL).
+          - ${{NABD_PUBLIC_URL:=http://localhost:8000}}/auth/realms/nabd
       audience:
         match_with_client_id: true          # `aud` must contain `nabd-api`
     # The original bearer token is forwarded untouched: every service re-validates it.
