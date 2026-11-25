@@ -244,6 +244,8 @@ services:
       KC_HTTP_RELATIVE_PATH: /auth
       KC_HOSTNAME: http://localhost:8000/auth
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      # Resolved inside nabd-realm.json at import time: web client root, redirect URIs and web origins.
+      NABD_PUBLIC_URL: http://localhost:8000
       KC_HEALTH_ENABLED: "true"
       KC_METRICS_ENABLED: "true"
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
