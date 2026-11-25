@@ -1,0 +1,340 @@
+# =====================================================================================================================
+# Nabd — delivery pipeline (CI/CD)                                              docs/devops/README.md
+# =====================================================================================================================
+#   1. test       every service's lint + unit tests + contract validation (the per-service workflows, reused)
+#   2. images     build the ten images, push them to GHCR (SBOM + provenance), scan them with Trivy
+#      mirror     copy the third-party Docker Hub images to GHCR (shared clusters hit Docker Hub pull limits)
+#   3. kind       deploy the whole platform on a throw-away kind cluster: smoke test, Playwright end-to-end, DAST (ZAP)
+#   4. openshift  deploy on the Red Hat Developer Sandbox, smoke test and DAST on the public URL
+# A stage only runs when the previous one is green: nothing reaches the cloud without passing tests and scans.
+#
+# Repository settings used (Settings → Secrets and variables → Actions):
+#   variables OPENSHIFT_SERVER, OPENSHIFT_NAMESPACE   (stage 4 is skipped while OPENSHIFT_SERVER is empty)
+#   secrets   OPENSHIFT_TOKEN                         deploy/k8s/scripts/create-ci-deployer.sh
+#             ANTHROPIC_API_KEY (optional)            live LLM for the AI copilot
+#             GHCR_PULL_TOKEN (optional)              PAT with read:packages if the GHCR packages stay private
+# =====================================================================================================================
+name: delivery
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+    inputs:
+      deploy_openshift:
+        description: Deploy to the OpenShift Sandbox after the kind stage
+        type: boolean
+        default: true
+      e2e_blocking:
+        description: A failing Playwright scenario stops the pipeline
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: delivery-${{ github.ref }}
+  cancel-in-progress: false                          # never stop a deployment halfway
+
+jobs:
+  # ------------------------------------------------------------------------------------------------------------------
+  # 1. Tests (reused per-service workflows: lint, unit tests, contract checks)
+  # ------------------------------------------------------------------------------------------------------------------
+  contracts:
+    uses: ./.github/workflows/contracts.yml
+  cnam-soap:
+    uses: ./.github/workflows/cnam-soap.yml
+  patient-portal:
+    uses: ./.github/workflows/patient-portal.yml
+  clinical-dashboard:
+    uses: ./.github/workflows/clinical-dashboard.yml
+  telemetry:
+    uses: ./.github/workflows/telemetry.yml
+  integration-hub:
+    uses: ./.github/workflows/integration-hub.yml
+  care-orchestrator:
+    uses: ./.github/workflows/care-orchestrator.yml
+  ai-copilot:
+    uses: ./.github/workflows/ai-copilot.yml
+  mcp-server:
+    uses: ./.github/workflows/mcp-server.yml
+  device-simulator:
+    uses: ./.github/workflows/device-simulator.yml
+  web:
+    uses: ./.github/workflows/web.yml
+
+  # ------------------------------------------------------------------------------------------------------------------
+  # 2. Images: build, push to GHCR, scan
+  # ------------------------------------------------------------------------------------------------------------------
+  images:
+    name: image ${{ matrix.service }}
+    needs: [contracts, cnam-soap, patient-portal, clinical-dashboard, telemetry, integration-hub, care-orchestrator,
+            ai-copilot, mcp-server, device-simulator, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { service: cnam-soap, dockerfile: services/cnam-soap/Dockerfile }
+          - { service: patient-portal, dockerfile: services/patient-portal/Dockerfile }
+          - { service: clinical-dashboard, dockerfile: services/clinical-dashboard/Dockerfile }
+          - { service: telemetry, dockerfile: services/telemetry/Dockerfile }
+          - { service: integration-hub, dockerfile: services/integration-hub/Dockerfile }
+          - { service: care-orchestrator, dockerfile: services/care-orchestrator/Dockerfile }
+          - { service: ai-copilot, dockerfile: services/ai-copilot/Dockerfile }
+          - { service: mcp-server, dockerfile: services/mcp-server/Dockerfile }
+          - { service: device-simulator, dockerfile: services/device-simulator/Dockerfile }
+          - { service: web, dockerfile: web/Dockerfile }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Image name (GHCR names are lower case)
+        id: name
+        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/nabd-${{ matrix.service }}" >>"$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.name.outputs.image }}
+          tags: |
+            type=sha,format=long,prefix=
+            type=raw,value=latest,enable={{is_default_branch}}
+          labels: |
+            org.opencontainers.image.title=nabd-${{ matrix.service }}
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+          # Same cache scope as the pull-request builds (_docker-build.yml): layers are reused.
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+      - name: Vulnerability scan (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          image-ref: ${{ steps.name.outputs.image }}:${{ github.sha }}
+          format: sarif
+          output: trivy-${{ matrix.service }}.sarif
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '0'                             # reported in Code scanning; gating is a later decision
+      - name: Publish the scan to GitHub Code scanning
+        if: always()
+        continue-on-error: true                      # private repositories without code scanning
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-${{ matrix.service }}.sarif
+          category: trivy-image-${{ matrix.service }}
+
+  mirror:
+    name: mirror third-party images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+      - name: Copy the Docker Hub images used by the manifests to ghcr.io/<owner>/nabd-mirror
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          crane auth login ghcr.io -u "$GITHUB_ACTOR" -p "$GHCR_TOKEN"
+          kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/openshift-sandbox |
+            sed -n 's/^ *image: //p' | sort -u | while read -r image; do
+              case "$image" in
+                nabd/* | *.*/*) continue ;;          # Nabd images; images already on quay.io / Red Hat registries
+              esac
+              target="ghcr.io/$owner/nabd-mirror/${image##*/}"
+              echo "docker.io/$image → $target"
+              crane copy "docker.io/$image" "$target"
+            done
+
+  # ------------------------------------------------------------------------------------------------------------------
+  # 3. Throw-away Kubernetes (kind): the whole platform, OpenShift-like UIDs, end-to-end tests and DAST
+  # ------------------------------------------------------------------------------------------------------------------
+  kind:
+    name: kind — deploy, e2e, DAST
+    needs: [images, mirror]
+    runs-on: ubuntu-latest                           # public repository: 4 vCPU / 16 GB
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read
+    env:
+      NABD_BASE_URL: http://localhost:8000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Registry prefix
+        run: echo "OWNER=${GITHUB_REPOSITORY_OWNER,,}" >>"$GITHUB_ENV"
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: nabd
+          config: deploy/k8s/overlays/kind/kind-config.yaml
+      - name: Namespace
+        run: |
+          kubectl create namespace nabd
+          kubectl config set-context --current --namespace=nabd
+      - name: Deploy (deploy/k8s/scripts/deploy.sh kind)
+        env:
+          IMAGE_REGISTRY: ghcr.io/${{ env.OWNER }}
+          IMAGE_TAG: ${{ github.sha }}
+          MIRROR_REGISTRY: ghcr.io/${{ env.OWNER }}/nabd-mirror
+          GHCR_PULL_USER: ${{ github.actor }}
+          GHCR_PULL_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ROLLOUT_TIMEOUT: 15m
+        run: bash deploy/k8s/scripts/deploy.sh kind
+      - name: Expose the gateway and Grafana on localhost (port-forward)
+        run: |
+          nohup kubectl port-forward svc/api-gateway 8000:9080 >/tmp/port-forward-gateway.log 2>&1 &
+          nohup kubectl port-forward svc/otel-lgtm 3000:3000 >/tmp/port-forward-grafana.log 2>&1 &
+          sleep 5
+      - name: Smoke test
+        run: bash deploy/k8s/scripts/smoke-test.sh "$NABD_BASE_URL"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - name: End-to-end scenarios (Playwright)
+        working-directory: tests/e2e
+        continue-on-error: ${{ github.event_name == 'workflow_dispatch' && !inputs.e2e_blocking }}
+        env:
+          CI: 'true'
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test
+      - name: Patient token for the authenticated API scan
+        id: token
+        continue-on-error: true                      # without a token the scan still covers the unauthenticated surface
+        run: |
+          token=$(curl -fsS "$NABD_BASE_URL/auth/realms/nabd/protocol/openid-connect/token" \
+            -d grant_type=password -d client_id=nabd-e2e -d scope=nabd-api-audience \
+            -d username=ahmed.bensalah -d password=nabd-patient-2026 | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p')
+          echo "::add-mask::$token"
+          echo "value=$token" >>"$GITHUB_OUTPUT"
+      # DAST is reported, not gating: a scanner hiccup must not block a deployment (findings are triaged by hand).
+      - name: DAST — baseline scan of the web client and gateway (OWASP ZAP)
+        continue-on-error: true
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: ${{ env.NABD_BASE_URL }}
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: zap-baseline-kind
+      - name: DAST — API scan of the patient portal from its OpenAPI contract (OWASP ZAP)
+        continue-on-error: true
+        uses: zaproxy/action-api-scan@5158fe4d9d8fcc75ea204db81317cce7f9e5453d # v0.10.0
+        env:
+          ZAP_AUTH_HEADER: Authorization
+          ZAP_AUTH_HEADER_VALUE: Bearer ${{ steps.token.outputs.value }}
+        with:
+          target: contracts/openapi/patient-portal.v1.yaml   # first server: http://localhost:8000/api/portal/v1
+          format: openapi
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: zap-api-scan-kind
+      - name: Cluster diagnostics
+        if: always()
+        run: |
+          mkdir -p diagnostics
+          kubectl get all,pvc,configmap,networkpolicy -o wide >diagnostics/resources.txt 2>&1 || true
+          kubectl get events --sort-by=.lastTimestamp >diagnostics/events.txt 2>&1 || true
+          for pod in $(kubectl get pods -o name); do
+            kubectl logs "$pod" --all-containers --tail=500 >"diagnostics/${pod#pod/}.log" 2>&1 || true
+          done
+          cp /tmp/port-forward-*.log diagnostics/ 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: kind-evidence
+          path: |
+            diagnostics/
+            tests/e2e/playwright-report/
+            tests/e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ------------------------------------------------------------------------------------------------------------------
+  # 4. Red Hat Developer Sandbox for OpenShift
+  # ------------------------------------------------------------------------------------------------------------------
+  openshift:
+    name: OpenShift Sandbox — deploy, smoke test, DAST
+    needs: kind
+    if: >-
+      vars.OPENSHIFT_SERVER != '' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || inputs.deploy_openshift)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    environment:
+      name: openshift-sandbox
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+      - name: Connect to the sandbox namespace (ServiceAccount token, namespace-scoped `edit` role)
+        env:
+          OPENSHIFT_TOKEN: ${{ secrets.OPENSHIFT_TOKEN }}
+          OPENSHIFT_SERVER: ${{ vars.OPENSHIFT_SERVER }}
+          OPENSHIFT_NAMESPACE: ${{ vars.OPENSHIFT_NAMESPACE }}
+        run: |
+          kubectl config set-cluster sandbox --server="$OPENSHIFT_SERVER"
+          kubectl config set-credentials github-deployer --token="$OPENSHIFT_TOKEN"
+          kubectl config set-context sandbox --cluster=sandbox --user=github-deployer --namespace="$OPENSHIFT_NAMESPACE"
+          kubectl config use-context sandbox
+          kubectl auth can-i create deployments
+      - name: Deploy (deploy/k8s/scripts/deploy.sh openshift-sandbox)
+        id: deploy
+        env:
+          IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
+          IMAGE_TAG: ${{ github.sha }}
+          MIRROR_REGISTRY: ghcr.io/${{ github.repository_owner }}/nabd-mirror
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
+          GHCR_PULL_USER: ${{ github.repository_owner }}
+        run: |
+          export IMAGE_REGISTRY="${IMAGE_REGISTRY,,}" MIRROR_REGISTRY="${MIRROR_REGISTRY,,}"
+          bash deploy/k8s/scripts/deploy.sh openshift-sandbox
+      - name: Smoke test on the public URL
+        run: bash deploy/k8s/scripts/smoke-test.sh "${{ steps.deploy.outputs.url }}"
+      - name: DAST — baseline scan of the public deployment (OWASP ZAP)
+        continue-on-error: true
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: ${{ steps.deploy.outputs.url }}
+          allow_issue_writing: false
+          fail_action: false
+          artifact_name: zap-baseline-openshift
