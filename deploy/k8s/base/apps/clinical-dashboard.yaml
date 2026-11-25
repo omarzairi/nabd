@@ -1,0 +1,118 @@
+# S3 — clinical dashboard, GraphQL + SSE (TypeScript, GraphQL Yoga), CQRS read model fed by Kafka.
+apiVersion: v1
+kind: Service
+metadata:
+  name: clinical-dashboard
+  labels:
+    app.kubernetes.io/name: clinical-dashboard
+    app.kubernetes.io/component: application
+spec:
+  selector:
+    app.kubernetes.io/name: clinical-dashboard
+  ports:
+    - name: http
+      port: 4000
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clinical-dashboard
+  labels:
+    app.kubernetes.io/name: clinical-dashboard
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clinical-dashboard
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: clinical-dashboard
+        app.kubernetes.io/component: application
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: wait-for-dependencies
+          image: registry.access.redhat.com/ubi10/ubi-minimal:10.2
+          command: ["bash", "-c"]
+          args:
+            - for dep in $DEPENDENCIES; do until (exec 3<>"/dev/tcp/${dep%:*}/${dep#*:}") 2>/dev/null; do echo "waiting for $dep"; sleep 3; done; done
+          env:
+            - name: DEPENDENCIES
+              value: postgres:5432 kafka:9092 keycloak:8080
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      containers:
+        - name: clinical-dashboard
+          image: nabd/clinical-dashboard:dev
+          envFrom:
+            - configMapRef: { name: nabd-otel }
+            - configMapRef: { name: nabd-auth }
+          env:
+            - name: NABD_PUBLIC_URL
+              valueFrom: { configMapKeyRef: { name: nabd-public, key: PUBLIC_URL } }
+            - name: KEYCLOAK_ISSUER
+              value: $(NABD_PUBLIC_URL)/auth/realms/nabd
+            - name: OTEL_SERVICE_NAME
+              value: clinical-dashboard
+            - name: PORT
+              value: "4000"
+            - name: NODE_ENV
+              value: production
+            - name: DASHBOARD_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: DASHBOARD_DB_PASSWORD } }
+            - name: DATABASE_URL
+              value: postgres://dashboard:$(DASHBOARD_DB_PASSWORD)@postgres:5432/dashboard
+            - name: KAFKA_BOOTSTRAP
+              value: kafka:9092
+            - name: PORTAL_BASE_URL
+              value: http://patient-portal:8083/api/v1
+            - name: TELEMETRY_GRPC_ADDRESS
+              value: telemetry:9090
+            - name: HUB_BASE_URL
+              value: http://integration-hub:8082
+            - name: KEYCLOAK_CLIENT_ID
+              value: svc-dashboard
+            - name: KEYCLOAK_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: SVC_DASHBOARD_CLIENT_SECRET } }
+            - name: SEED_DATA_PATH
+              value: /app/contracts/seed/seed-data.yaml
+            - name: LOG_LEVEL
+              value: info
+          ports:
+            - name: http
+              containerPort: 4000
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }

@@ -1,0 +1,84 @@
+# W — web client (React 19 + Vite), static files on unprivileged nginx 8080, behind the gateway. /config.js is
+# generated at start from the environment (web/nginx/40-nabd-config.sh): public URLs come from nabd-public.
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/name: web
+    app.kubernetes.io/component: application
+spec:
+  selector:
+    app.kubernetes.io/name: web
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/name: web
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: web
+        app.kubernetes.io/component: application
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: nabd/web:dev
+          env:
+            - name: NABD_PUBLIC_URL
+              valueFrom: { configMapKeyRef: { name: nabd-public, key: PUBLIC_URL } }
+            - name: NABD_GATEWAY_URL
+              value: $(NABD_PUBLIC_URL)
+            - name: NABD_OIDC_AUTHORITY
+              value: $(NABD_PUBLIC_URL)/auth/realms/nabd
+            - name: NABD_OIDC_CLIENT_ID
+              value: nabd-web
+            - name: NABD_GRAFANA_URL
+              valueFrom: { configMapKeyRef: { name: nabd-public, key: GRAFANA_URL } }
+            - name: NABD_TEMPORAL_UI_URL
+              valueFrom: { configMapKeyRef: { name: nabd-public, key: TEMPORAL_UI_URL } }
+            - name: NABD_KAFKA_UI_URL
+              valueFrom: { configMapKeyRef: { name: nabd-public, key: KAFKA_UI_URL } }
+            # Lists the fictitious demo accounts of the realm on the login page (synthetic data only).
+            - name: NABD_DEMO_MODE
+              value: "true"
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
