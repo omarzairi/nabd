@@ -1,0 +1,166 @@
+# =====================================================================================================================
+# Nabd — security scans (DevSecOps)                                             deploy/k8s/README.md
+# =====================================================================================================================
+#   SAST     CodeQL on all seven languages + the workflows themselves; Semgrep (OWASP Top 10, secrets, Dockerfiles)
+#   Secrets  Gitleaks on the whole history
+#   IaC      Trivy misconfiguration scan of the Dockerfiles, Kubernetes manifests and Compose file
+#   SCA      Trivy vulnerability scan of every lock file (Maven, Gradle, NuGet, npm, Go, Cargo, uv)
+# Results land in Security → Code scanning (SARIF). DAST runs against the deployed platform in delivery.yml.
+# =====================================================================================================================
+name: security
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 1'                             # weekly: new CVEs appear without any code change
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: actions, build-mode: none }
+          - { language: csharp, build-mode: none }
+          - { language: go, build-mode: manual }
+          - { language: java-kotlin, build-mode: manual }   # Kotlin is only analysed from a real compilation
+          - { language: javascript-typescript, build-mode: none }
+          - { language: python, build-mode: none }
+          - { language: rust, build-mode: none }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: matrix.language == 'go'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: services/telemetry/go.mod
+      - if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+      - name: Build (Go)
+        if: matrix.language == 'go'
+        run: |
+          (cd services/telemetry && go build ./...)
+          (cd services/care-orchestrator && go build ./...)
+      - name: Build (Java, Kotlin)
+        if: matrix.language == 'java-kotlin'
+        run: |
+          (cd services/cnam-soap && sh ./mvnw -B -ntp -DskipTests compile)
+          (cd services/integration-hub && sh ./gradlew --no-daemon classes)
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
+
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    container:
+      image: semgrep/semgrep:1.187.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Scan
+        run: >-
+          semgrep scan --metrics off --sarif --output semgrep.sarif
+          --config p/owasp-top-ten --config p/secrets --config p/dockerfile --config p/kubernetes
+      - name: Publish to Code scanning
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+  gitleaks:
+    name: Gitleaks (secrets in the git history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  trivy:
+    name: Trivy (IaC misconfiguration + dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Misconfiguration scan (Dockerfiles, Kubernetes, Compose)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: config
+          scan-ref: .
+          skip-dirs: .claude,node_modules
+          severity: CRITICAL,HIGH,MEDIUM
+          format: sarif
+          output: trivy-config.sarif
+          exit-code: '0'
+      - name: Dependency scan (lock files)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          skip-dirs: .claude,node_modules
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          format: sarif
+          output: trivy-dependencies.sarif
+          exit-code: '0'
+          skip-setup-trivy: true
+      - name: Publish misconfigurations to Code scanning
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-config.sarif
+          category: trivy-config
+      - name: Publish dependency vulnerabilities to Code scanning
+        if: always()
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: trivy-dependencies.sarif
+          category: trivy-dependencies
