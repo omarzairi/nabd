@@ -1,0 +1,20 @@
+# Nabd on the Red Hat Developer Sandbox for OpenShift (one namespace, ~3 CPU / 14 GiB of requests).
+# Deployed by deploy/k8s/scripts/deploy.sh openshift-sandbox (pins the images, creates the Secrets and nabd-public).
+#
+# What OpenShift changes compared to the base (already handled in the base, so kind checks it too):
+#   * containers run under an arbitrary UID with group 0 (restricted-v2 SCC): no fixed runAsUser anywhere;
+#   * pods are deleted after 12 hours of running: every workload is a controller that recreates its pod, state lives
+#     on PVCs (PostgreSQL, Kafka, Temporal);
+#   * the public entry point is a Route with edge TLS on the sandbox domain.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - routes.yaml
+
+configMapGenerator:
+  - name: nabd-otel
+    behavior: merge
+    literals:
+      - OTEL_RESOURCE_ATTRIBUTES=service.namespace=nabd,deployment.environment.name=openshift-sandbox

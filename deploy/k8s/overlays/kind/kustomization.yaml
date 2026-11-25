@@ -1,0 +1,28 @@
+# Nabd on kind (GitHub Actions: end-to-end tests and DAST before any cloud deployment).
+# Reached through `kubectl port-forward svc/api-gateway 8000:9080`, so the public URL is http://localhost:8000 like
+# deploy/compose and the Playwright/ZAP defaults.
+#
+# Every pod runs as the same kind of identity OpenShift assigns (arbitrary high UID, group 0, fsGroup): a workload
+# that only works with its image's own user fails here first, not on the sandbox.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+configMapGenerator:
+  - name: nabd-otel
+    behavior: merge
+    literals:
+      - OTEL_RESOURCE_ATTRIBUTES=service.namespace=nabd,deployment.environment.name=ci-kind
+
+patches:
+  - path: openshift-like-uid.yaml
+    target:
+      kind: Deployment
+  - path: openshift-like-uid.yaml
+    target:
+      kind: StatefulSet
+  - path: openshift-like-uid.yaml
+    target:
+      kind: Job
