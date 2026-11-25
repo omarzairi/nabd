@@ -1,17 +1,16 @@
 name: device-simulator
 
 on:
-  push:
-    branches: [main]
-    paths: ['services/device-simulator/**', 'contracts/**', '.github/workflows/device-simulator.yml']
   pull_request:
     paths: ['services/device-simulator/**', 'contracts/**', '.github/workflows/device-simulator.yml']
+  # On main, the delivery pipeline calls this workflow (tests before any image is published).
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-device-simulator-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -34,6 +33,7 @@ jobs:
 
   docker:
     needs: lint-and-test
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/_docker-build.yml
     with:
       dockerfile: services/device-simulator/Dockerfile
