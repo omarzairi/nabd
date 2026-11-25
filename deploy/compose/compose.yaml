@@ -288,6 +288,7 @@ services:
     environment:
       CNAM_WS_PASSWORD_GATEWAY: ${CNAM_WS_PASSWORD_GATEWAY:?set CNAM_WS_PASSWORD_GATEWAY in deploy/compose/.env}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8000,http://localhost:5173}
+      NABD_PUBLIC_URL: http://localhost:8000   # accepted token issuer = public URL + /auth/realms/nabd
     volumes:
       - ../../platform/gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ../../platform/gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
