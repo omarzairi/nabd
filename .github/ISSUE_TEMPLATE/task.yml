@@ -1,0 +1,42 @@
+name: Tâche
+description: Une unité de travail livrée par une pull request dédiée.
+title: "[Tâche] "
+labels: ["task"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: Objectif
+      description: Ce que la tâche apporte, et pourquoi maintenant.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Critères d'acceptation
+      description: Vérifiables par le relecteur (commande, capture, job CI).
+      value: |
+        - [ ]
+        - [ ]
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Domaine
+      options:
+        - CI/CD
+        - Conteneurisation
+        - Kubernetes / OpenShift
+        - Observabilité
+        - Sécurité (SAST / DAST)
+        - SRE
+        - Documentation
+        - Application
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Preuve attendue
+      description: Ce qui sera montré au jury (lien de job, capture Grafana, rapport ZAP…).
