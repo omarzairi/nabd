@@ -1,17 +1,16 @@
 name: contracts
 
 on:
-  push:
-    branches: [main]
-    paths: ['contracts/**', '.github/workflows/contracts.yml']
   pull_request:
     paths: ['contracts/**', '.github/workflows/contracts.yml']
+  # On main, the delivery pipeline calls this workflow (tests before any image is published).
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-contracts-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

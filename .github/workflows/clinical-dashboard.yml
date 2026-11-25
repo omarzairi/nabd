@@ -1,17 +1,16 @@
 name: clinical-dashboard
 
 on:
-  push:
-    branches: [main]
-    paths: ['services/clinical-dashboard/**', 'contracts/**', '.github/workflows/clinical-dashboard.yml']
   pull_request:
     paths: ['services/clinical-dashboard/**', 'contracts/**', '.github/workflows/clinical-dashboard.yml']
+  # On main, the delivery pipeline calls this workflow (tests before any image is published).
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-clinical-dashboard-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -37,6 +36,7 @@ jobs:
 
   docker:
     needs: lint-and-test
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/_docker-build.yml
     with:
       dockerfile: services/clinical-dashboard/Dockerfile

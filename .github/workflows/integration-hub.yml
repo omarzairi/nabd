@@ -1,17 +1,16 @@
 name: integration-hub
 
 on:
-  push:
-    branches: [main]
-    paths: ['services/integration-hub/**', 'contracts/**', '.github/workflows/integration-hub.yml']
   pull_request:
     paths: ['services/integration-hub/**', 'contracts/**', '.github/workflows/integration-hub.yml']
+  # On main, the delivery pipeline calls this workflow (tests before any image is published).
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-integration-hub-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,6 +34,7 @@ jobs:
 
   docker:
     needs: lint-and-test
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/_docker-build.yml
     with:
       dockerfile: services/integration-hub/Dockerfile

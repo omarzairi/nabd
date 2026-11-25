@@ -1,17 +1,16 @@
 name: ai-copilot
 
 on:
-  push:
-    branches: [main]
-    paths: ['services/ai-copilot/**', 'contracts/**', '.github/workflows/ai-copilot.yml']
   pull_request:
     paths: ['services/ai-copilot/**', 'contracts/**', '.github/workflows/ai-copilot.yml']
+  # On main, the delivery pipeline calls this workflow (tests before any image is published).
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-ai-copilot-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -46,6 +45,7 @@ jobs:
 
   docker:
     needs: lint-and-test
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/_docker-build.yml
     with:
       dockerfile: services/ai-copilot/Dockerfile

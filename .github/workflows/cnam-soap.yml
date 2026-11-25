@@ -1,17 +1,16 @@
 name: cnam-soap
 
 on:
-  push:
-    branches: [main]
-    paths: ['services/cnam-soap/**', 'contracts/**', '.github/workflows/cnam-soap.yml']
   pull_request:
     paths: ['services/cnam-soap/**', 'contracts/**', '.github/workflows/cnam-soap.yml']
+  # On main, the delivery pipeline calls this workflow (tests before any image is published).
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-cnam-soap-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -35,6 +34,7 @@ jobs:
 
   docker:
     needs: lint-and-test
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/_docker-build.yml
     with:
       dockerfile: services/cnam-soap/Dockerfile
