@@ -1,0 +1,10 @@
+# What OpenShift's restricted-v2 SCC injects into every pod of a namespace (UID from the namespace range, group 0).
+- op: add
+  path: /spec/template/spec/securityContext/runAsUser
+  value: 1000680000
+- op: add
+  path: /spec/template/spec/securityContext/runAsGroup
+  value: 0
+- op: add
+  path: /spec/template/spec/securityContext/fsGroup
+  value: 1000680000
