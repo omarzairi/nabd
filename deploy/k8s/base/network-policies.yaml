@@ -1,0 +1,49 @@
+# Zero-trust network inside the namespace (design spec §9): nothing reaches a pod unless a policy allows it.
+#   1. deny all ingress by default;
+#   2. pods of the platform may talk to each other (the services re-validate every JWT: defence in depth);
+#   3. only the two edge components (gateway, Grafana) accept traffic from the cluster's ingress routers.
+# The namespace labels below are the ones OpenShift puts on its router namespaces (policy groups). On kind, the
+# platform is reached through `kubectl port-forward`, which enters the pod directly and needs no rule.
+# Egress stays open: the AI copilot calls the Anthropic API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ingress-routers-to-edge
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: ["api-gateway", "otel-lgtm"]
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/ingress: ""
+        # Routers running on the host network (some OpenShift platforms) are seen as host-network traffic.
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/host-network: ""
+      ports:
+        - port: 9080
+        - port: 3000

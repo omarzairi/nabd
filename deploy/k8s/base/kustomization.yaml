@@ -42,6 +42,8 @@ resources:
   - apps/mcp-server.yaml
   - apps/device-simulator.yaml
   - apps/web.yaml
+  # Zero-trust network: deny by default, open what the platform needs
+  - network-policies.yaml
 
 configMapGenerator:
   # Shared OpenTelemetry SDK settings (standard variables, every language) — same values as deploy/compose.
