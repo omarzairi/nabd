@@ -1,0 +1,53 @@
+# One-shot: creates the AsyncAPI topics and DLQs (platform/kafka/create-topics.sh, idempotent). A Job's pod template
+# is immutable, so scripts/deploy.sh deletes the finished Job before applying a new version.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-init
+  labels:
+    app.kubernetes.io/name: kafka-init
+    app.kubernetes.io/component: event-bus
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka-init
+        app.kubernetes.io/component: event-bus
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: create-topics
+          image: apache/kafka:4.4.0
+          command: ["bash", "/opt/nabd/create-topics.sh"]
+          env:
+            - name: KAFKA_BOOTSTRAP
+              value: kafka:9092
+            - name: KAFKA_WAIT_SECONDS              # the script waits for the broker itself
+              value: "600"
+            - name: KAFKA_HEAP_OPTS
+              value: -Xms32m -Xmx128m
+            - name: KAFKA_JVM_PERFORMANCE_OPTS
+              value: -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+            - name: LOG_DIR
+              value: /tmp/kafka-logs
+          resources:
+            requests: { cpu: 100m, memory: 768Mi }   # up to 4 short-lived kafka-topics.sh JVMs at once
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: script
+              mountPath: /opt/nabd
+              readOnly: true
+      volumes:
+        - name: script
+          configMap:
+            name: kafka-topics

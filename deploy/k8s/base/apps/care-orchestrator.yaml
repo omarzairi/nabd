@@ -1,0 +1,129 @@
+# S6 — care orchestrator (Go + Temporal): EmergencyCareWorkflow saga, task queue `emergency-care`. Health only on 8085.
+apiVersion: v1
+kind: Service
+metadata:
+  name: care-orchestrator
+  labels:
+    app.kubernetes.io/name: care-orchestrator
+    app.kubernetes.io/component: application
+spec:
+  selector:
+    app.kubernetes.io/name: care-orchestrator
+  ports:
+    - name: http
+      port: 8085
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: care-orchestrator
+  labels:
+    app.kubernetes.io/name: care-orchestrator
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: care-orchestrator
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: care-orchestrator
+        app.kubernetes.io/component: application
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: wait-for-dependencies
+          image: registry.access.redhat.com/ubi10/ubi-minimal:10.2
+          command: ["bash", "-c"]
+          args:
+            - for dep in $DEPENDENCIES; do until (exec 3<>"/dev/tcp/${dep%:*}/${dep#*:}") 2>/dev/null; do echo "waiting for $dep"; sleep 3; done; done
+          env:
+            - name: DEPENDENCIES
+              value: temporal:7233 kafka:9092 keycloak:8080
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      containers:
+        - name: care-orchestrator
+          image: nabd/care-orchestrator:dev
+          envFrom:
+            - configMapRef: { name: nabd-otel }
+            - configMapRef: { name: nabd-auth }
+          env:
+            - name: NABD_PUBLIC_URL
+              valueFrom: { configMapKeyRef: { name: nabd-public, key: PUBLIC_URL } }
+            - name: KEYCLOAK_ISSUER
+              value: $(NABD_PUBLIC_URL)/auth/realms/nabd
+            - name: OTEL_SERVICE_NAME
+              value: care-orchestrator
+            - name: HTTP_PORT
+              value: "8085"
+            - name: TEMPORAL_ADDRESS
+              value: temporal:7233
+            - name: TEMPORAL_NAMESPACE
+              value: nabd
+            - name: TEMPORAL_TASK_QUEUE
+              value: emergency-care
+            - name: KAFKA_BOOTSTRAP
+              value: kafka:9092
+            - name: COVERAGE_GRPC_ADDRESS
+              value: integration-hub:9082
+            - name: PORTAL_BASE_URL
+              value: http://patient-portal:8083/api/v1
+            - name: DASHBOARD_GRAPHQL_URL
+              value: http://clinical-dashboard:4000/graphql
+            - name: AI_COPILOT_URL
+              value: http://ai-copilot:8086
+            - name: ESCALATION_TIMEOUT
+              value: 2m
+            - name: KEYCLOAK_CLIENT_ID
+              value: svc-orchestrator
+            - name: KEYCLOAK_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: SVC_ORCHESTRATOR_CLIENT_SECRET } }
+            - name: SEED_DATA_PATH
+              value: /app/seed/seed-data.yaml
+            - name: AI_BRIEFING_TIMEOUT
+              value: 10s
+            - name: ALERT_MAX_AGE
+              value: 24h
+            # Salt of the patient pseudonym sent to the AI (random per environment, scripts/bootstrap-secrets.sh).
+            - name: PSEUDONYM_SALT
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: PSEUDONYM_SALT } }
+            - name: LOG_LEVEL
+              value: info
+          ports:
+            - name: http
+              containerPort: 8085
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
