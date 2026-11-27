@@ -26,7 +26,8 @@ deploy/k8s/
 |---|---|
 | Conteneurs sous un **UID aléatoire**, groupe 0 (SCC `restricted-v2`) | Aucun `runAsUser` figé. Kafka démarre sans le lanceur de l'image, qui réécrit sa configuration ; APISIX s'exécute depuis une copie inscriptible (emptyDir) ; PostgreSQL reçoit un répertoire de socket inscriptible. L'overlay kind impose un UID arbitraire à chaque pod : ces problèmes apparaissent en CI, pas sur le sandbox. |
 | **Pods supprimés après 12 h** de fonctionnement | Tout est piloté par un contrôleur (Deployment, StatefulSet) qui recrée le pod ; l'état vit sur des PVC (PostgreSQL, Kafka, Temporal). C'est un chaos test permanent, présenté comme tel dans la partie SRE. |
-| **Quota** ≈ 3 cœurs et 14 Gio de requêtes, un seul namespace | Requêtes CPU ≈ 1,8 cœur, mémoire ≈ 7 Gio (tableau §4). Mises à jour `maxSurge: 0` : jamais de pod en double. Ollama (4 Go) n'est pas déployé. |
+| **Quota** de 3 cœurs demandés, un seul namespace (mesuré, §4) | Requêtes CPU ≈ 1,9 cœur au pic, mémoire ≈ 7,8 Gio (tableau §4). Mises à jour `maxSurge: 0` : jamais de pod en double. Ollama (4 Go) n'est pas déployé. |
+| **NetworkPolicies fournies** par le sandbox dans chaque namespace (routeurs, console, supervision, même namespace…) | Les politiques s'additionnent : sur le sandbox, ces autorisations s'ajoutent au refus par défaut de Nabd. Nos noms sont préfixés quand ils pourraient entrer en collision (`nabd-allow-same-namespace`). Le modèle seul est testé sur kind, où aucune politique ne préexiste. |
 | **Pas d'opérateur** installable | Kafka en StatefulSet KRaft mono-nœud (pas de Strimzi), pas d'Argo CD : le déploiement est poussé par GitHub Actions. |
 | Accès public par **Route** | Route `nabd` (TLS edge, redirection HTTP→HTTPS, HSTS, délai de 1 h pour SSE et flux gRPC-Web) vers la passerelle ; Route `grafana`. Le reste n'est joignable que dans le namespace. |
 | Limites de pull **Docker Hub** partagées par tous les locataires | Les images Docker Hub sont copiées sur GHCR (`nabd-mirror`) par la CI ; `MIRROR_REGISTRY` les y fait tirer. |
@@ -66,10 +67,11 @@ bash deploy/k8s/scripts/deploy.sh openshift-sandbox
 bash deploy/k8s/scripts/smoke-test.sh "https://$(oc get route nabd -o jsonpath='{.spec.host}')"
 ```
 
-Pour inspecter le rendu sans rien déployer :
+Pour inspecter le rendu sans rien déployer, puis le faire valider par l'API du cluster sans rien enregistrer :
 
 ```bash
-kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/openshift-sandbox
+kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/openshift-sandbox > /tmp/nabd.yaml
+oc apply --dry-run=server -f /tmp/nabd.yaml
 ```
 
 L'option `--load-restrictor` est nécessaire : les fichiers de configuration restent dans `platform/` pour ne pas
@@ -91,8 +93,20 @@ dupliquer ce que Compose utilise. Les ConfigMaps générées portent un hachage 
 | telemetry, care-orchestrator, mcp-server, device-simulator, web | 50m, 50m, 50m, 50m, 20m | 128 / 128 / 256 / 64 / 64 Mi | — |
 | **Total** | **≈ 1,8 cœur** | **≈ 7,1 Gio** | **8 Gi de PVC** |
 
-Plus le Job `kafka-init` (100m, 768 Mi, quelques secondes). Le quota réel du namespace s'affiche avec
-`oc describe quota` et `oc get limitrange`.
+Plus le Job `kafka-init` (100m, 768 Mi, quelques secondes) : au pic, ≈ 1,9 cœur et ≈ 7,8 Gio. Les limites
+totalisent ≈ 13 cœurs et ≈ 7,8 Gio.
+
+Quota mesuré sur le sandbox le 27/11/2026 (`oc describe quota`, `oc get limitrange`) :
+
+| Quota | Requêtes | Limites | Marge de Nabd |
+|---|---|---|---|
+| `compute-deploy` (pods sans échéance : tout Nabd) | 3 cœurs, 30 Gio | 30 cœurs, 30 Gio | CPU : 1,1 cœur ; mémoire : 22 Gio |
+| `compute-build` (pods à échéance, builds) | 3 cœurs, 14 Gio | 20 cœurs, 14 Gio | non utilisé |
+| `storage` | 80 Gi, 10 PVC ; éphémère 15 Gi | éphémère 15 Gi | 3 PVC, 8 Gi |
+| LimitRange (conteneur sans valeurs) | 10m, 64 Mi | 1 cœur, 1000 Mi | tous les conteneurs fixent les leurs |
+
+Le CPU est la vraie contrainte. La mémoire a de la marge : un service tué pour `OOMKilled` peut recevoir plus sans
+risque pour le quota.
 
 ## 5. Exploitation
 
@@ -109,15 +123,18 @@ initialisation : ne jamais supprimer `nabd-secrets` en gardant les PVC.
 
 ## 6. À vérifier au premier déploiement
 
-Ces manifests n'ont pas encore tourné sur un cluster réel. Ils ont été rendus et contrôlés hors ligne. Points à
-observer en priorité, du plus probable au moins probable :
+Le 27/11/2026, l'API du sandbox a accepté les 47 objets en dry run côté serveur, puis l'infrastructure (sans les
+dix services, dont les images n'étaient pas encore publiées) y a été déployée. Points observés, et ceux qui restent :
 
-- [ ] **otel-lgtm sous UID arbitraire** : l'image écrit-elle ailleurs que dans `/data` ? (Grafana `/api/health`)
-- [ ] **APISIX et noms courts** : les upstreams `keycloak:8080`, `web:8080`… se résolvent avec les domaines de
-      recherche du pod. Sinon, passer aux FQDN `<service>.<namespace>.svc.cluster.local`.
-- [ ] **Premier démarrage de Keycloak** avec 300m de CPU : la sonde de démarrage autorise 15 minutes.
-- [ ] **PostgreSQL** : `initdb` sous UID arbitraire (nss_wrapper de l'image Alpine), les six bases créées.
-- [ ] **Quota** : un pod `FailedCreate … exceeded quota` signifie qu'il faut réduire les requêtes de §4.
-- [ ] **NetworkPolicy des routeurs** : en cas de 503 « Application is not available » sur la Route alors que les
-      pods sont prêts, vérifier les labels du namespace du routeur (`policy-group.network.openshift.io/ingress`).
-- [ ] **Émetteur des jetons** : `smoke-test.sh` vérifie que l'`issuer` OIDC est bien l'URL publique.
+- [x] **otel-lgtm sous UID arbitraire** : Tempo 3 écrit aussi dans `/var/tempo` (emptyDir ajouté). Grafana répond
+      sur sa Route avec les tableaux de bord Nabd.
+- [x] **APISIX sous UID arbitraire** : la copie du répertoire de l'image ne doit modifier ni le point de montage
+      (propriété de root) ni les liens `logs/*.log` vers `/dev/stdout`.
+- [x] **APISIX et noms courts** : `keycloak:8080` se résout (découverte OIDC servie par la Route).
+- [x] **Premier démarrage de Keycloak** : prêt en moins de 6 minutes avec 300m de CPU.
+- [x] **PostgreSQL** : `initdb` sous UID arbitraire, les bases créées.
+- [x] **Quota** : 1,9 cœur demandé sur 3, 7,8 Gio sur 30 (§4).
+- [x] **NetworkPolicy des routeurs** : la politique `allow-from-openshift-ingress` du sandbox laisse déjà passer
+      les routeurs. Un 503 « Application is not available » viendrait alors d'un pod non prêt, pas du réseau.
+- [x] **Émetteur des jetons** : l'`issuer` OIDC est l'URL publique de la Route.
+- [ ] **Les dix services** : premier démarrage sous UID arbitraire, une fois leurs images publiées.

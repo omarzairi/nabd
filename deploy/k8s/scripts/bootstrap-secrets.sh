@@ -39,6 +39,9 @@ SECRET_KEYS=(
 )
 
 tmp=$(mktemp -d)
+# Git Bash on Windows: oc.exe / kubectl.exe are native programs and cannot open "/tmp/…" (path conversion is off
+# above), so hand them a C:/… path, which bash and openssl read too.
+if command -v cygpath >/dev/null; then tmp=$(cygpath -m "$tmp"); fi
 trap 'rm -rf "$tmp"' EXIT
 umask 077
 
