@@ -30,7 +30,7 @@ deploy/k8s/
 | **NetworkPolicies fournies** par le sandbox dans chaque namespace (routeurs, console, supervision, même namespace…) | Les politiques s'additionnent : sur le sandbox, ces autorisations s'ajoutent au refus par défaut de Nabd. Nos noms sont préfixés quand ils pourraient entrer en collision (`nabd-allow-same-namespace`). Le modèle seul est testé sur kind, où aucune politique ne préexiste. |
 | **Pas d'opérateur** installable | Kafka en StatefulSet KRaft mono-nœud (pas de Strimzi), pas d'Argo CD : le déploiement est poussé par GitHub Actions. |
 | Accès public par **Route** | Route `nabd` (TLS edge, redirection HTTP→HTTPS, HSTS, délai de 1 h pour SSE et flux gRPC-Web) vers la passerelle ; Route `grafana`. Le reste n'est joignable que dans le namespace. |
-| Limites de pull **Docker Hub** partagées par tous les locataires | Les images Docker Hub sont copiées sur GHCR (`nabd-mirror`) par la CI ; `MIRROR_REGISTRY` les y fait tirer. |
+| Limites de pull **Docker Hub** partagées par tous les locataires | Les images Docker Hub sont copiées sur GHCR (`nabd-mirror`) par la CI, puis, avec les dix images Nabd, **promues dans le registre intégré du sandbox**. Les pods tirent `image-registry.openshift-image-registry.svc:5000/<namespace>/…` : ni jeton de pull, ni limite Docker Hub côté cluster. |
 | **Accès de 30 jours**, renouvelable, cluster effacé à l'expiration | Tout est reconstruit depuis Git : un nouveau sandbox, c'est `create-ci-deployer.sh` puis une exécution du pipeline. |
 
 L'URL publique ne figure dans aucun fichier : `deploy.sh` lit l'hôte que génère la Route, puis le publie dans la
@@ -49,20 +49,22 @@ passerelle pour l'émetteur accepté et le CORS, les services pour valider les j
    et affiche les valeurs à reporter dans GitHub (*Settings → Secrets and variables → Actions*) :
    variables `OPENSHIFT_SERVER` et `OPENSHIFT_NAMESPACE`, secret `OPENSHIFT_TOKEN`.
 3. Facultatif : secret `ANTHROPIC_API_KEY` pour l'IA générative. Sans lui, le copilote utilise ses règles.
-4. Pousser sur `main`. Le workflow `delivery` teste, publie les images, déploie sur kind puis sur le sandbox, et
-   affiche l'URL publique dans l'environnement GitHub `openshift-sandbox`.
-5. Images GHCR : après la première publication, passer les paquets `nabd-*` et `nabd-mirror/*` en **public**
-   (*Packages → Package settings → Change visibility*). Sinon, créer un jeton `read:packages` et l'enregistrer
-   dans le secret `GHCR_PULL_TOKEN`. Le jeton éphémère de la CI ne suffit pas : le sandbox retire les images à
-   chaque recréation de pod.
+4. Pousser sur `main`. Le workflow `delivery` teste, publie les images sur GHCR, déploie sur kind, les promeut
+   dans le registre du sandbox, y déploie, et affiche l'URL publique dans l'environnement GitHub
+   `openshift-sandbox`. Les paquets GHCR peuvent rester privés.
+5. Dépôt privé : les exécuteurs de 2 vCPU ne peuvent pas accueillir la plateforme sur kind. Cette étape est
+   sautée, et les scénarios Playwright tournent sur l'URL publique du sandbox. Rendre le dépôt public rétablit
+   l'étape kind, CodeQL et l'envoi des résultats dans *Security → Code scanning*.
 
 ## 3. Déployer à la main
 
-Avec `oc` (ou `kubectl`) connecté au namespace du sandbox, les images étant publiées :
+Avec `oc` (ou `kubectl`) connecté au namespace du sandbox, les images étant promues par une exécution du
+pipeline :
 
 ```bash
 export KUBECTL=oc
-export IMAGE_REGISTRY=ghcr.io/<owner> IMAGE_TAG=latest MIRROR_REGISTRY=ghcr.io/<owner>/nabd-mirror
+export IMAGE_REGISTRY=image-registry.openshift-image-registry.svc:5000/$(oc project -q) IMAGE_TAG=<sha du commit>
+export MIRROR_REGISTRY=$IMAGE_REGISTRY
 bash deploy/k8s/scripts/deploy.sh openshift-sandbox
 bash deploy/k8s/scripts/smoke-test.sh "https://$(oc get route nabd -o jsonpath='{.spec.host}')"
 ```

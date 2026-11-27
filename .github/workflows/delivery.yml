@@ -5,14 +5,16 @@
 #   2. images     build the ten images, push them to GHCR (SBOM + provenance), scan them with Trivy
 #      mirror     copy the third-party Docker Hub images to GHCR (shared clusters hit Docker Hub pull limits)
 #   3. kind       deploy the whole platform on a throw-away kind cluster: smoke test, Playwright end-to-end, DAST (ZAP)
-#   4. openshift  deploy on the Red Hat Developer Sandbox, smoke test and DAST on the public URL
+#                 (public repositories only: private ones get runners too small, stage 4 then runs the e2e tests)
+#   4. openshift  promote the images into the sandbox's registry, deploy on the Red Hat Developer Sandbox, smoke test
+#                 and DAST on the public URL
 # A stage only runs when the previous one is green: nothing reaches the cloud without passing tests and scans.
 #
 # Repository settings used (Settings → Secrets and variables → Actions):
 #   variables OPENSHIFT_SERVER, OPENSHIFT_NAMESPACE   (stage 4 is skipped while OPENSHIFT_SERVER is empty)
+#             OPENSHIFT_REGISTRY (optional)           public registry route, when not default-route-…apps.<cluster>
 #   secrets   OPENSHIFT_TOKEN                         deploy/k8s/scripts/create-ci-deployer.sh
 #             ANTHROPIC_API_KEY (optional)            live LLM for the AI copilot
-#             GHCR_PULL_TOKEN (optional)              PAT with read:packages if the GHCR packages stay private
 # =====================================================================================================================
 name: delivery
 
@@ -140,12 +142,19 @@ jobs:
           ignore-unfixed: true
           exit-code: '0'                             # reported in Code scanning; gating is a later decision
       - name: Publish the scan to GitHub Code scanning
-        if: always()
-        continue-on-error: true                      # private repositories without code scanning
+        if: always() && !github.event.repository.private   # no code scanning on private Free/Pro repositories
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-${{ matrix.service }}.sarif
           category: trivy-image-${{ matrix.service }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: image-scan-${{ matrix.service }}
+          path: trivy-${{ matrix.service }}.sarif
+          if-no-files-found: ignore
+          retention-days: 30
 
   mirror:
     name: mirror third-party images
@@ -160,20 +169,31 @@ jobs:
           persist-credentials: false
       - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
       - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+      # The tags are pinned versions: an image already mirrored is not pulled again, which keeps the anonymous
+      # Docker Hub pulls of a shared runner IP to the version bumps. Only linux/amd64 is kept (kind and the sandbox).
       - name: Copy the Docker Hub images used by the manifests to ghcr.io/<owner>/nabd-mirror
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}   # optional: authenticated pulls, higher limit
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
-          crane auth login ghcr.io -u "$GITHUB_ACTOR" -p "$GHCR_TOKEN"
+          crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GHCR_TOKEN"
+          if [ -n "$DOCKERHUB_TOKEN" ]; then
+            crane auth login index.docker.io -u "$DOCKERHUB_USERNAME" --password-stdin <<<"$DOCKERHUB_TOKEN"
+          fi
           kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/openshift-sandbox |
             sed -n 's/^ *image: //p' | sort -u | while read -r image; do
               case "$image" in
                 nabd/* | *.*/*) continue ;;          # Nabd images; images already on quay.io / Red Hat registries
               esac
               target="ghcr.io/$owner/nabd-mirror/${image##*/}"
+              if crane digest "$target" >/dev/null 2>&1; then
+                echo "$target already mirrored"
+                continue
+              fi
               echo "docker.io/$image → $target"
-              crane copy "docker.io/$image" "$target"
+              crane copy --platform linux/amd64 "docker.io/$image" "$target"
             done
 
   # ------------------------------------------------------------------------------------------------------------------
@@ -182,7 +202,10 @@ jobs:
   kind:
     name: kind — deploy, e2e, DAST
     needs: [images, mirror]
-    runs-on: ubuntu-latest                           # public repository: 4 vCPU / 16 GB
+    # Public repositories get 4 vCPU / 16 GB runners. A private repository's 2 vCPU cannot schedule the platform's
+    # 1.9 CPU of requests next to the kind control plane: the stage is skipped and stage 4 runs the end-to-end tests.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
       contents: read
@@ -289,14 +312,19 @@ jobs:
   # ------------------------------------------------------------------------------------------------------------------
   openshift:
     name: OpenShift Sandbox — deploy, smoke test, DAST
-    needs: kind
+    needs: [images, mirror, kind]
+    # always(): a skipped kind stage (private repository) must not skip this one; a failed one still does.
     if: >-
+      always() && !cancelled() &&
+      needs.images.result == 'success' && needs.mirror.result == 'success' &&
+      contains(fromJSON('["success", "skipped"]'), needs.kind.result) &&
       vars.OPENSHIFT_SERVER != '' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || inputs.deploy_openshift)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
+      packages: read                                 # read the images from GHCR to promote them
     environment:
       name: openshift-sandbox
       url: ${{ steps.deploy.outputs.url }}
@@ -316,18 +344,47 @@ jobs:
           kubectl config set-context sandbox --cluster=sandbox --user=github-deployer --namespace="$OPENSHIFT_NAMESPACE"
           kubectl config use-context sandbox
           kubectl auth can-i create deployments
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+      # The sandbox pulls from its own registry: no pull secret to keep alive (GHCR packages may stay private) and no
+      # Docker Hub limit shared with the other tenants. Only linux/amd64 is copied: the nodes are amd64, and the
+      # attestation manifests stay on GHCR.
+      - name: Promote the images into the sandbox's registry
+        env:
+          OPENSHIFT_TOKEN: ${{ secrets.OPENSHIFT_TOKEN }}
+          OPENSHIFT_SERVER: ${{ vars.OPENSHIFT_SERVER }}
+          OPENSHIFT_NAMESPACE: ${{ vars.OPENSHIFT_NAMESPACE }}
+          OPENSHIFT_REGISTRY: ${{ vars.OPENSHIFT_REGISTRY }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          # Public route of the integrated registry, named after the cluster's apps domain on OpenShift Dedicated
+          # and ROSA (the sandbox): https://api.<cluster>:6443 → default-route-openshift-image-registry.apps.<cluster>
+          cluster=${OPENSHIFT_SERVER#https://api.}
+          registry=${OPENSHIFT_REGISTRY:-default-route-openshift-image-registry.apps.${cluster%%[:/]*}}
+          crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GHCR_TOKEN"
+          crane auth login "$registry" -u github-deployer --password-stdin <<<"$OPENSHIFT_TOKEN"
+          kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/openshift-sandbox |
+            sed -n 's/^ *image: //p' | sort -u | while read -r image; do
+              case "$image" in
+                nabd/*) name=${image%%:*}
+                        source="ghcr.io/$owner/nabd-${name#nabd/}:$GITHUB_SHA"
+                        target="$registry/$OPENSHIFT_NAMESPACE/nabd-${name#nabd/}:$GITHUB_SHA" ;;
+                *.*/*)  continue ;;                  # quay.io / Red Hat registries: pulled directly
+                *)      source="ghcr.io/$owner/nabd-mirror/${image##*/}"
+                        target="$registry/$OPENSHIFT_NAMESPACE/${image##*/}" ;;
+              esac
+              echo "$source → $target"
+              crane copy --platform linux/amd64 "$source" "$target"
+            done
       - name: Deploy (deploy/k8s/scripts/deploy.sh openshift-sandbox)
         id: deploy
         env:
-          IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
+          # The cluster-internal name of the same registry, as the nodes pull it.
+          IMAGE_REGISTRY: image-registry.openshift-image-registry.svc:5000/${{ vars.OPENSHIFT_NAMESPACE }}
           IMAGE_TAG: ${{ github.sha }}
-          MIRROR_REGISTRY: ghcr.io/${{ github.repository_owner }}/nabd-mirror
+          MIRROR_REGISTRY: image-registry.openshift-image-registry.svc:5000/${{ vars.OPENSHIFT_NAMESPACE }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
-          GHCR_PULL_USER: ${{ github.repository_owner }}
-        run: |
-          export IMAGE_REGISTRY="${IMAGE_REGISTRY,,}" MIRROR_REGISTRY="${MIRROR_REGISTRY,,}"
-          bash deploy/k8s/scripts/deploy.sh openshift-sandbox
+        run: bash deploy/k8s/scripts/deploy.sh openshift-sandbox
       - name: Smoke test on the public URL
         run: bash deploy/k8s/scripts/smoke-test.sh "${{ steps.deploy.outputs.url }}"
       - name: DAST — baseline scan of the public deployment (OWASP ZAP)
@@ -338,3 +395,31 @@ jobs:
           allow_issue_writing: false
           fail_action: false
           artifact_name: zap-baseline-openshift
+      # Without the kind stage, the end-to-end scenarios run here, on the public URL. The platform is already
+      # deployed: a failure turns the run red for the team, it does not roll anything back.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: needs.kind.result == 'skipped'
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - name: End-to-end scenarios on the public URL (Playwright)
+        if: needs.kind.result == 'skipped'
+        working-directory: tests/e2e
+        continue-on-error: ${{ github.event_name == 'workflow_dispatch' && !inputs.e2e_blocking }}
+        env:
+          CI: 'true'
+          NABD_BASE_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && needs.kind.result == 'skipped'
+        with:
+          name: openshift-e2e-evidence
+          path: |
+            tests/e2e/playwright-report/
+            tests/e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
