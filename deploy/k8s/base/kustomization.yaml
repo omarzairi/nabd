@@ -45,6 +45,18 @@ resources:
   # Zero-trust network: deny by default, open what the platform needs
   - network-policies.yaml
 
+# The Developer Sandbox caps ReplicaSets at 30 per user (a ClusterResourceQuota that `oc describe quota` does not
+# show). Each Deployment keeps ten old ReplicaSets by default, so a few rollouts of the 13 Deployments blocked every
+# new one. No history is kept: 13 ReplicaSets, 26 while everything rolls. A rollback is a pipeline redeploy of an
+# earlier commit.
+patches:
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: add
+        path: /spec/revisionHistoryLimit
+        value: 0
+
 configMapGenerator:
   # Shared OpenTelemetry SDK settings (standard variables, every language) — same values as deploy/compose.
   - name: nabd-otel
