@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# =====================================================================================================================
+# Nabd — deploy the platform into the current Kubernetes namespace
+# =====================================================================================================================
+#   deploy/k8s/scripts/deploy.sh openshift-sandbox    # Red Hat Developer Sandbox (oc/kubectl logged in)
+#   deploy/k8s/scripts/deploy.sh kind                 # kind cluster (CI), reached through a port-forward
+#
+# Steps: public URLs (Route host on OpenShift) → ConfigMap nabd-public → Secrets → render the overlay with the image
+# pins → apply → wait until every workload is ready. Re-running it is safe (kubectl apply, idempotent Secrets).
+#
+# Environment:
+#   IMAGE_REGISTRY     prefix of the Nabd images, e.g. ghcr.io/<owner> → ghcr.io/<owner>/nabd-<service>
+#                      (unset: the overlay's local names nabd/<service>:dev)
+#   IMAGE_TAG          tag of the Nabd images (default: latest)
+#   MIRROR_REGISTRY    prefix of the third-party image mirror, e.g. ghcr.io/<owner>/nabd-mirror (unset: Docker Hub)
+#   PUBLIC_URL         public URL (kind default http://localhost:8000; OpenShift: https://<Route host>)
+#   GRAFANA_URL        Grafana URL (kind default http://localhost:3000; OpenShift: https://<grafana Route host>)
+#   ANTHROPIC_API_KEY  optional LLM key (Secret nabd-llm)
+#   GHCR_PULL_TOKEN    optional token to pull private GHCR packages (GHCR_PULL_USER, default "github")
+#   ROLLOUT_TIMEOUT    per-workload wait (default 20m: first Keycloak start on a small CPU share is slow)
+#   KUBECTL            kubectl or oc (default kubectl)
+# =====================================================================================================================
+set -euo pipefail
+
+OVERLAY=${1:?usage: deploy.sh <openshift-sandbox|kind>}
+SCRIPTS=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+K8S=$(cd "$SCRIPTS/.." && pwd)
+KUBECTL=${KUBECTL:-kubectl}
+ROLLOUT_TIMEOUT=${ROLLOUT_TIMEOUT:-20m}
+export KUBECTL
+
+APPS=(cnam-soap patient-portal clinical-dashboard telemetry integration-hub care-orchestrator ai-copilot mcp-server
+      device-simulator web)
+INFRA_DEPLOYMENTS=(keycloak api-gateway otel-lgtm)
+STATEFULSETS=(postgres kafka temporal)
+# Third-party images pulled from Docker Hub (anonymous pull limits are shared by every tenant of a cluster): served
+# from the mirror when MIRROR_REGISTRY is set (.github/workflows/delivery.yml copies them).
+MIRRORED=(postgres apache/kafka temporalio/temporal apache/apisix grafana/otel-lgtm)
+
+log() { printf '\n==> %s\n' "$*"; }
+
+diagnose() {
+  log "Deployment failed — state of the namespace"
+  "$KUBECTL" get pods -o wide || true
+  "$KUBECTL" get events --sort-by=.lastTimestamp | tail -n 40 || true
+}
+trap diagnose ERR
+
+[ -d "$K8S/overlays/$OVERLAY" ] || { echo "unknown overlay: $OVERLAY" >&2; exit 2; }
+log "Namespace: $("$KUBECTL" config view --minify -o jsonpath='{..namespace}' 2>/dev/null || echo default)"
+
+# --- 1. Public URLs ---------------------------------------------------------------------------------------------------
+case "$OVERLAY" in
+  openshift-sandbox)
+    log "Routes (their generated host gives the public URL)"
+    "$KUBECTL" apply -f "$K8S/overlays/openshift-sandbox/routes.yaml"
+    PUBLIC_URL=${PUBLIC_URL:-https://$("$KUBECTL" get route nabd -o jsonpath='{.spec.host}')}
+    GRAFANA_URL=${GRAFANA_URL:-https://$("$KUBECTL" get route grafana -o jsonpath='{.spec.host}')}
+    ;;
+  kind)
+    PUBLIC_URL=${PUBLIC_URL:-http://localhost:8000}
+    GRAFANA_URL=${GRAFANA_URL:-http://localhost:3000}
+    ;;
+esac
+PUBLIC_URL=${PUBLIC_URL%/}
+echo "public URL: $PUBLIC_URL   Grafana: $GRAFANA_URL"
+
+# Temporal UI and Kafka UI are not exposed publicly (no authentication of their own): the web client links to
+# localhost, reached with `kubectl port-forward svc/temporal 8233`.
+"$KUBECTL" create configmap nabd-public \
+  --from-literal=PUBLIC_URL="$PUBLIC_URL" \
+  --from-literal=GRAFANA_URL="$GRAFANA_URL" \
+  --from-literal=TEMPORAL_UI_URL="${TEMPORAL_UI_URL:-http://localhost:8233}" \
+  --from-literal=KAFKA_UI_URL="${KAFKA_UI_URL:-http://localhost:8090}" \
+  --from-literal=CORS_ALLOWED_ORIGINS="$PUBLIC_URL" \
+  --dry-run=client -o yaml | "$KUBECTL" apply -f -
+
+# --- 2. Secrets -------------------------------------------------------------------------------------------------------
+log "Secrets"
+bash "$SCRIPTS/bootstrap-secrets.sh"
+if [ -n "${GHCR_PULL_TOKEN:-}" ]; then
+  "$KUBECTL" create secret docker-registry ghcr-pull --docker-server=ghcr.io \
+    --docker-username="${GHCR_PULL_USER:-github}" --docker-password="$GHCR_PULL_TOKEN" \
+    --dry-run=client -o yaml | "$KUBECTL" apply -f -
+  "$KUBECTL" patch serviceaccount default -p '{"imagePullSecrets":[{"name":"ghcr-pull"}]}'
+fi
+
+# --- 3. Render: overlay + image pins ------------------------------------------------------------------------------------
+# A throw-away kustomization next to the overlays (relative paths only), git-ignored.
+release="$K8S/.release-$OVERLAY"
+rm -rf "$release" && mkdir -p "$release"
+{
+  echo "apiVersion: kustomize.config.k8s.io/v1beta1"
+  echo "kind: Kustomization"
+  echo "resources:"
+  echo "  - ../overlays/$OVERLAY"
+  if [ -n "${IMAGE_REGISTRY:-}" ] || [ -n "${MIRROR_REGISTRY:-}" ]; then
+    echo "images:"
+    if [ -n "${IMAGE_REGISTRY:-}" ]; then
+      for app in "${APPS[@]}"; do
+        printf '  - name: nabd/%s\n    newName: %s/nabd-%s\n    newTag: "%s"\n' \
+          "$app" "${IMAGE_REGISTRY%/}" "$app" "${IMAGE_TAG:-latest}"
+      done
+    fi
+    if [ -n "${MIRROR_REGISTRY:-}" ]; then
+      for image in "${MIRRORED[@]}"; do
+        printf '  - name: %s\n    newName: %s/%s\n' "$image" "${MIRROR_REGISTRY%/}" "${image##*/}"
+      done
+    fi
+  fi
+} >"$release/kustomization.yaml"
+"$KUBECTL" kustomize --load-restrictor LoadRestrictionsNone "$release" >"$release/manifests.yaml"
+echo "rendered $(grep -c '^kind:' "$release/manifests.yaml") objects → $release/manifests.yaml"
+
+# --- 4. Apply -----------------------------------------------------------------------------------------------------------
+log "Apply"
+# A Job's pod template is immutable: the finished topic Job is replaced (topic creation is idempotent).
+"$KUBECTL" delete job kafka-init --ignore-not-found --wait=true
+"$KUBECTL" apply -f "$release/manifests.yaml"
+
+# --- 5. Wait ------------------------------------------------------------------------------------------------------------
+log "Waiting for the platform (up to $ROLLOUT_TIMEOUT per workload)"
+for sts in "${STATEFULSETS[@]}"; do
+  "$KUBECTL" rollout status "statefulset/$sts" --timeout="$ROLLOUT_TIMEOUT"
+done
+"$KUBECTL" wait --for=condition=complete job/kafka-init --timeout="$ROLLOUT_TIMEOUT"
+for deployment in "${INFRA_DEPLOYMENTS[@]}" "${APPS[@]}"; do
+  "$KUBECTL" rollout status "deployment/$deployment" --timeout="$ROLLOUT_TIMEOUT"
+done
+
+log "Nabd is up"
+echo "  web client + API : $PUBLIC_URL"
+echo "  Grafana          : $GRAFANA_URL"
+if [ -n "${GITHUB_OUTPUT:-}" ]; then
+  echo "url=$PUBLIC_URL" >>"$GITHUB_OUTPUT"
+  echo "grafana_url=$GRAFANA_URL" >>"$GITHUB_OUTPUT"
+fi

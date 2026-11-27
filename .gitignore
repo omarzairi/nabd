@@ -63,3 +63,6 @@ __pycache__/
 
 # --- Generated docs output ---
 docs/build/
+
+# Kubernetes: throw-away kustomizations rendered by deploy/k8s/scripts/deploy.sh
+deploy/k8s/.release-*/
