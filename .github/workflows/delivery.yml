@@ -142,12 +142,19 @@ jobs:
           ignore-unfixed: true
           exit-code: '0'                             # reported in Code scanning; gating is a later decision
       - name: Publish the scan to GitHub Code scanning
-        if: always()
-        continue-on-error: true                      # private repositories without code scanning
+        if: always() && !github.event.repository.private   # no code scanning on private Free/Pro repositories
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-${{ matrix.service }}.sarif
           category: trivy-image-${{ matrix.service }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: image-scan-${{ matrix.service }}
+          path: trivy-${{ matrix.service }}.sarif
+          if-no-files-found: ignore
+          retention-days: 30
 
   mirror:
     name: mirror third-party images
