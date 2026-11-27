@@ -1,17 +1,16 @@
 name: mcp-server
 
 on:
-  push:
-    branches: [main]
-    paths: ['services/mcp-server/**', 'contracts/**', '.github/workflows/mcp-server.yml']
   pull_request:
     paths: ['services/mcp-server/**', 'contracts/**', '.github/workflows/mcp-server.yml']
+  # On main, the delivery pipeline calls this workflow (tests before any image is published).
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-mcp-server-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,6 +37,7 @@ jobs:
 
   docker:
     needs: lint-and-test
+    if: github.event_name == 'pull_request'
     uses: ./.github/workflows/_docker-build.yml
     with:
       dockerfile: services/mcp-server/Dockerfile
