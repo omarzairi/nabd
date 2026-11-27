@@ -5,14 +5,15 @@
 #   2. images     build the ten images, push them to GHCR (SBOM + provenance), scan them with Trivy
 #      mirror     copy the third-party Docker Hub images to GHCR (shared clusters hit Docker Hub pull limits)
 #   3. kind       deploy the whole platform on a throw-away kind cluster: smoke test, Playwright end-to-end, DAST (ZAP)
-#   4. openshift  deploy on the Red Hat Developer Sandbox, smoke test and DAST on the public URL
+#   4. openshift  promote the images into the sandbox's registry, deploy on the Red Hat Developer Sandbox, smoke test
+#                 and DAST on the public URL
 # A stage only runs when the previous one is green: nothing reaches the cloud without passing tests and scans.
 #
 # Repository settings used (Settings → Secrets and variables → Actions):
 #   variables OPENSHIFT_SERVER, OPENSHIFT_NAMESPACE   (stage 4 is skipped while OPENSHIFT_SERVER is empty)
+#             OPENSHIFT_REGISTRY (optional)           public registry route, when not default-route-…apps.<cluster>
 #   secrets   OPENSHIFT_TOKEN                         deploy/k8s/scripts/create-ci-deployer.sh
 #             ANTHROPIC_API_KEY (optional)            live LLM for the AI copilot
-#             GHCR_PULL_TOKEN (optional)              PAT with read:packages if the GHCR packages stay private
 # =====================================================================================================================
 name: delivery
 
@@ -297,6 +298,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      packages: read                                 # read the images from GHCR to promote them
     environment:
       name: openshift-sandbox
       url: ${{ steps.deploy.outputs.url }}
@@ -316,18 +318,47 @@ jobs:
           kubectl config set-context sandbox --cluster=sandbox --user=github-deployer --namespace="$OPENSHIFT_NAMESPACE"
           kubectl config use-context sandbox
           kubectl auth can-i create deployments
+      - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+      # The sandbox pulls from its own registry: no pull secret to keep alive (GHCR packages may stay private) and no
+      # Docker Hub limit shared with the other tenants. Only linux/amd64 is copied: the nodes are amd64, and the
+      # attestation manifests stay on GHCR.
+      - name: Promote the images into the sandbox's registry
+        env:
+          OPENSHIFT_TOKEN: ${{ secrets.OPENSHIFT_TOKEN }}
+          OPENSHIFT_SERVER: ${{ vars.OPENSHIFT_SERVER }}
+          OPENSHIFT_NAMESPACE: ${{ vars.OPENSHIFT_NAMESPACE }}
+          OPENSHIFT_REGISTRY: ${{ vars.OPENSHIFT_REGISTRY }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          # Public route of the integrated registry, named after the cluster's apps domain on OpenShift Dedicated
+          # and ROSA (the sandbox): https://api.<cluster>:6443 → default-route-openshift-image-registry.apps.<cluster>
+          cluster=${OPENSHIFT_SERVER#https://api.}
+          registry=${OPENSHIFT_REGISTRY:-default-route-openshift-image-registry.apps.${cluster%%[:/]*}}
+          crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GHCR_TOKEN"
+          crane auth login "$registry" -u github-deployer --password-stdin <<<"$OPENSHIFT_TOKEN"
+          kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/openshift-sandbox |
+            sed -n 's/^ *image: //p' | sort -u | while read -r image; do
+              case "$image" in
+                nabd/*) name=${image%%:*}
+                        source="ghcr.io/$owner/nabd-${name#nabd/}:$GITHUB_SHA"
+                        target="$registry/$OPENSHIFT_NAMESPACE/nabd-${name#nabd/}:$GITHUB_SHA" ;;
+                *.*/*)  continue ;;                  # quay.io / Red Hat registries: pulled directly
+                *)      source="ghcr.io/$owner/nabd-mirror/${image##*/}"
+                        target="$registry/$OPENSHIFT_NAMESPACE/${image##*/}" ;;
+              esac
+              echo "$source → $target"
+              crane copy --platform linux/amd64 "$source" "$target"
+            done
       - name: Deploy (deploy/k8s/scripts/deploy.sh openshift-sandbox)
         id: deploy
         env:
-          IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
+          # The cluster-internal name of the same registry, as the nodes pull it.
+          IMAGE_REGISTRY: image-registry.openshift-image-registry.svc:5000/${{ vars.OPENSHIFT_NAMESPACE }}
           IMAGE_TAG: ${{ github.sha }}
-          MIRROR_REGISTRY: ghcr.io/${{ github.repository_owner }}/nabd-mirror
+          MIRROR_REGISTRY: image-registry.openshift-image-registry.svc:5000/${{ vars.OPENSHIFT_NAMESPACE }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          GHCR_PULL_TOKEN: ${{ secrets.GHCR_PULL_TOKEN }}
-          GHCR_PULL_USER: ${{ github.repository_owner }}
-        run: |
-          export IMAGE_REGISTRY="${IMAGE_REGISTRY,,}" MIRROR_REGISTRY="${MIRROR_REGISTRY,,}"
-          bash deploy/k8s/scripts/deploy.sh openshift-sandbox
+        run: bash deploy/k8s/scripts/deploy.sh openshift-sandbox
       - name: Smoke test on the public URL
         run: bash deploy/k8s/scripts/smoke-test.sh "${{ steps.deploy.outputs.url }}"
       - name: DAST — baseline scan of the public deployment (OWASP ZAP)
