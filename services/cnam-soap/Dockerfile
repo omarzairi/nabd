@@ -8,6 +8,10 @@
 # =====================================================================================================================
 
 FROM eclipse-temurin:25.0.5.1_2-jdk-noble AS build
+# Without unzip the Maven wrapper silently fetches the .tar.gz distribution, whose SHA-256 is not the pinned one.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends unzip \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /workspace
 
 # Maven wrapper and POM first: the dependency layer is cached until pom.xml changes.
