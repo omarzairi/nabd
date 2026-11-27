@@ -5,6 +5,7 @@
 #   2. images     build the ten images, push them to GHCR (SBOM + provenance), scan them with Trivy
 #      mirror     copy the third-party Docker Hub images to GHCR (shared clusters hit Docker Hub pull limits)
 #   3. kind       deploy the whole platform on a throw-away kind cluster: smoke test, Playwright end-to-end, DAST (ZAP)
+#                 (public repositories only: private ones get runners too small, stage 4 then runs the e2e tests)
 #   4. openshift  promote the images into the sandbox's registry, deploy on the Red Hat Developer Sandbox, smoke test
 #                 and DAST on the public URL
 # A stage only runs when the previous one is green: nothing reaches the cloud without passing tests and scans.
@@ -183,7 +184,10 @@ jobs:
   kind:
     name: kind — deploy, e2e, DAST
     needs: [images, mirror]
-    runs-on: ubuntu-latest                           # public repository: 4 vCPU / 16 GB
+    # Public repositories get 4 vCPU / 16 GB runners. A private repository's 2 vCPU cannot schedule the platform's
+    # 1.9 CPU of requests next to the kind control plane: the stage is skipped and stage 4 runs the end-to-end tests.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
       contents: read
@@ -290,8 +294,12 @@ jobs:
   # ------------------------------------------------------------------------------------------------------------------
   openshift:
     name: OpenShift Sandbox — deploy, smoke test, DAST
-    needs: kind
+    needs: [images, mirror, kind]
+    # always(): a skipped kind stage (private repository) must not skip this one; a failed one still does.
     if: >-
+      always() && !cancelled() &&
+      needs.images.result == 'success' && needs.mirror.result == 'success' &&
+      contains(fromJSON('["success", "skipped"]'), needs.kind.result) &&
       vars.OPENSHIFT_SERVER != '' && github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || inputs.deploy_openshift)
     runs-on: ubuntu-latest
@@ -369,3 +377,31 @@ jobs:
           allow_issue_writing: false
           fail_action: false
           artifact_name: zap-baseline-openshift
+      # Without the kind stage, the end-to-end scenarios run here, on the public URL. The platform is already
+      # deployed: a failure turns the run red for the team, it does not roll anything back.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: needs.kind.result == 'skipped'
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - name: End-to-end scenarios on the public URL (Playwright)
+        if: needs.kind.result == 'skipped'
+        working-directory: tests/e2e
+        continue-on-error: ${{ github.event_name == 'workflow_dispatch' && !inputs.e2e_blocking }}
+        env:
+          CI: 'true'
+          NABD_BASE_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npx playwright test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && needs.kind.result == 'skipped'
+        with:
+          name: openshift-e2e-evidence
+          path: |
+            tests/e2e/playwright-report/
+            tests/e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 14
