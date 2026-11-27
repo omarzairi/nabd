@@ -22,7 +22,11 @@ export async function signIn(browser: Browser, account: Account): Promise<Page> 
   await page.locator('#username').fill(account.username);
   await page.locator('#password').fill(account.password);
   await page.locator('#kc-login').click();
+  // Keycloak first redirects to /connexion/retour?code=…, where the client still exchanges the code for tokens:
+  // navigating away before that ends drops the session (seen on the cloud deployment, where the round trip is
+  // slower). Signed in means the space's shell is rendered, with its sign-out button.
   await page.waitForURL((url) => !url.pathname.startsWith('/auth/'));
+  await expect(page.getByRole('button', { name: 'Se déconnecter' }).first()).toBeVisible({ timeout: 30_000 });
   return page;
 }
 
