@@ -44,6 +44,7 @@ trouve sa preuve.
    | `devops/05-security-scans` | SAST | `security.yml`, Dependabot |
    | `devops/06-github-workflow` | Flux GitHub | Formulaires d'issue, modèle de PR, script du backlog |
    | `devops/07-docs` | Documentation, rapport | Ce dossier, guide de déploiement, README |
+   | `devops/08-sandbox-fit` | Overlays OpenShift et kind | Ajustements au sandbox réel : quota mesuré, NetworkPolicies préexistantes |
 
 5. **Revue croisée.** Relire au moins une PR d'un camarade : la note porte sur la qualité de *ses* commentaires,
    qui doivent être précis, justifiés et accompagnés d'une proposition.

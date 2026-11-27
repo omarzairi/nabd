@@ -5,6 +5,9 @@
 # The namespace labels below are the ones OpenShift puts on its router namespaces (policy groups). On kind, the
 # platform is reached through `kubectl port-forward`, which enters the pod directly and needs no rule.
 # Egress stays open: the AI copilot calls the Anthropic API.
+# The Developer Sandbox provisions its own allow policies in every namespace (allow-same-namespace,
+# allow-from-openshift-ingress, console, monitoring…). Policies add up, so ours carry a `nabd-` prefix where a name
+# could collide: applying them never rewrites, and deleting them never removes, a policy the sandbox owns.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -16,7 +19,7 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-same-namespace
+  name: nabd-allow-same-namespace
 spec:
   podSelector: {}
   policyTypes: ["Ingress"]
