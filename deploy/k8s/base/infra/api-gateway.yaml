@@ -1,0 +1,120 @@
+# API gateway — Apache APISIX 3.20, standalone (platform/gateway). The single public entry point: the overlay's Route
+# (OpenShift) or a port-forward (kind) points here.
+#
+# APISIX renders nginx.conf and its temp directories under /usr/local/apisix, owned by the image's `apisix` user and
+# not writable by the random UID OpenShift assigns. An init container copies the installation into an emptyDir with
+# the Nabd configuration files, and APISIX runs from that writable copy.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api-gateway
+  labels:
+    app.kubernetes.io/name: api-gateway
+    app.kubernetes.io/component: gateway
+spec:
+  selector:
+    app.kubernetes.io/name: api-gateway
+  ports:
+    - name: http
+      port: 9080
+      targetPort: http
+    - name: metrics                                  # Prometheus exposition (in-cluster only)
+      port: 9091
+      targetPort: metrics
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-gateway
+  labels:
+    app.kubernetes.io/name: api-gateway
+    app.kubernetes.io/component: gateway
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }  # no extra pod: the sandbox CPU quota is tight
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api-gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: api-gateway
+        app.kubernetes.io/component: gateway
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: prepare-apisix-home
+          image: apache/apisix:3.20.0-debian
+          command: ["sh", "-ec"]
+          args:
+            - |
+              cp -R /usr/local/apisix/. /apisix-home/
+              cp /nabd-gateway/config.yaml /nabd-gateway/apisix.yaml /apisix-home/conf/
+              chmod -R u+w /apisix-home
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: apisix-home
+              mountPath: /apisix-home
+            - name: config
+              mountPath: /nabd-gateway
+              readOnly: true
+      containers:
+        - name: apisix
+          image: apache/apisix:3.20.0-debian
+          env:
+            # Read at request time by the JSON→SOAP template (WS-Security password of the `svc-gateway` user).
+            - name: CNAM_WS_PASSWORD_GATEWAY
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: CNAM_WS_PASSWORD_GATEWAY } }
+            - name: CORS_ALLOWED_ORIGINS
+              valueFrom: { configMapKeyRef: { name: nabd-public, key: CORS_ALLOWED_ORIGINS } }
+            - name: NABD_PUBLIC_URL                  # accepted token issuer = public URL + /auth/realms/nabd
+              valueFrom: { configMapKeyRef: { name: nabd-public, key: PUBLIC_URL } }
+          ports:
+            - name: http
+              containerPort: 9080
+            - name: metrics
+              containerPort: 9091
+          # The status API listens on 127.0.0.1:7085 (config.yaml): probed from inside the container, as in Compose.
+          readinessProbe:
+            exec:
+              command:
+                - bash
+                - -c
+                - exec 3<>/dev/tcp/127.0.0.1/7085 && printf 'GET /status/ready HTTP/1.0\r\n\r\n' >&3 && grep -q '200 OK' <&3
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: apisix-home
+              mountPath: /usr/local/apisix
+      volumes:
+        - name: apisix-home
+          emptyDir:
+            sizeLimit: 512Mi
+        - name: config
+          configMap:
+            name: gateway-config

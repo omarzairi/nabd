@@ -1,0 +1,92 @@
+# =====================================================================================================================
+# Nabd — Kubernetes base (Kustomize)                                     deploy/k8s/README.md
+# =====================================================================================================================
+# Same platform as deploy/compose, translated to Kubernetes objects. Never applied on its own: an overlay adds the
+# environment (overlays/openshift-sandbox, overlays/kind) and deploy/k8s/scripts/deploy.sh pins the images.
+#
+# The configuration files stay in platform/ — one source of truth shared with Docker Compose — so the build needs
+#   kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/<overlay>
+# Generated ConfigMaps carry a content hash in their name: changing a file in platform/ rolls the pods that use it.
+#
+# Not managed here (created by scripts/, they hold secrets or depend on the cluster):
+#   Secret    nabd-secrets   passwords, client secrets, salts            scripts/bootstrap-secrets.sh
+#   Secret    cnam-signing   demo CNAM XML-DSig key pair (p12 + crt)     scripts/bootstrap-secrets.sh
+#   Secret    nabd-llm       ANTHROPIC_API_KEY (optional)                scripts/bootstrap-secrets.sh
+#   ConfigMap nabd-public    public URLs of the deployment (Route host)  scripts/deploy.sh
+# =====================================================================================================================
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: nabd
+    includeSelectors: false
+
+resources:
+  # Core infrastructure
+  - infra/postgres.yaml
+  - infra/kafka.yaml
+  - infra/kafka-init.yaml
+  - infra/temporal.yaml
+  - infra/keycloak.yaml
+  - infra/api-gateway.yaml
+  - infra/otel-lgtm.yaml
+  # Application services (S1–S9, W)
+  - apps/cnam-soap.yaml
+  - apps/patient-portal.yaml
+  - apps/clinical-dashboard.yaml
+  - apps/telemetry.yaml
+  - apps/integration-hub.yaml
+  - apps/care-orchestrator.yaml
+  - apps/ai-copilot.yaml
+  - apps/mcp-server.yaml
+  - apps/device-simulator.yaml
+  - apps/web.yaml
+  # Zero-trust network: deny by default, open what the platform needs
+  - network-policies.yaml
+
+configMapGenerator:
+  # Shared OpenTelemetry SDK settings (standard variables, every language) — same values as deploy/compose.
+  - name: nabd-otel
+    literals:
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-lgtm:4317
+      - OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+      - OTEL_PROPAGATORS=tracecontext,baggage
+      - OTEL_TRACES_SAMPLER=parentbased_always_on
+      - OTEL_METRIC_EXPORT_INTERVAL=15000
+      - OTEL_RESOURCE_ATTRIBUTES=service.namespace=nabd,deployment.environment.name=dev
+      - OTEL_SDK_DISABLED=false
+  # JWT validation: keys fetched inside the cluster; the issuer (public URL) is set per container from nabd-public.
+  - name: nabd-auth
+    literals:
+      - KEYCLOAK_JWKS_URL=http://keycloak:8080/auth/realms/nabd/protocol/openid-connect/certs
+      - KEYCLOAK_TOKEN_URL=http://keycloak:8080/auth/realms/nabd/protocol/openid-connect/token
+      - KEYCLOAK_AUDIENCE=nabd-api
+  - name: postgres-init
+    files:
+      - ../../../platform/postgres/init/00-hardening.sql
+      - ../../../platform/postgres/init/01-keycloak.sql
+      - ../../../platform/postgres/init/02-cnam.sql
+      - ../../../platform/postgres/init/03-portal.sql
+      - ../../../platform/postgres/init/04-telemetry.sql
+      - ../../../platform/postgres/init/05-dashboard.sql
+  - name: kafka-config
+    files:
+      - infra/kafka/server.properties
+  - name: kafka-topics
+    files:
+      - ../../../platform/kafka/create-topics.sh
+  - name: keycloak-realm
+    files:
+      - ../../../platform/keycloak/nabd-realm.json
+  - name: gateway-config
+    files:
+      - ../../../platform/gateway/config.yaml
+      - ../../../platform/gateway/apisix.yaml
+  - name: grafana-dashboard-provider
+    files:
+      - nabd.yaml=../../../platform/observability/grafana/dashboards.yaml
+  - name: grafana-dashboards
+    files:
+      - ../../../platform/observability/grafana/dashboards/nabd-business.json
+      - ../../../platform/observability/grafana/dashboards/nabd-golden-signals.json

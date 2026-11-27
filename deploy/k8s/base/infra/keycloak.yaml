@@ -1,0 +1,142 @@
+# Keycloak 26.8 — realm `nabd` imported on first start (platform/keycloak/nabd-realm.json, placeholders resolved from
+# the environment). Served under /auth behind the gateway: the issuer is the public URL for everyone, while pods reach
+# http://keycloak:8080/auth (hostname v2 + dynamic backchannel), exactly as in deploy/compose.
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/component: identity
+spec:
+  selector:
+    app.kubernetes.io/name: keycloak
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+    - name: management                               # /auth/health/*, /auth/metrics (in-cluster only)
+      port: 9000
+      targetPort: management
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+    app.kubernetes.io/component: identity
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: Recreate                                  # one instance at a time against the shared realm database
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak
+        app.kubernetes.io/component: identity
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: wait-for-dependencies
+          image: registry.access.redhat.com/ubi10/ubi-minimal:10.2
+          command: ["bash", "-c"]
+          args:
+            - for dep in $DEPENDENCIES; do until (exec 3<>"/dev/tcp/${dep%:*}/${dep#*:}") 2>/dev/null; do echo "waiting for $dep"; sleep 3; done; done
+          env:
+            - name: DEPENDENCIES
+              value: postgres:5432
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.2
+          args: ["start-dev", "--import-realm"]
+          env:
+            - name: NABD_PUBLIC_URL                  # also resolved inside nabd-realm.json (web client URLs)
+              valueFrom: { configMapKeyRef: { name: nabd-public, key: PUBLIC_URL } }
+            - name: KC_DB
+              value: postgres
+            - name: KC_DB_URL
+              value: jdbc:postgresql://postgres:5432/keycloak
+            - name: KC_DB_USERNAME
+              value: keycloak
+            - name: KC_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: KEYCLOAK_DB_PASSWORD } }
+            - name: KC_DB_POOL_MAX_SIZE
+              value: "10"
+            - name: KC_HTTP_RELATIVE_PATH
+              value: /auth
+            - name: KC_HOSTNAME
+              value: $(NABD_PUBLIC_URL)/auth
+            - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+              value: "true"
+            - name: KC_HEALTH_ENABLED
+              value: "true"
+            - name: KC_METRICS_ENABLED
+              value: "true"
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              value: admin
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: KEYCLOAK_ADMIN_PASSWORD } }
+            - name: JAVA_OPTS_KC_HEAP
+              value: -XX:MaxRAMPercentage=60 -XX:InitialRAMPercentage=25 -XX:MinHeapFreeRatio=10 -XX:MaxHeapFreeRatio=30
+            # Placeholders resolved inside nabd-realm.json at import time (service-account client secrets).
+            - name: SVC_ORCHESTRATOR_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: SVC_ORCHESTRATOR_CLIENT_SECRET } }
+            - name: SVC_HUB_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: SVC_HUB_CLIENT_SECRET } }
+            - name: SVC_DASHBOARD_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: SVC_DASHBOARD_CLIENT_SECRET } }
+            - name: SVC_AI_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: SVC_AI_CLIENT_SECRET } }
+            - name: SVC_MCP_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: SVC_MCP_CLIENT_SECRET } }
+            - name: SVC_SIMULATOR_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: SVC_SIMULATOR_CLIENT_SECRET } }
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          # Slow first start on a small CPU share (realm import): up to 15 minutes before liveness takes over.
+          startupProbe:
+            httpGet: { path: /auth/health/started, port: management }
+            periodSeconds: 10
+            failureThreshold: 90
+          readinessProbe:
+            httpGet: { path: /auth/health/ready, port: management }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /auth/health/live, port: management }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 300m, memory: 1Gi }
+            limits: { cpu: "2", memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: realm
+              mountPath: /opt/keycloak/data/import
+              readOnly: true
+      volumes:
+        - name: realm
+          configMap:
+            name: keycloak-realm

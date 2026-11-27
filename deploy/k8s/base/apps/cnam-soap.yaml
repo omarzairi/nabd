@@ -1,0 +1,122 @@
+# S1 — legacy CNAM + DPI, SOAP 1.1/1.2 + WS-Security (Java 25, Spring-WS). No JWT: WS-Security users only.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cnam-soap
+  labels:
+    app.kubernetes.io/name: cnam-soap
+    app.kubernetes.io/component: application
+spec:
+  selector:
+    app.kubernetes.io/name: cnam-soap
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cnam-soap
+  labels:
+    app.kubernetes.io/name: cnam-soap
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cnam-soap
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cnam-soap
+        app.kubernetes.io/component: application
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: wait-for-dependencies
+          image: registry.access.redhat.com/ubi10/ubi-minimal:10.2
+          command: ["bash", "-c"]
+          args:
+            - for dep in $DEPENDENCIES; do until (exec 3<>"/dev/tcp/${dep%:*}/${dep#*:}") 2>/dev/null; do echo "waiting for $dep"; sleep 3; done; done
+          env:
+            - name: DEPENDENCIES
+              value: postgres:5432
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      containers:
+        - name: cnam-soap
+          image: nabd/cnam-soap:dev
+          envFrom:
+            - configMapRef: { name: nabd-otel }
+          env:
+            - name: OTEL_SERVICE_NAME
+              value: cnam-soap
+            - name: SERVER_PORT
+              value: "8081"
+            - name: SPRING_DATASOURCE_URL
+              value: jdbc:postgresql://postgres:5432/cnam
+            - name: SPRING_DATASOURCE_USERNAME
+              value: cnam
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: CNAM_DB_PASSWORD } }
+            # WS-Security UsernameToken users accepted by the SOAP endpoint.
+            - name: CNAM_WS_PASSWORD_HUB
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: CNAM_WS_PASSWORD_HUB } }
+            - name: CNAM_WS_PASSWORD_GATEWAY
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: CNAM_WS_PASSWORD_GATEWAY } }
+            - name: SEED_DATA_PATH
+              value: /app/seed/seed-data.yaml
+            # Care sheets are XML-DSig signed with the demo key pair of the cnam-signing Secret.
+            - name: CNAM_SIGNING_KEYSTORE
+              value: /run/nabd/signing/cnam-signing.p12
+            - name: CNAM_SIGNING_KEYSTORE_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: CNAM_SIGNING_KEYSTORE_PASSWORD } }
+            - name: CNAM_SIGNING_KEY_ALIAS
+              value: cnam-nabd-demo
+            - name: JAVA_TOOL_OPTIONS
+              value: -XX:MaxRAMPercentage=75
+          ports:
+            - name: http
+              containerPort: 8081
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 5
+            failureThreshold: 72
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 150m, memory: 512Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: signing
+              mountPath: /run/nabd/signing
+              readOnly: true
+      volumes:
+        - name: signing
+          secret:
+            secretName: cnam-signing
+            defaultMode: 0440                         # group-readable: the random UID reads it through fsGroup
