@@ -123,16 +123,18 @@ initialisation : ne jamais supprimer `nabd-secrets` en gardant les PVC.
 
 ## 6. À vérifier au premier déploiement
 
-Ces manifests n'ont pas encore tourné sur un cluster réel. Le 27/11/2026, l'API du sandbox les a acceptés en
-dry run côté serveur (47 objets, Routes et NetworkPolicies comprises) : ce contrôle ne crée pas de pod, il ne dit
-donc rien des SCC ni du démarrage. Points à observer en priorité, du plus probable au moins probable :
+Le 27/11/2026, l'API du sandbox a accepté les 47 objets en dry run côté serveur, puis l'infrastructure (sans les
+dix services, dont les images n'étaient pas encore publiées) y a été déployée. Points observés, et ceux qui restent :
 
-- [ ] **otel-lgtm sous UID arbitraire** : l'image écrit-elle ailleurs que dans `/data` ? (Grafana `/api/health`)
-- [ ] **APISIX et noms courts** : les upstreams `keycloak:8080`, `web:8080`… se résolvent avec les domaines de
-      recherche du pod. Sinon, passer aux FQDN `<service>.<namespace>.svc.cluster.local`.
-- [ ] **Premier démarrage de Keycloak** avec 300m de CPU : la sonde de démarrage autorise 15 minutes.
-- [ ] **PostgreSQL** : `initdb` sous UID arbitraire (nss_wrapper de l'image Alpine), les six bases créées.
+- [x] **otel-lgtm sous UID arbitraire** : Tempo 3 écrit aussi dans `/var/tempo` (emptyDir ajouté). Grafana répond
+      sur sa Route avec les tableaux de bord Nabd.
+- [x] **APISIX sous UID arbitraire** : la copie du répertoire de l'image ne doit modifier ni le point de montage
+      (propriété de root) ni les liens `logs/*.log` vers `/dev/stdout`.
+- [x] **APISIX et noms courts** : `keycloak:8080` se résout (découverte OIDC servie par la Route).
+- [x] **Premier démarrage de Keycloak** : prêt en moins de 6 minutes avec 300m de CPU.
+- [x] **PostgreSQL** : `initdb` sous UID arbitraire, les bases créées.
 - [x] **Quota** : 1,9 cœur demandé sur 3, 7,8 Gio sur 30 (§4).
 - [x] **NetworkPolicy des routeurs** : la politique `allow-from-openshift-ingress` du sandbox laisse déjà passer
       les routeurs. Un 503 « Application is not available » viendrait alors d'un pod non prêt, pas du réseau.
-- [ ] **Émetteur des jetons** : `smoke-test.sh` vérifie que l'`issuer` OIDC est bien l'URL publique.
+- [x] **Émetteur des jetons** : l'`issuer` OIDC est l'URL publique de la Route.
+- [ ] **Les dix services** : premier démarrage sous UID arbitraire, une fois leurs images publiées.
