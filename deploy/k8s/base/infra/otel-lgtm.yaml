@@ -91,6 +91,10 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            # Tempo 3 keeps its shutdown marker and work cache there; under the arbitrary UID of OpenShift the
+            # image's /var is read-only and Tempo exits before becoming ready.
+            - name: tempo-var
+              mountPath: /var/tempo
             - name: dashboard-provider
               mountPath: /otel-lgtm/grafana/conf/provisioning/dashboards/nabd.yaml
               subPath: nabd.yaml
@@ -102,6 +106,9 @@ spec:
         - name: data
           emptyDir:
             sizeLimit: 4Gi
+        - name: tempo-var
+          emptyDir:
+            sizeLimit: 512Mi
         - name: dashboard-provider
           configMap:
             name: grafana-dashboard-provider
