@@ -169,20 +169,31 @@ jobs:
           persist-credentials: false
       - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
       - uses: imjasonh/setup-crane@feee3b6bb0d4c68370f256a4502498c9227e5c6b # v0.7
+      # The tags are pinned versions: an image already mirrored is not pulled again, which keeps the anonymous
+      # Docker Hub pulls of a shared runner IP to the version bumps. Only linux/amd64 is kept (kind and the sandbox).
       - name: Copy the Docker Hub images used by the manifests to ghcr.io/<owner>/nabd-mirror
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}   # optional: authenticated pulls, higher limit
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
-          crane auth login ghcr.io -u "$GITHUB_ACTOR" -p "$GHCR_TOKEN"
+          crane auth login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<<"$GHCR_TOKEN"
+          if [ -n "$DOCKERHUB_TOKEN" ]; then
+            crane auth login index.docker.io -u "$DOCKERHUB_USERNAME" --password-stdin <<<"$DOCKERHUB_TOKEN"
+          fi
           kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/openshift-sandbox |
             sed -n 's/^ *image: //p' | sort -u | while read -r image; do
               case "$image" in
                 nabd/* | *.*/*) continue ;;          # Nabd images; images already on quay.io / Red Hat registries
               esac
               target="ghcr.io/$owner/nabd-mirror/${image##*/}"
+              if crane digest "$target" >/dev/null 2>&1; then
+                echo "$target already mirrored"
+                continue
+              fi
               echo "docker.io/$image → $target"
-              crane copy "docker.io/$image" "$target"
+              crane copy --platform linux/amd64 "docker.io/$image" "$target"
             done
 
   # ------------------------------------------------------------------------------------------------------------------
