@@ -1,0 +1,123 @@
+# Nabd sur Kubernetes et OpenShift
+
+La plateforme de `deploy/compose`, traduite en objets Kubernetes et déployée sur le **Red Hat Developer Sandbox for
+OpenShift**, gratuit. La CI la déploie d'abord sur un cluster **kind** jetable pour les tests de bout en bout et le
+DAST. Rien ne tourne sur le poste de développement.
+
+```
+deploy/k8s/
+├── base/                       la plateforme : 7 composants d'infrastructure, 10 services, NetworkPolicies
+│   ├── infra/                  PostgreSQL, Kafka (+ Job des topics), Temporal, Keycloak, APISIX, otel-lgtm
+│   ├── apps/                   cnam-soap … web (Deployment + Service chacun)
+│   └── kustomization.yaml      ConfigMaps générées depuis platform/ (source unique partagée avec Compose)
+├── overlays/
+│   ├── openshift-sandbox/      Routes TLS (passerelle, Grafana)
+│   └── kind/                   UID arbitraires comme OpenShift (CI)
+└── scripts/
+    ├── deploy.sh               déploiement complet et idempotent
+    ├── bootstrap-secrets.sh    Secrets aléatoires, créés une seule fois
+    ├── smoke-test.sh           contrôles de bout en bout par l'URL publique
+    └── create-ci-deployer.sh   identité de déploiement de GitHub Actions (une fois)
+```
+
+## 1. Ce qu'OpenShift change, et comment c'est traité
+
+| Contrainte du Developer Sandbox | Réponse |
+|---|---|
+| Conteneurs sous un **UID aléatoire**, groupe 0 (SCC `restricted-v2`) | Aucun `runAsUser` figé. Kafka démarre sans le lanceur de l'image, qui réécrit sa configuration ; APISIX s'exécute depuis une copie inscriptible (emptyDir) ; PostgreSQL reçoit un répertoire de socket inscriptible. L'overlay kind impose un UID arbitraire à chaque pod : ces problèmes apparaissent en CI, pas sur le sandbox. |
+| **Pods supprimés après 12 h** de fonctionnement | Tout est piloté par un contrôleur (Deployment, StatefulSet) qui recrée le pod ; l'état vit sur des PVC (PostgreSQL, Kafka, Temporal). C'est un chaos test permanent, présenté comme tel dans la partie SRE. |
+| **Quota** ≈ 3 cœurs et 14 Gio de requêtes, un seul namespace | Requêtes CPU ≈ 1,8 cœur, mémoire ≈ 7 Gio (tableau §4). Mises à jour `maxSurge: 0` : jamais de pod en double. Ollama (4 Go) n'est pas déployé. |
+| **Pas d'opérateur** installable | Kafka en StatefulSet KRaft mono-nœud (pas de Strimzi), pas d'Argo CD : le déploiement est poussé par GitHub Actions. |
+| Accès public par **Route** | Route `nabd` (TLS edge, redirection HTTP→HTTPS, HSTS, délai de 1 h pour SSE et flux gRPC-Web) vers la passerelle ; Route `grafana`. Le reste n'est joignable que dans le namespace. |
+| Limites de pull **Docker Hub** partagées par tous les locataires | Les images Docker Hub sont copiées sur GHCR (`nabd-mirror`) par la CI ; `MIRROR_REGISTRY` les y fait tirer. |
+| **Accès de 30 jours**, renouvelable, cluster effacé à l'expiration | Tout est reconstruit depuis Git : un nouveau sandbox, c'est `create-ci-deployer.sh` puis une exécution du pipeline. |
+
+L'URL publique ne figure dans aucun fichier : `deploy.sh` lit l'hôte que génère la Route, puis le publie dans la
+ConfigMap `nabd-public`. Keycloak l'utilise pour l'émetteur des jetons et les URL de redirection du client web, la
+passerelle pour l'émetteur accepté et le CORS, les services pour valider les jetons.
+
+## 2. Déployer depuis GitHub Actions (cible)
+
+1. Créer le sandbox sur <https://developers.redhat.com/developer-sandbox>, puis copier la commande `oc login` depuis la
+   console (menu utilisateur → *Copy login command*).
+2. Une seule fois, connecté avec `oc login` :
+   ```bash
+   bash deploy/k8s/scripts/create-ci-deployer.sh
+   ```
+   Le script crée un ServiceAccount `github-deployer` limité au rôle `edit` du namespace, avec un jeton longue durée,
+   et affiche les valeurs à reporter dans GitHub (*Settings → Secrets and variables → Actions*) :
+   variables `OPENSHIFT_SERVER` et `OPENSHIFT_NAMESPACE`, secret `OPENSHIFT_TOKEN`.
+3. Facultatif : secret `ANTHROPIC_API_KEY` pour l'IA générative. Sans lui, le copilote utilise ses règles.
+4. Pousser sur `main`. Le workflow `delivery` teste, publie les images, déploie sur kind puis sur le sandbox, et
+   affiche l'URL publique dans l'environnement GitHub `openshift-sandbox`.
+5. Images GHCR : après la première publication, passer les paquets `nabd-*` et `nabd-mirror/*` en **public**
+   (*Packages → Package settings → Change visibility*). Sinon, créer un jeton `read:packages` et l'enregistrer
+   dans le secret `GHCR_PULL_TOKEN`. Le jeton éphémère de la CI ne suffit pas : le sandbox retire les images à
+   chaque recréation de pod.
+
+## 3. Déployer à la main
+
+Avec `oc` (ou `kubectl`) connecté au namespace du sandbox, les images étant publiées :
+
+```bash
+export KUBECTL=oc
+export IMAGE_REGISTRY=ghcr.io/<owner> IMAGE_TAG=latest MIRROR_REGISTRY=ghcr.io/<owner>/nabd-mirror
+bash deploy/k8s/scripts/deploy.sh openshift-sandbox
+bash deploy/k8s/scripts/smoke-test.sh "https://$(oc get route nabd -o jsonpath='{.spec.host}')"
+```
+
+Pour inspecter le rendu sans rien déployer :
+
+```bash
+kubectl kustomize --load-restrictor LoadRestrictionsNone deploy/k8s/overlays/openshift-sandbox
+```
+
+L'option `--load-restrictor` est nécessaire : les fichiers de configuration restent dans `platform/` pour ne pas
+dupliquer ce que Compose utilise. Les ConfigMaps générées portent un hachage de leur contenu : modifier un fichier de
+`platform/` redémarre les pods qui l'utilisent.
+
+## 4. Budget de ressources
+
+| Composant | CPU demandé | Mémoire (= limite) | Stockage |
+|---|---|---|---|
+| PostgreSQL | 100m | 384 Mi | PVC 2 Gi |
+| Kafka | 150m | 640 Mi | PVC 5 Gi |
+| Temporal | 100m | 384 Mi | PVC 1 Gi |
+| Keycloak | 300m | 1 Gi | — |
+| APISIX | 100m | 256 Mi | emptyDir |
+| otel-lgtm (Grafana, Prometheus, Tempo, Loki) | 200m | 2 Gi | emptyDir 4 Gi |
+| cnam-soap, integration-hub (JVM) | 150m + 200m | 512 Mi chacun | — |
+| patient-portal, clinical-dashboard, ai-copilot | 100m chacun | 256 / 256 / 320 Mi | — |
+| telemetry, care-orchestrator, mcp-server, device-simulator, web | 50m, 50m, 50m, 50m, 20m | 128 / 128 / 256 / 64 / 64 Mi | — |
+| **Total** | **≈ 1,8 cœur** | **≈ 7,1 Gio** | **8 Gi de PVC** |
+
+Plus le Job `kafka-init` (100m, 768 Mi, quelques secondes). Le quota réel du namespace s'affiche avec
+`oc describe quota` et `oc get limitrange`.
+
+## 5. Exploitation
+
+```bash
+oc get pods                                    # état ; les pods ont au plus 12 h d'âge sur le sandbox
+oc logs deploy/care-orchestrator -f            # logs JSON (aussi dans Grafana → Loki)
+oc port-forward svc/temporal 8233              # interface Temporal (non exposée : sans authentification)
+oc rollout restart deploy/<service>            # redémarrage propre
+```
+
+Repartir de zéro (efface les données de démonstration) : `oc delete secret nabd-secrets cnam-signing` et
+`oc delete pvc --all`, puis relancer `deploy.sh`. Les mots de passe des bases sont fixés à leur première
+initialisation : ne jamais supprimer `nabd-secrets` en gardant les PVC.
+
+## 6. À vérifier au premier déploiement
+
+Ces manifests n'ont pas encore tourné sur un cluster réel. Ils ont été rendus et contrôlés hors ligne. Points à
+observer en priorité, du plus probable au moins probable :
+
+- [ ] **otel-lgtm sous UID arbitraire** : l'image écrit-elle ailleurs que dans `/data` ? (Grafana `/api/health`)
+- [ ] **APISIX et noms courts** : les upstreams `keycloak:8080`, `web:8080`… se résolvent avec les domaines de
+      recherche du pod. Sinon, passer aux FQDN `<service>.<namespace>.svc.cluster.local`.
+- [ ] **Premier démarrage de Keycloak** avec 300m de CPU : la sonde de démarrage autorise 15 minutes.
+- [ ] **PostgreSQL** : `initdb` sous UID arbitraire (nss_wrapper de l'image Alpine), les six bases créées.
+- [ ] **Quota** : un pod `FailedCreate … exceeded quota` signifie qu'il faut réduire les requêtes de §4.
+- [ ] **NetworkPolicy des routeurs** : en cas de 503 « Application is not available » sur la Route alors que les
+      pods sont prêts, vérifier les labels du namespace du routeur (`policy-group.network.openshift.io/ingress`).
+- [ ] **Émetteur des jetons** : `smoke-test.sh` vérifie que l'`issuer` OIDC est bien l'URL publique.
