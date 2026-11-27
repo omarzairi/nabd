@@ -58,7 +58,9 @@ spec:
             - |
               cp -R /usr/local/apisix/. /apisix-home/
               cp /nabd-gateway/config.yaml /nabd-gateway/apisix.yaml /apisix-home/conf/
-              chmod -R u+w /apisix-home
+              # The copies only: the mount point itself belongs to root, and a non-owner may not chmod it. Links
+              # are skipped: logs/access.log and logs/error.log point to /dev/stdout and /dev/stderr.
+              find /apisix-home -mindepth 1 ! -type l -exec chmod u+w {} +
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 500m, memory: 128Mi }
