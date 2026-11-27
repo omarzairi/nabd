@@ -1,0 +1,75 @@
+# Dependency updates for every ecosystem of the polyglot repository (weekly, grouped to keep PRs reviewable).
+# Actions are pinned to commit SHAs: Dependabot bumps the SHA and its version comment together.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: docker
+    directories:
+      - /services/ai-copilot
+      - /services/care-orchestrator
+      - /services/clinical-dashboard
+      - /services/cnam-soap
+      - /services/device-simulator
+      - /services/integration-hub
+      - /services/mcp-server
+      - /services/patient-portal
+      - /services/telemetry
+      - /web
+    schedule: { interval: weekly }
+    groups:
+      base-images: { patterns: ["*"] }
+
+  - package-ecosystem: maven
+    directory: /services/cnam-soap
+    schedule: { interval: weekly }
+    groups:
+      cnam-soap: { patterns: ["*"] }
+
+  - package-ecosystem: gradle
+    directory: /services/integration-hub
+    schedule: { interval: weekly }
+    groups:
+      integration-hub: { patterns: ["*"] }
+
+  - package-ecosystem: nuget
+    directory: /services/patient-portal
+    schedule: { interval: weekly }
+    groups:
+      patient-portal: { patterns: ["*"] }
+
+  - package-ecosystem: npm
+    directories:
+      - /services/clinical-dashboard
+      - /web
+      - /tests/e2e
+    schedule: { interval: weekly }
+    groups:
+      npm: { patterns: ["*"] }
+
+  - package-ecosystem: gomod
+    directories:
+      - /services/telemetry
+      - /services/care-orchestrator
+    schedule: { interval: weekly }
+    groups:
+      go: { patterns: ["*"] }
+
+  - package-ecosystem: cargo
+    directory: /services/device-simulator
+    schedule: { interval: weekly }
+    groups:
+      device-simulator: { patterns: ["*"] }
+
+  - package-ecosystem: uv
+    directories:
+      - /services/ai-copilot
+      - /services/mcp-server
+    schedule: { interval: weekly }
+    groups:
+      python: { patterns: ["*"] }
