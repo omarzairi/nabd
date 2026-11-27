@@ -6,6 +6,8 @@
 #   IaC      Trivy misconfiguration scan of the Dockerfiles, Kubernetes manifests and Compose file
 #   SCA      Trivy vulnerability scan of every lock file (Maven, Gradle, NuGet, npm, Go, Cargo, uv)
 # Results land in Security → Code scanning (SARIF). DAST runs against the deployed platform in delivery.yml.
+# Private repositories on GitHub Free/Pro have no code scanning: the SARIF files are kept as artifacts instead, and
+# CodeQL (whose licence covers public code) only runs once the repository is public. Semgrep then remains the SAST.
 # =====================================================================================================================
 name: security
 
@@ -25,8 +27,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Scheduled runs carry no repository in their event payload: the visibility is asked to the API.
+  visibility:
+    name: Repository visibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      private: ${{ steps.repo.outputs.private }}
+    steps:
+      - id: repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "private=$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" >>"$GITHUB_OUTPUT"
+
   codeql:
     name: CodeQL (${{ matrix.language }})
+    needs: visibility
+    if: needs.visibility.outputs.private == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -78,6 +97,7 @@ jobs:
 
   semgrep:
     name: Semgrep
+    needs: visibility
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -94,12 +114,19 @@ jobs:
           semgrep scan --metrics off --sarif --output semgrep.sarif
           --config p/owasp-top-ten --config p/secrets --config p/dockerfile --config p/kubernetes
       - name: Publish to Code scanning
-        if: always()
+        if: always() && needs.visibility.outputs.private == 'false'
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: semgrep.sarif
           category: semgrep
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sast-semgrep
+          path: semgrep.sarif
+          if-no-files-found: ignore
+          retention-days: 30
 
   gitleaks:
     name: Gitleaks (secrets in the git history)
@@ -118,6 +145,7 @@ jobs:
 
   trivy:
     name: Trivy (IaC misconfiguration + dependencies)
+    needs: visibility
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -151,16 +179,23 @@ jobs:
           exit-code: '0'
           skip-setup-trivy: true
       - name: Publish misconfigurations to Code scanning
-        if: always()
+        if: always() && needs.visibility.outputs.private == 'false'
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-config.sarif
           category: trivy-config
       - name: Publish dependency vulnerabilities to Code scanning
-        if: always()
+        if: always() && needs.visibility.outputs.private == 'false'
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: trivy-dependencies.sarif
           category: trivy-dependencies
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: iac-and-dependencies-trivy
+          path: trivy-*.sarif
+          if-no-files-found: ignore
+          retention-days: 30
