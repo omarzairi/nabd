@@ -38,6 +38,8 @@ jobs:
         with:
           setup_only: true
       - run: uv sync --frozen
+      # gen/ is not versioned: mypy needs the generated protobuf modules and stubs before the tests would create them.
+      - run: uv run python tools/gen_proto.py
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy app tests tools
