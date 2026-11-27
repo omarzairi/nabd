@@ -17,6 +17,11 @@ apisix:
   status:                                 # /status and /status/ready → container health check
     ip: 127.0.0.1
     port: 7085
+  # X-Forwarded-Proto/Host/Port are kept only when they come from these peers, and recomputed otherwise. Kubernetes:
+  # the OpenShift router terminates TLS and must tell Keycloak the request was https. Compose (Docker's 172.x
+  # networks) and kind (kubectl port-forward, 127.0.0.1) keep APISIX's own values.
+  trusted_addresses:
+    - 10.0.0.0/8
 
 deployment:
   role: data_plane

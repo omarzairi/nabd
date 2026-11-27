@@ -84,6 +84,11 @@ spec:
               value: $(NABD_PUBLIC_URL)/auth
             - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
               value: "true"
+            # Back-channel URLs (token, userinfo, JWKS) follow each request. Behind the router's TLS edge the request
+            # reaches Keycloak in plain HTTP: without the forwarded scheme the browser was handed an http:// token
+            # endpoint, which the web client's CSP rightly blocks. The gateway passes the router's headers on.
+            - name: KC_PROXY_HEADERS
+              value: xforwarded
             - name: KC_HEALTH_ENABLED
               value: "true"
             - name: KC_METRICS_ENABLED
