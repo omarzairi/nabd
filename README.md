@@ -80,6 +80,53 @@ fonctionne hors ligne.
 > Actions) sont écrits et vérifiés statiquement, pas encore exécutés : voir « Risques et dette technique » dans
 > [`docs/architecture/arc42.md`](docs/architecture/arc42.md#11-risques-et-dette-technique).
 
+## Déploiement cloud (OpenShift) et livraison continue
+
+La même plateforme tourne sur **Kubernetes** : manifests Kustomize dans [`deploy/k8s/`](deploy/k8s/README.md).
+Elle est livrée en continu sur le **Red Hat Developer Sandbox for OpenShift** par GitHub Actions :
+
+| Workflow | Rôle |
+|---|---|
+| [`delivery.yml`](.github/workflows/delivery.yml) | Tests des 11 composants → 10 images GHCR (SBOM, provenance, Trivy) → cluster kind jetable (smoke test, Playwright, OWASP ZAP) → OpenShift (smoke test, ZAP sur l'URL publique) |
+| [`security.yml`](.github/workflows/security.yml) | SAST CodeQL et Semgrep, secrets (Gitleaks), mauvaises configurations et dépendances (Trivy) |
+| `<service>.yml` | Lint et tests de chaque service sur les pull requests (réutilisés par `delivery.yml`) |
+
+```bash
+bash deploy/k8s/scripts/deploy.sh openshift-sandbox     # oc connecté au namespace du sandbox
+bash deploy/k8s/scripts/smoke-test.sh https://<route>    # contrôles de bout en bout par l'URL publique
+```
+
+Mise en place pas à pas (sandbox, identité de déploiement, secrets GitHub) : [`deploy/k8s/README.md`](deploy/k8s/README.md).
+
+## Exemples d'API
+
+Toutes les requêtes passent par la passerelle (`$NABD`, `http://localhost:8000` en local ou l'URL de la Route
+OpenShift) avec un jeton Keycloak. Le client de test `nabd-e2e` accepte le mot de passe des comptes de
+démonstration :
+
+```bash
+NABD=http://localhost:8000
+token() { curl -s "$NABD/auth/realms/nabd/protocol/openid-connect/token" -d grant_type=password \
+  -d client_id=nabd-e2e -d username="$1" -d password="$2" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'; }
+DOCTOR=$(token dr.belhadj nabd-demo-2026)
+
+# REST (portail patient, OpenAPI 3.1)
+curl -s -H "Authorization: Bearer $DOCTOR" "$NABD/api/portal/v1/practitioners"
+
+# GraphQL (tableau de bord clinique)
+curl -s -H "Authorization: Bearer $DOCTOR" -H 'Content-Type: application/json' "$NABD/api/graphql" \
+  -d '{"query":"{ patients(first: 3) { edges { node { id } } } }"}'
+
+# JSON → SOAP traduit par la passerelle (droits CNAM d'Ahmed Ben Salah)
+curl -s -H "Authorization: Bearer $DOCTOR" -H 'Content-Type: application/json' "$NABD/api/cnam-json/droits" \
+  -d '{"identifiantUnique":"1987654301"}'
+
+# Sans jeton : 401 à la passerelle
+curl -s -o /dev/null -w '%{http_code}\n' "$NABD/api/portal/v1/practitioners"
+```
+
+Contrats complets : [`contracts/`](contracts/README.md) (OpenAPI, SDL GraphQL, WSDL, `.proto`, AsyncAPI).
+
 ## Parcours clés
 
 Ouvrir trois fenêtres sur `http://localhost:8000` : administrateur, médecin, patient.
@@ -128,8 +175,9 @@ contracts/   Contrats, source de vérité : wsdl, openapi, graphql, proto, async
 services/    Les neuf services (un Dockerfile, un README et des ADR chacun)
 web/         Client Web React
 platform/    Configuration : gateway (APISIX), keycloak, postgres, kafka, observability
-deploy/      compose/ — fichier Compose unique et ses profils
+deploy/      compose/ — fichier Compose unique et ses profils ; k8s/ — Kustomize, overlays OpenShift et kind
 scripts/     dev.sh, dev.ps1
+.github/     workflows CI/CD et sécurité, Dependabot, modèles d'issue et de pull request
 docs/        architecture (arc42, diagrammes, PDF), adr, demo, plans, research
 ```
 
@@ -143,6 +191,7 @@ docs/        architecture (arc42, diagrammes, PDF), adr, demo, plans, research
 | [`docs/architecture/diagrams/`](docs/architecture/diagrams/) | C4, séquences, déploiement, BPMN (sources et rendus) |
 | [`docs/architecture/design-spec.md`](docs/architecture/design-spec.md) | Spécification de conception d'origine |
 | [`contracts/README.md`](contracts/README.md) | WSDL, OpenAPI, SDL GraphQL, `.proto`, AsyncAPI |
+| [`deploy/k8s/README.md`](deploy/k8s/README.md) | Déploiement Kubernetes / OpenShift, adaptations, budget de ressources |
 | [`docs/research/`](docs/research/) | Dossiers de recherche et bibliographie |
 
 Régénérer les diagrammes et le PDF (Node.js et Chrome installés, sans conteneur) :
