@@ -1,0 +1,109 @@
+# PostgreSQL 18 — one database + one role per service (platform/postgres/init, run on an empty volume only).
+# OpenShift runs the container under a random UID: the official image handles it (nss_wrapper for initdb) as long as
+# the data volume and the socket directory are writable, which the PVC (fsGroup) and the emptyDir provide.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/component: database
+spec:
+  selector:
+    app.kubernetes.io/name: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  labels:
+    app.kubernetes.io/name: postgres
+    app.kubernetes.io/component: database
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres
+        app.kubernetes.io/component: database
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: postgres:18.7-alpine3.24
+          args: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=150", "-c", "log_min_duration_statement=1000"]
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: POSTGRES_PASSWORD } }
+            # Read by the init scripts with psql \getenv (one role per service).
+            - name: KEYCLOAK_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: KEYCLOAK_DB_PASSWORD } }
+            - name: CNAM_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: CNAM_DB_PASSWORD } }
+            - name: PORTAL_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: PORTAL_DB_PASSWORD } }
+            - name: TELEMETRY_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: TELEMETRY_DB_PASSWORD } }
+            - name: DASHBOARD_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: DASHBOARD_DB_PASSWORD } }
+          ports:
+            - name: postgres
+              containerPort: 5432
+          # TCP probe: the temporary server used by the init scripts only listens on the Unix socket, so the pod is
+          # not ready (and not restarted) before the databases exist.
+          startupProbe:
+            exec: { command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"] }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec: { command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"] }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            exec: { command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "postgres"] }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { cpu: 500m, memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+            - name: run
+              mountPath: /var/run/postgresql
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: init
+          configMap:
+            name: postgres-init
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi

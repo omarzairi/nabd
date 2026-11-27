@@ -1,0 +1,106 @@
+# S2 — patient portal, REST + OpenAPI 3.1 (C# / .NET 10), transactional outbox to Kafka.
+apiVersion: v1
+kind: Service
+metadata:
+  name: patient-portal
+  labels:
+    app.kubernetes.io/name: patient-portal
+    app.kubernetes.io/component: application
+spec:
+  selector:
+    app.kubernetes.io/name: patient-portal
+  ports:
+    - name: http
+      port: 8083
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: patient-portal
+  labels:
+    app.kubernetes.io/name: patient-portal
+    app.kubernetes.io/component: application
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: patient-portal
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: patient-portal
+        app.kubernetes.io/component: application
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: wait-for-dependencies
+          image: registry.access.redhat.com/ubi10/ubi-minimal:10.2
+          command: ["bash", "-c"]
+          args:
+            - for dep in $DEPENDENCIES; do until (exec 3<>"/dev/tcp/${dep%:*}/${dep#*:}") 2>/dev/null; do echo "waiting for $dep"; sleep 3; done; done
+          env:
+            - name: DEPENDENCIES
+              value: postgres:5432 kafka:9092 keycloak:8080
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      containers:
+        - name: patient-portal
+          image: nabd/patient-portal:dev
+          envFrom:
+            - configMapRef: { name: nabd-otel }
+            - configMapRef: { name: nabd-auth }
+          env:
+            - name: NABD_PUBLIC_URL
+              valueFrom: { configMapKeyRef: { name: nabd-public, key: PUBLIC_URL } }
+            - name: KEYCLOAK_ISSUER
+              value: $(NABD_PUBLIC_URL)/auth/realms/nabd
+            - name: OTEL_SERVICE_NAME
+              value: patient-portal
+            - name: ASPNETCORE_ENVIRONMENT
+              value: Production
+            - name: HOME                             # ASP.NET Core data-protection keys for a random UID
+              value: /tmp
+            - name: PORTAL_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: PORTAL_DB_PASSWORD } }
+            - name: ConnectionStrings__Portal
+              value: Host=postgres;Port=5432;Database=portal;Username=portal;Password=$(PORTAL_DB_PASSWORD)
+            - name: KAFKA_BOOTSTRAP
+              value: kafka:9092
+            - name: SEED_DATA_PATH
+              value: /app/seed/seed-data.yaml
+          ports:
+            - name: http
+              containerPort: 8083
+          startupProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /health/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /health/live, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
