@@ -32,6 +32,8 @@ nginx_config:
     # Read when apisix.yaml is (re)loaded: without it the `${{CORS_ALLOWED_ORIGINS}}` substitution fails on a hot
     # reload of the standalone file (only the first load sees the container environment).
     - CORS_ALLOWED_ORIGINS
+    # Public URL of the deployment, part of the accepted token issuer (apisix.yaml, `oidc` settings).
+    - NABD_PUBLIC_URL
   http:
     # The access log is JSON so it can be shipped to Loki like the services' logs (spec §11).
     # request_id = X-Request-Id set by the request-id plugin (also returned to the client); trace_parent = the W3C
