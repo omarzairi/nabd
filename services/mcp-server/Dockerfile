@@ -3,7 +3,7 @@
 #   docker build -f services/mcp-server/Dockerfile .
 
 # --- Stage 1: locked dependencies -----------------------------------------------------------------------------------
-FROM python:3.14.10-slim-trixie AS build
+FROM python:3.15.1-slim-trixie AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -15,7 +15,7 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY services/mcp-server/app ./app
 
 # --- Stage 2: runtime (non-root) ------------------------------------------------------------------------------------
-FROM python:3.14.10-slim-trixie AS runtime
+FROM python:3.15.1-slim-trixie AS runtime
 # curl: used by the compose healthcheck (GET /health/ready).
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends curl \
