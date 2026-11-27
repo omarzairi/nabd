@@ -139,4 +139,7 @@ dix services, dont les images n'étaient pas encore publiées) y a été déploy
 - [x] **NetworkPolicy des routeurs** : la politique `allow-from-openshift-ingress` du sandbox laisse déjà passer
       les routeurs. Un 503 « Application is not available » viendrait alors d'un pod non prêt, pas du réseau.
 - [x] **Émetteur des jetons** : l'`issuer` OIDC est l'URL publique de la Route.
-- [ ] **Les dix services** : premier démarrage sous UID arbitraire, une fois leurs images publiées.
+- [x] **Connexion derrière le routeur** : le routeur termine TLS, et Keycloak publiait un point de jeton en
+      `http://`, refusé par la CSP du client web. APISIX garde désormais les en-têtes `X-Forwarded-*` venant du
+      réseau du cluster, et Keycloak les applique (`KC_PROXY_HEADERS=xforwarded`).
+- [x] **Les dix services** : premier démarrage sous UID arbitraire réussi (pipeline du 27/11), sans redémarrage.
