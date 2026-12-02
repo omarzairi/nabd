@@ -27,6 +27,7 @@ resources:
   - infra/postgres.yaml
   - infra/kafka.yaml
   - infra/kafka-init.yaml
+  - infra/kafka-ui.yaml
   - infra/temporal.yaml
   - infra/keycloak.yaml
   - infra/api-gateway.yaml
@@ -47,8 +48,8 @@ resources:
 
 # The Developer Sandbox caps ReplicaSets at 30 per user (a ClusterResourceQuota that `oc describe quota` does not
 # show). Each Deployment keeps ten old ReplicaSets by default, so a few rollouts of the 13 Deployments blocked every
-# new one. No history is kept: 13 ReplicaSets, 26 while everything rolls. A rollback is a pipeline redeploy of an
-# earlier commit.
+# new one. No history is kept: for the 14 Deployments, 14 ReplicaSets, 28 while everything rolls — two below the cap,
+# so check this budget before adding a Deployment. A rollback is a pipeline redeploy of an earlier commit.
 patches:
   - target:
       kind: Deployment
@@ -91,6 +92,18 @@ configMapGenerator:
   - name: keycloak-realm
     files:
       - ../../../platform/keycloak/nabd-realm.json
+  # Login theme `nabd` (platform/keycloak/themes/nabd). ConfigMap keys cannot contain "/": flat keys here, the
+  # directory tree is rebuilt by the volume's `items` in infra/keycloak.yaml (keep both lists in step). Fonts and
+  # the photo are binary, stored as binaryData. A ConfigMap is capped at 1 MiB: about 400 KiB today.
+  - name: keycloak-theme
+    files:
+      - CREDITS.txt=../../../platform/keycloak/themes/nabd/CREDITS.txt
+      - theme.properties=../../../platform/keycloak/themes/nabd/login/theme.properties
+      - messages_fr.properties=../../../platform/keycloak/themes/nabd/login/messages/messages_fr.properties
+      - nabd.css=../../../platform/keycloak/themes/nabd/login/resources/css/nabd.css
+      - bp-arm.webp=../../../platform/keycloak/themes/nabd/login/resources/img/bp-arm.webp
+      - bricolage-grotesque.woff2=../../../platform/keycloak/themes/nabd/login/resources/fonts/bricolage-grotesque-latin-wght-normal.woff2
+      - atkinson-hyperlegible-next.woff2=../../../platform/keycloak/themes/nabd/login/resources/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2
   - name: gateway-config
     files:
       - ../../../platform/gateway/config.yaml

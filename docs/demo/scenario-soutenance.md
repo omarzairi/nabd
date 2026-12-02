@@ -11,7 +11,7 @@ les justifications complètes dans le [dossier d'architecture](../architecture/n
       démarrage), puis `scripts/dev.sh verify` vert.
 - [ ] Trois fenêtres de navigateur sur `http://localhost:8000`, déjà connectées : `admin.nabd`, `dr.belhadj`,
       `ahmed.bensalah`.
-- [ ] Onglets prêts : interface Temporal (`:8233`), Grafana (`:3000`), le PDF ouvert sur le diagramme de conteneurs.
+- [ ] Onglets prêts : interface Temporal (`:8233/ops/temporal/`), Grafana (`:3000`), le PDF ouvert sur le diagramme de conteneurs.
 - [ ] Décider si l'on montre l'IA avec le modèle ou en repli. **Sans réseau, ne rien changer** : le repli par règles
       est le comportement prévu, et c'est un argument.
 - [ ] Plan B si la pile ne démarre pas : dérouler le même récit sur le PDF (séquence « urgence de bout en bout » et

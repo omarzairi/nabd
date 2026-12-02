@@ -82,7 +82,7 @@ cmd_up() {
   echo
   compose "${args[@]}" ps --format 'table {{.Service}}\t{{.Status}}'
   echo
-  echo "Gateway: http://localhost:8000   Keycloak admin: http://localhost:8000/auth/admin/   Temporal UI: http://localhost:8233"
+  echo "Gateway: http://localhost:8000   Keycloak admin: http://localhost:8000/auth/admin/   Temporal UI: http://localhost:8233/ops/temporal/"
 }
 
 cmd_down() {

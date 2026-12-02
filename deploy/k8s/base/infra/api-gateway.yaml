@@ -84,6 +84,9 @@ spec:
               valueFrom: { configMapKeyRef: { name: nabd-public, key: CORS_ALLOWED_ORIGINS } }
             - name: NABD_PUBLIC_URL                  # accepted token issuer = public URL + /auth/realms/nabd
               valueFrom: { configMapKeyRef: { name: nabd-public, key: PUBLIC_URL } }
+            # Basic-authentication password of the `ops` consumer: Kafka UI and Temporal UI under /ops/.
+            - name: OPS_UI_PASSWORD
+              valueFrom: { secretKeyRef: { name: nabd-secrets, key: OPS_UI_PASSWORD } }
           ports:
             - name: http
               containerPort: 9080

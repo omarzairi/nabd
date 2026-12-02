@@ -5,7 +5,8 @@
 #   * authentication — every /api route validates the Keycloak JWT locally (JWKS): signature, `exp`, issuer
 #     `http://localhost:8000/auth/realms/nabd` and audience `nabd-api`. Role checks are repeated inside each service
 #     (defence in depth, zero trust); the gateway checks roles itself only where the upstream cannot
-#     (cnam-soap has no JWT support: WS-Security only);
+#     (cnam-soap has no JWT support: WS-Security only); the operations consoles (/ops/kafka, /ops/temporal), which
+#     have no login of their own, require HTTP basic authentication instead (consumer `ops`);
 #   * CORS restricted to the web origins, rate limiting, body-size cap, security headers, request ids;
 #   * protocol mediation: gRPC-Web → gRPC (telemetry) and JSON → SOAP → JSON (CNAM edge-translation demo);
 #   * OpenTelemetry spans + W3C trace context propagation, Prometheus metrics.
@@ -71,6 +72,20 @@ x-plugins:
         Referrer-Policy: no-referrer
         Cache-Control: no-store
 
+  # Operations consoles: HTTP basic authentication against the `ops` consumer (below). The browser then sends the
+  # credentials with every request of the console, its own API calls included. They are removed before proxying:
+  # neither console has authentication to give them to.
+  ops-auth: &ops_auth
+    hide_credentials: true
+
+  # Kafka UI shows message payloads (patient vitals): nothing kept in the browser cache, no referrer leak. The
+  # consoles set their own framing and MIME-sniffing headers.
+  ops-headers: &ops_headers
+    headers:
+      set:
+        Referrer-Policy: no-referrer
+        Cache-Control: no-store
+
 # --- Upstreams (Docker service names and internal ports, design spec §4) ---------------------------------------------
 upstreams:
   - id: keycloak
@@ -115,6 +130,14 @@ upstreams:
     nodes: { "web:8080": 1 }
     type: roundrobin
     timeout: { connect: 3, send: 15, read: 15 }
+  - id: kafka-ui
+    nodes: { "kafka-ui:8080": 1 }           # Compose: only with the `tools` profile (503 otherwise)
+    type: roundrobin
+    timeout: { connect: 3, send: 15, read: 3600 }   # live message browsing streams Server-Sent Events
+  - id: temporal-ui
+    nodes: { "temporal:8233": 1 }           # Web UI of the Temporal dev server
+    type: roundrobin
+    timeout: { connect: 3, send: 15, read: 300 }    # the history of a running workflow is long-polled
 
 # --- Plugins applied to every request ---------------------------------------------------------------------------------
 global_rules:
@@ -154,6 +177,18 @@ plugin_metadata:
       batch_timeout: 2
       inactive_timeout: 1
       max_export_batch_size: 64
+
+# --- Consumers --------------------------------------------------------------------------------------------------------
+consumers:
+  # Operators of the demo (Kafka UI, Temporal Web UI). The password comes from the environment, with no default: an
+  # unset variable makes APISIX reject this file rather than accept a known password. Kubernetes: OPS_UI_PASSWORD
+  # of the Secret nabd-secrets (deploy/k8s/scripts/bootstrap-secrets.sh); Compose: deploy/compose/.env, or the local
+  # default of compose.yaml. Quoted: a value made of digits must stay a string.
+  - username: ops
+    plugins:
+      basic-auth:
+        username: ops
+        password: "${{OPS_UI_PASSWORD}}"
 
 # --- Routes -----------------------------------------------------------------------------------------------------------
 routes:
@@ -511,6 +546,30 @@ routes:
         expose_headers: "WWW-Authenticate,Mcp-Protocol-Version,X-Request-Id"
       proxy-buffering:
         disable_proxy_buffering: true
+
+  # Operations consoles, shown during the demo: Kafka UI (topics and messages, read-only on Kubernetes) and the
+  # Temporal Web UI (workflows). Each one serves its pages, assets and API under its prefix (Kafka UI: context path
+  # /ops/kafka; Temporal: --ui-public-path /ops/temporal), so paths are forwarded unchanged. Same-origin single-page
+  # apps: no CORS, no JWT — basic authentication of the `ops` consumer instead.
+  - id: ops-kafka-ui
+    name: ops-kafka-ui
+    uris: ["/ops/kafka", "/ops/kafka/*"]
+    priority: 50
+    upstream_id: kafka-ui
+    plugins:
+      basic-auth: *ops_auth
+      proxy-buffering:
+        disable_proxy_buffering: true       # stream SSE events as soon as they are emitted
+      response-rewrite: *ops_headers
+
+  - id: ops-temporal-ui
+    name: ops-temporal-ui
+    uris: ["/ops/temporal", "/ops/temporal/*"]
+    priority: 50
+    upstream_id: temporal-ui
+    plugins:
+      basic-auth: *ops_auth
+      response-rewrite: *ops_headers
 
   # Unknown API / well-known paths answer a JSON 404 instead of falling through to the SPA catch-all (which would
   # return index.html with 200 and hide client mistakes). Known prefixes have a higher priority and win.
