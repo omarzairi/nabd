@@ -187,6 +187,7 @@ services:
           memory: 768M                     # up to 4 short-lived kafka-topics.sh JVMs at once
 
   # Temporal — CLI development server (SQLite file on a volume) with the Web UI on :8233; namespace `nabd`.
+  # The UI lives under /ops/temporal/ (http://localhost:8233/ops/temporal/), the prefix Kubernetes serves it under.
   temporal:
     image: temporalio/temporal:1.10.1
     restart: unless-stopped
@@ -201,6 +202,7 @@ services:
       - --port=7233
       - --ui-ip=0.0.0.0
       - --ui-port=8233
+      - --ui-public-path=/ops/temporal
       - --ui-disable-news-fetch
       - --namespace=nabd
       - --db-filename=/home/temporal/temporal.db
@@ -209,7 +211,7 @@ services:
       - temporal-data:/home/temporal
     ports:
       - "127.0.0.1:7233:7233"              # gRPC frontend (workers run on the host during development)
-      - "127.0.0.1:8233:8233"              # Temporal Web UI
+      - "127.0.0.1:8233:8233"              # Temporal Web UI (http://localhost:8233/ops/temporal/)
     healthcheck:
       test: ["CMD", "temporal", "operator", "cluster", "health", "--address", "127.0.0.1:7233"]
       interval: 5s
@@ -775,7 +777,7 @@ services:
       NABD_OIDC_AUTHORITY: http://localhost:8000/auth/realms/nabd
       NABD_OIDC_CLIENT_ID: nabd-web
       NABD_GRAFANA_URL: http://localhost:3000
-      NABD_TEMPORAL_UI_URL: http://localhost:8233
+      NABD_TEMPORAL_UI_URL: http://localhost:8233/ops/temporal
       NABD_KAFKA_UI_URL: http://localhost:8090
       NABD_DEMO_MODE: ${NABD_DEMO_MODE:-true}
     healthcheck:

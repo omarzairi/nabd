@@ -1,5 +1,7 @@
 # Temporal — CLI development server (SQLite file on a PVC), Web UI on 8233, namespace `nabd`. Same as deploy/compose;
 # the PVC keeps running workflows across the sandbox's 12-hour pod recycling.
+# The Web UI has no login of its own: it is reached only through the gateway, under /ops/temporal/ with HTTP basic
+# authentication (platform/gateway/apisix.yaml). The UI server serves that prefix itself (pages and its /api/v1).
 apiVersion: v1
 kind: Service
 metadata:
@@ -53,6 +55,7 @@ spec:
             - --port=7233
             - --ui-ip=0.0.0.0
             - --ui-port=8233
+            - --ui-public-path=/ops/temporal       # path of the gateway route, forwarded unchanged
             - --ui-disable-news-fetch
             - --namespace=nabd
             - --db-filename=/var/lib/temporal/temporal.db
