@@ -187,7 +187,8 @@ services:
           memory: 768M                     # up to 4 short-lived kafka-topics.sh JVMs at once
 
   # Temporal — CLI development server (SQLite file on a volume) with the Web UI on :8233; namespace `nabd`.
-  # The UI lives under /ops/temporal/ (http://localhost:8233/ops/temporal/), the prefix Kubernetes serves it under.
+  # The UI lives under /ops/temporal/: http://localhost:8233/ops/temporal/ directly, or through the gateway
+  # http://localhost:8000/ops/temporal/ (basic authentication, user `ops`, as on Kubernetes).
   temporal:
     image: temporalio/temporal:1.10.1
     restart: unless-stopped
@@ -293,6 +294,9 @@ services:
       CNAM_WS_PASSWORD_GATEWAY: ${CNAM_WS_PASSWORD_GATEWAY:?set CNAM_WS_PASSWORD_GATEWAY in deploy/compose/.env}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8000,http://localhost:5173}
       NABD_PUBLIC_URL: http://localhost:8000   # accepted token issuer = public URL + /auth/realms/nabd
+      # User `ops` of the operations consoles (/ops/kafka, /ops/temporal). Local-only default, used when .env does
+      # not set it (a known password: set one in .env before GATEWAY_BIND=0.0.0.0 exposes the gateway).
+      OPS_UI_PASSWORD: ${OPS_UI_PASSWORD:-nabd-ops-local}
     volumes:
       - ../../platform/gateway/config.yaml:/usr/local/apisix/conf/config.yaml:ro
       - ../../platform/gateway/apisix.yaml:/usr/local/apisix/conf/apisix.yaml:ro
@@ -371,7 +375,8 @@ services:
       KAFKA_CLUSTERS_0_NAME: nabd
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
       DYNAMIC_CONFIG_ENABLED: "false"
-      # Everything (pages, API, actuator) under the prefix Kubernetes serves it under.
+      # Everything (pages, API, actuator) under /ops/kafka: also served through the gateway,
+      # http://localhost:8000/ops/kafka/ (basic authentication, user `ops`, as on Kubernetes).
       SERVER_SERVLET_CONTEXT_PATH: /ops/kafka
       JAVA_OPTS: -XX:MaxRAMPercentage=70
     ports:
