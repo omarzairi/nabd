@@ -35,13 +35,14 @@ Sans les scripts : `cp deploy/compose/.env.example deploy/compose/.env` (puis re
 |---|---|
 | `http://localhost:8000` | **Passerelle** : client Web, API, Keycloak (`/auth`), MCP — liée à `127.0.0.1` comme les autres ports (`GATEWAY_BIND=0.0.0.0` dans `.env` pour l'exposer sur le réseau local) |
 | `http://localhost:8000/auth/admin/` | Console d'administration Keycloak (compte `admin`, mot de passe `KEYCLOAK_ADMIN_PASSWORD` du `.env`) |
-| `http://localhost:8233` | Interface Web Temporal (namespace `nabd`) |
+| `http://localhost:8233/ops/temporal/` | Interface Web Temporal (namespace `nabd`) |
 | `localhost:7233` | Temporal gRPC (workers lancés sur l'hôte) |
 | `localhost:5432` | PostgreSQL (rôles par service, voir §7) |
 | `localhost:9094` | Kafka depuis l'hôte (`bootstrap.servers=localhost:9094`) ; dans le réseau Docker : `kafka:9092` |
 | `http://localhost:3000` | Grafana (profil `observability`, lecture anonyme, admin = `GRAFANA_ADMIN_PASSWORD`) |
 | `localhost:4317` / `4318` | OTLP gRPC / HTTP (profil `observability`) |
-| `http://localhost:8090` | Kafbat UI (profil `tools`) |
+| `http://localhost:8090/ops/kafka/` | Kafbat UI (profil `tools`) |
+| `http://localhost:8000/ops/kafka/`, `http://localhost:8000/ops/temporal/` | Les deux consoles par la passerelle, comme sur Kubernetes : authentification basique, utilisateur `ops`, mot de passe `OPS_UI_PASSWORD` du `.env` (`nabd-ops-local` par défaut ; en définir un avant `GATEWAY_BIND=0.0.0.0`) |
 | `localhost:11434` | Ollama (profil `ai-local`) |
 
 Les ports de développement sont liés à `127.0.0.1` ; les services applicatifs ne sont joignables que par la passerelle.
@@ -173,7 +174,8 @@ Une base et un rôle par service (`platform/postgres/init/`, exécuté à la cr�
 ## 9. Temporal
 
 Serveur de développement (`temporal server start-dev`, SQLite persisté dans le volume `temporal-data`), namespace
-**`nabd`**, `TEMPORAL_ADDRESS=temporal:7233`, file de tâches `emergency-care` (care-orchestrator), UI sur le port 8233.
+**`nabd`**, `TEMPORAL_ADDRESS=temporal:7233`, file de tâches `emergency-care` (care-orchestrator), UI sur le port 8233
+sous `/ops/temporal/` (`--ui-public-path`, le même préfixe que sur Kubernetes).
 
 ## 10. Observabilité (profil `observability`)
 

@@ -63,7 +63,7 @@ PowerShell : `scripts\dev.ps1` avec les mêmes commandes.
 | `ai-local` | Ollama, adaptateur de modèle local optionnel | 4 Go |
 
 Tout passe par **`http://localhost:8000`** (client Web, API, Keycloak sous `/auth`, MCP sous `/mcp`). Interface
-Temporal : `http://localhost:8233`. Détails, ports et dépannage : [`deploy/compose/README.md`](deploy/compose/README.md).
+Temporal : `http://localhost:8233/ops/temporal/`. Détails, ports et dépannage : [`deploy/compose/README.md`](deploy/compose/README.md).
 
 **Comptes de démonstration.** Le realm Keycloak contient des comptes fictifs — médecins (`dr.belhadj`,
 `dr.chaabane`, `dr.dridi`), infirmière (`inf.ayari`), administrateur (`admin.nabd`) et six patients

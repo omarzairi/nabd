@@ -31,11 +31,11 @@ export KUBECTL
 
 APPS=(cnam-soap patient-portal clinical-dashboard telemetry integration-hub care-orchestrator ai-copilot mcp-server
       device-simulator web)
-INFRA_DEPLOYMENTS=(keycloak api-gateway otel-lgtm)
+INFRA_DEPLOYMENTS=(keycloak api-gateway otel-lgtm kafka-ui)
 STATEFULSETS=(postgres kafka temporal)
 # Third-party images pulled from Docker Hub (anonymous pull limits are shared by every tenant of a cluster): served
 # from the mirror when MIRROR_REGISTRY is set (.github/workflows/delivery.yml copies them).
-MIRRORED=(postgres apache/kafka temporalio/temporal apache/apisix grafana/otel-lgtm)
+MIRRORED=(postgres apache/kafka temporalio/temporal apache/apisix grafana/otel-lgtm kafbat/kafka-ui)
 
 log() { printf '\n==> %s\n' "$*"; }
 
@@ -65,13 +65,14 @@ esac
 PUBLIC_URL=${PUBLIC_URL%/}
 echo "public URL: $PUBLIC_URL   Grafana: $GRAFANA_URL"
 
-# Temporal UI and Kafka UI are not exposed publicly (no authentication of their own): the web client links to
-# localhost, reached with `kubectl port-forward svc/temporal 8233`.
+# Temporal UI and Kafka UI have no authentication of their own: the web client links to them through the gateway,
+# which requires the `ops` user (basic authentication, password OPS_UI_PASSWORD of nabd-secrets). On kind, the
+# public URL is the gateway's port-forward, so the same formula applies.
 "$KUBECTL" create configmap nabd-public \
   --from-literal=PUBLIC_URL="$PUBLIC_URL" \
   --from-literal=GRAFANA_URL="$GRAFANA_URL" \
-  --from-literal=TEMPORAL_UI_URL="${TEMPORAL_UI_URL:-http://localhost:8233}" \
-  --from-literal=KAFKA_UI_URL="${KAFKA_UI_URL:-http://localhost:8090}" \
+  --from-literal=TEMPORAL_UI_URL="${TEMPORAL_UI_URL:-$PUBLIC_URL/ops/temporal/}" \
+  --from-literal=KAFKA_UI_URL="${KAFKA_UI_URL:-$PUBLIC_URL/ops/kafka/}" \
   --from-literal=CORS_ALLOWED_ORIGINS="$PUBLIC_URL" \
   --dry-run=client -o yaml | "$KUBECTL" apply -f -
 
@@ -128,9 +129,32 @@ for deployment in "${INFRA_DEPLOYMENTS[@]}" "${APPS[@]}"; do
   "$KUBECTL" rollout status "deployment/$deployment" --timeout="$ROLLOUT_TIMEOUT"
 done
 
+# --- 6. Realm settings added after the first import -----------------------------------------------------------------
+# --import-realm skips a realm that already exists (the sandbox's lives in PostgreSQL), so settings added to
+# nabd-realm.json later are applied here, with the same values: login theme and languages. kcadm runs inside the
+# Keycloak pod with the pod's own bootstrap-admin variables, expanded there: no credential leaves the pod. Idempotent.
+# A look must not block a release: a failure is reported (GitHub Actions annotation too) and the deployment goes on
+# with the realm's previous settings.
+log "Realm settings (login theme, languages)"
+if ! "$KUBECTL" exec deploy/keycloak -c keycloak -- bash -c '
+  set -e
+  kcadm=/opt/keycloak/bin/kcadm.sh
+  "$kcadm" config credentials --config /tmp/kcadm.config --server http://localhost:8080/auth --realm master \
+    --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null
+  trap "rm -f /tmp/kcadm.config" EXIT
+  "$kcadm" update realms/nabd --config /tmp/kcadm.config -s loginTheme=nabd -s internationalizationEnabled=true \
+    -s "supportedLocales=[\"fr\",\"en\",\"ar\"]" -s defaultLocale=fr
+  echo "realm nabd: loginTheme=nabd, languages fr (default), en, ar"'; then
+  warning="realm settings not applied (login theme nabd, languages): the realm keeps its previous look; check the bootstrap admin of the keycloak pod, then re-run deploy.sh"
+  echo "WARNING: $warning" >&2
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=Keycloak realm settings::$warning"; fi
+fi
+
 log "Nabd is up"
 echo "  web client + API : $PUBLIC_URL"
 echo "  Grafana          : $GRAFANA_URL"
+echo "  Kafka UI         : $PUBLIC_URL/ops/kafka/      (user ops, password OPS_UI_PASSWORD of secret/nabd-secrets)"
+echo "  Temporal UI      : $PUBLIC_URL/ops/temporal/"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   echo "url=$PUBLIC_URL" >>"$GITHUB_OUTPUT"
   echo "grafana_url=$GRAFANA_URL" >>"$GITHUB_OUTPUT"
