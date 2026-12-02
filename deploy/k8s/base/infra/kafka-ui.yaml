@@ -1,0 +1,98 @@
+# Kafka UI (kafbat) — topics, consumer groups and messages of the `nabd` cluster, read-only. Same image as the Compose
+# `tools` profile. It has no login of its own and the topics carry patient vitals: it is reached only through the
+# gateway, under /ops/kafka/ with HTTP basic authentication (platform/gateway/apisix.yaml), never by its own Route.
+#
+# The whole application, actuator included, is served under the context path: the probes use it too.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-ui
+  labels:
+    app.kubernetes.io/name: kafka-ui
+    app.kubernetes.io/component: ops-console
+spec:
+  selector:
+    app.kubernetes.io/name: kafka-ui
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-ui
+  labels:
+    app.kubernetes.io/name: kafka-ui
+    app.kubernetes.io/component: ops-console
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 0, maxUnavailable: 1 }
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: kafka-ui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: kafka-ui
+        app.kubernetes.io/component: ops-console
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kafka-ui
+          image: kafbat/kafka-ui:v1.5.0
+          env:
+            - name: KAFKA_CLUSTERS_0_NAME
+              value: nabd
+            - name: KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS
+              value: kafka:9092
+            # Browsing only: no topic creation or deletion, no message produced from the UI.
+            - name: KAFKA_CLUSTERS_0_READONLY
+              value: "true"
+            # No configuration wizard: it would write to /etc/kafkaui, which the random UID cannot.
+            - name: DYNAMIC_CONFIG_ENABLED
+              value: "false"
+            - name: SERVER_SERVLET_CONTEXT_PATH       # path of the gateway route, forwarded unchanged
+              value: /ops/kafka
+            # Half of the limit for the heap: Spring Boot's metaspace, the code cache and Netty's direct buffers
+            # need the rest. Serial GC: the smallest footprint for a single-user tool.
+            - name: JAVA_OPTS
+              value: -XX:MaxRAMPercentage=50 -XX:+UseSerialGC
+          ports:
+            - name: http
+              containerPort: 8080
+          startupProbe:
+            httpGet: { path: /ops/kafka/actuator/health, port: http }
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /ops/kafka/actuator/health, port: http }
+            periodSeconds: 15
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet: { path: /ops/kafka/actuator/health, port: http }
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 50m, memory: 384Mi }
+            limits: { cpu: "1", memory: 384Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            # JVM performance data, native libraries unpacked by Netty and the Snappy codec.
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

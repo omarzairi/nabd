@@ -31,11 +31,11 @@ export KUBECTL
 
 APPS=(cnam-soap patient-portal clinical-dashboard telemetry integration-hub care-orchestrator ai-copilot mcp-server
       device-simulator web)
-INFRA_DEPLOYMENTS=(keycloak api-gateway otel-lgtm)
+INFRA_DEPLOYMENTS=(keycloak api-gateway otel-lgtm kafka-ui)
 STATEFULSETS=(postgres kafka temporal)
 # Third-party images pulled from Docker Hub (anonymous pull limits are shared by every tenant of a cluster): served
 # from the mirror when MIRROR_REGISTRY is set (.github/workflows/delivery.yml copies them).
-MIRRORED=(postgres apache/kafka temporalio/temporal apache/apisix grafana/otel-lgtm)
+MIRRORED=(postgres apache/kafka temporalio/temporal apache/apisix grafana/otel-lgtm kafbat/kafka-ui)
 
 log() { printf '\n==> %s\n' "$*"; }
 
