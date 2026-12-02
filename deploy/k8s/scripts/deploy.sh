@@ -129,6 +129,21 @@ for deployment in "${INFRA_DEPLOYMENTS[@]}" "${APPS[@]}"; do
   "$KUBECTL" rollout status "deployment/$deployment" --timeout="$ROLLOUT_TIMEOUT"
 done
 
+# --- 6. Realm settings added after the first import -----------------------------------------------------------------
+# --import-realm skips a realm that already exists (the sandbox's lives in PostgreSQL), so settings added to
+# nabd-realm.json later are applied here, with the same values: login theme and languages. kcadm runs inside the
+# Keycloak pod with the pod's own bootstrap-admin variables, expanded there: no credential leaves the pod. Idempotent.
+log "Realm settings (login theme, languages)"
+"$KUBECTL" exec deploy/keycloak -c keycloak -- bash -c '
+  set -e
+  kcadm=/opt/keycloak/bin/kcadm.sh
+  "$kcadm" config credentials --config /tmp/kcadm.config --server http://localhost:8080/auth --realm master \
+    --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null
+  trap "rm -f /tmp/kcadm.config" EXIT
+  "$kcadm" update realms/nabd --config /tmp/kcadm.config -s loginTheme=nabd -s internationalizationEnabled=true \
+    -s "supportedLocales=[\"fr\",\"en\",\"ar\"]" -s defaultLocale=fr
+  echo "realm nabd: loginTheme=nabd, languages fr (default), en, ar"'
+
 log "Nabd is up"
 echo "  web client + API : $PUBLIC_URL"
 echo "  Grafana          : $GRAFANA_URL"
