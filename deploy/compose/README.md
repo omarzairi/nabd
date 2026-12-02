@@ -35,7 +35,7 @@ Sans les scripts : `cp deploy/compose/.env.example deploy/compose/.env` (puis re
 |---|---|
 | `http://localhost:8000` | **Passerelle** : client Web, API, Keycloak (`/auth`), MCP — liée à `127.0.0.1` comme les autres ports (`GATEWAY_BIND=0.0.0.0` dans `.env` pour l'exposer sur le réseau local) |
 | `http://localhost:8000/auth/admin/` | Console d'administration Keycloak (compte `admin`, mot de passe `KEYCLOAK_ADMIN_PASSWORD` du `.env`) |
-| `http://localhost:8233` | Interface Web Temporal (namespace `nabd`) |
+| `http://localhost:8233/ops/temporal/` | Interface Web Temporal (namespace `nabd`) |
 | `localhost:7233` | Temporal gRPC (workers lancés sur l'hôte) |
 | `localhost:5432` | PostgreSQL (rôles par service, voir §7) |
 | `localhost:9094` | Kafka depuis l'hôte (`bootstrap.servers=localhost:9094`) ; dans le réseau Docker : `kafka:9092` |
@@ -173,7 +173,8 @@ Une base et un rôle par service (`platform/postgres/init/`, exécuté à la cr�
 ## 9. Temporal
 
 Serveur de développement (`temporal server start-dev`, SQLite persisté dans le volume `temporal-data`), namespace
-**`nabd`**, `TEMPORAL_ADDRESS=temporal:7233`, file de tâches `emergency-care` (care-orchestrator), UI sur le port 8233.
+**`nabd`**, `TEMPORAL_ADDRESS=temporal:7233`, file de tâches `emergency-care` (care-orchestrator), UI sur le port 8233
+sous `/ops/temporal/` (`--ui-public-path`, le même préfixe que sur Kubernetes).
 
 ## 10. Observabilité (profil `observability`)
 

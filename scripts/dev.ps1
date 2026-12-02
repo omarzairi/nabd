@@ -78,7 +78,7 @@ function Start-Stack {
     $profileArgs = Get-ProfileArgs $Profiles
     Invoke-Compose ($profileArgs + @('up', '-d'))
     Invoke-Compose ($profileArgs + @('ps', '--format', 'table {{.Service}}\t{{.Status}}'))
-    Write-Output 'Gateway: http://localhost:8000   Keycloak admin: http://localhost:8000/auth/admin/   Temporal UI: http://localhost:8233'
+    Write-Output 'Gateway: http://localhost:8000   Keycloak admin: http://localhost:8000/auth/admin/   Temporal UI: http://localhost:8233/ops/temporal/'
 }
 
 function Get-EnvValue {
