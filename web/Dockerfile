@@ -7,7 +7,7 @@
 # (/config.js), never baked into the bundle.
 # =====================================================================================================================
 
-FROM node:24.22.3-alpine3.24 AS build
+FROM node:26.13.1-alpine3.24 AS build
 WORKDIR /repo/web
 
 # Dependencies first: this layer is rebuilt only when the lockfile changes.
@@ -24,7 +24,7 @@ RUN --mount=type=bind,source=docs/architecture,target=/repo/docs/architecture,re
     npm run build && rm -f dist/config.js
 
 
-FROM nginxinc/nginx-unprivileged:1.30.6-alpine3.24 AS runtime
+FROM nginxinc/nginx-unprivileged:1.31.7-alpine3.24 AS runtime
 
 LABEL org.opencontainers.image.title="nabd-web" \
       org.opencontainers.image.description="Nabd — client Web unique (espaces Patient, Soignant, Administration)" \

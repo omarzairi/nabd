@@ -9,7 +9,7 @@ COPY contracts/proto/ ./proto/
 RUN ["buf", "export", "./proto", "--output", "/export"]
 
 # --- Stage 2: locked dependencies + generated protobuf modules ----------------------------------------------------
-FROM python:3.14.10-slim-trixie AS build
+FROM python:3.15.2-slim-trixie AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.9 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -27,7 +27,7 @@ RUN uv sync --frozen --no-default-groups --no-install-project
 COPY services/ai-copilot/app ./app
 
 # --- Stage 3: runtime (non-root) ------------------------------------------------------------------------------------
-FROM python:3.14.10-slim-trixie AS runtime
+FROM python:3.15.2-slim-trixie AS runtime
 # curl: used by the compose healthcheck (GET /health/ready).
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends curl \

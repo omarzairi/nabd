@@ -7,7 +7,7 @@
 # run separately with ./mvnw verify -Pintegration on a host with Docker.
 # =====================================================================================================================
 
-FROM eclipse-temurin:25.0.5.1_2-jdk-noble AS build
+FROM eclipse-temurin:26.0.2.1_1-jdk-noble AS build
 # Without unzip the Maven wrapper silently fetches the .tar.gz distribution, whose SHA-256 is not the pinned one.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends unzip \
@@ -27,7 +27,7 @@ COPY services/cnam-soap/src src
 RUN --mount=type=cache,target=/root/.m2 ./mvnw -B -ntp verify
 
 # ---------------------------------------------------------------------------------------------------------------------
-FROM eclipse-temurin:25.0.5.1_2-jre-noble
+FROM eclipse-temurin:26.0.2.1_1-jre-noble
 
 # curl: compose health check (GET /health/ready). Non-root runtime user.
 RUN apt-get update \
