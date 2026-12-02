@@ -134,6 +134,13 @@ Le client web y renvoie depuis sa page d'outils (ConfigMap `nabd-public`). Le na
 fois, puis le joint à chaque requête de la console. Sans passer par la passerelle :
 `oc port-forward svc/temporal 8233`, puis `http://localhost:8233/ops/temporal/`.
 
+**Thème de connexion.** La page de connexion de Keycloak utilise le thème `nabd` (`platform/keycloak/themes/nabd`,
+parent `keycloak.v2`) : couleurs, polices et tracé du client web, textes en français. Il est monté dans
+`/opt/keycloak/themes/nabd` depuis la ConfigMap générée `keycloak-theme` (police et photo en `binaryData`, environ
+400 Kio pour un plafond de 1 Mio). Le realm n'étant importé qu'une fois, `deploy.sh` applique à chaque déploiement
+`loginTheme` et les langues (`fr` par défaut, `en`, `ar`) avec `kcadm.sh`, exécuté dans le pod Keycloak avec ses
+propres identifiants d'administration. Les navigateurs réglés en anglais voient la même page, en anglais.
+
 Repartir de zéro (efface les données de démonstration) : `oc delete secret nabd-secrets cnam-signing` et
 `oc delete pvc --all`, puis relancer `deploy.sh`. Les mots de passe des bases sont fixés à leur première
 initialisation : ne jamais supprimer `nabd-secrets` en gardant les PVC.
