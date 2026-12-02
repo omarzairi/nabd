@@ -11,5 +11,6 @@ test('closed CNAM rights for Salma keep the emergency going and flag billing to 
   await openInterventionFor(clinician, 'Salma');
   await acknowledgeIntervention(clinician);
 
-  await expect(clinician.getByText('À régulariser')).toBeVisible({ timeout: 60_000 });
+  // The billing state shows in the decision log and in the billing panel: any of them proves the flag.
+  await expect(clinician.getByText('À régulariser').first()).toBeVisible({ timeout: 60_000 });
 });
