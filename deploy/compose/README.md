@@ -231,7 +231,6 @@ une valeur par défaut `${VAR:-…}` peuvent être surchargées dans `deploy/com
 | `FHIR_VALIDATION_ENABLED` | integration-hub | `${FHIR_VALIDATION_ENABLED:-false}` | validation HAPI des ressources FHIR produites (journalise les écarts) |
 | `GATEWAY_BASE_URL` | mcp-server | `http://api-gateway:9080` | passerelle interne (nom retenu, pas `GATEWAY_URL`) |
 | `NABD_GATEWAY_URL`, `NABD_OIDC_AUTHORITY`, `NABD_OIDC_CLIENT_ID`, `NABD_GRAFANA_URL`, `NABD_TEMPORAL_UI_URL`, `NABD_KAFKA_UI_URL` | web | URL publiques `localhost` | écrites dans `/config.js` au démarrage du conteneur |
-| `NABD_DEMO_MODE` | web | `${NABD_DEMO_MODE:-true}` | l'écran de connexion liste les comptes fictifs de démonstration ; `false` hors démonstration |
 
 **Clé de signature CNAM partagée.** Le service ponctuel `cnam-signing-init` (profil `apps`, image JRE Temurin) génère
 une seule fois, dans le volume `cnam-signing`, un keystore PKCS#12 RSA 3072 (`cnam-signing.p12`, alias
