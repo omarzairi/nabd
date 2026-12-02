@@ -6,9 +6,10 @@
 #   cnam-signing   demo CNAM XML-DSig key pair: PKCS#12 keystore (cnam-soap) + PEM certificate (integration-hub)
 #   nabd-llm       ANTHROPIC_API_KEY, only when the variable is set (refreshed on every run)
 #
-# Existing nabd-secrets / cnam-signing are kept as they are: the database volumes were initialised with those
-# passwords, regenerating them would lock the services out. Delete the Secret AND the PVCs to start over.
-# Values are generated with openssl and passed through a 0600 temp file, never on a command line.
+# Existing values are never regenerated: the database volumes were initialised with those passwords, a new value
+# would lock the services out. A key added to SECRET_KEYS after nabd-secrets was created is generated and added to
+# it, next to the untouched existing keys; cnam-signing is kept as it is. Delete the Secrets AND the PVCs to start
+# over. Values are generated with openssl and passed through a 0600 temp file, never on a command line or the output.
 # =====================================================================================================================
 set -euo pipefail
 export MSYS_NO_PATHCONV=1                           # Git Bash on Windows: keep "/C=TN/..." as is for openssl
@@ -47,12 +48,36 @@ umask 077
 
 exists() { "$KUBECTL" get secret "$1" >/dev/null 2>&1; }
 
+# 48 hex characters: safe inside URLs and connection strings (postgres://user:password@host), and in JSON as is.
+random_value() { openssl rand -hex 24; }
+
 if exists nabd-secrets; then
-  echo "secret/nabd-secrets kept (already present)"
+  # Key names only (the template never reads a value); tr: oc.exe / kubectl.exe may end lines with CRLF.
+  present=$("$KUBECTL" get secret nabd-secrets \
+    -o go-template='{{range $key, $value := .data}}{{$key}}{{"\n"}}{{end}}' | tr -d '\r')
+  missing=()
+  for key in "${SECRET_KEYS[@]}"; do
+    grep -qxF "$key" <<<"$present" || missing+=("$key")
+  done
+  if [ ${#missing[@]} -eq 0 ]; then
+    echo "secret/nabd-secrets kept (already present)"
+  else
+    # A merge patch of stringData adds the new keys; the API server leaves every other key of .data as it is.
+    {
+      printf '{"stringData":{'
+      separator=
+      for key in "${missing[@]}"; do
+        printf '%s"%s":"%s"' "$separator" "$key" "$(random_value)"
+        separator=,
+      done
+      printf '}}\n'
+    } >"$tmp/nabd-secrets-missing.json"
+    "$KUBECTL" patch secret nabd-secrets --type=merge --patch-file="$tmp/nabd-secrets-missing.json" >/dev/null
+    echo "secret/nabd-secrets kept, missing keys added: ${missing[*]}"
+  fi
 else
   for key in "${SECRET_KEYS[@]}"; do
-    # 48 hex characters: safe inside URLs and connection strings (postgres://user:password@host).
-    printf '%s=%s\n' "$key" "$(openssl rand -hex 24)"
+    printf '%s=%s\n' "$key" "$(random_value)"
   done >"$tmp/nabd-secrets.env"
   "$KUBECTL" create secret generic nabd-secrets --from-env-file="$tmp/nabd-secrets.env"
   "$KUBECTL" label secret nabd-secrets "$LABEL" --overwrite >/dev/null
