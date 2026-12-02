@@ -105,23 +105,14 @@ describe('AuthProvider', () => {
   });
 });
 
-describe('SignInScreen demo accounts', () => {
-  const show = (accounts?: { role: string; username: string; password: string }[]) =>
+describe('SignInScreen', () => {
+  it('shows no account and no password', () => {
     render(
       <AuthProvider userManager={fakeManager() as unknown as UserManager}>
-        <SignInScreen demoAccounts={accounts} />
+        <SignInScreen />
       </AuthProvider>,
     );
-
-  it('shows no account and no password unless the runtime configuration provides them', () => {
-    show([]);
-    expect(screen.queryByText('Comptes de démonstration')).not.toBeInTheDocument();
-    expect(document.body).not.toHaveTextContent('nabd-demo-2026');
-  });
-
-  it('lists the accounts published by /config.js in demo mode', () => {
-    show([{ role: 'medecin', username: 'dr.belhadj', password: 'nabd-demo-2026' }]);
-    expect(screen.getByText('Comptes de démonstration')).toBeInTheDocument();
-    expect(screen.getByRole('row', { name: /Médecin dr\.belhadj nabd-demo-2026/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Se connecter' })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/nabd-(demo|patient|admin)-2026|dr\.belhadj|mot de passe/i);
   });
 });

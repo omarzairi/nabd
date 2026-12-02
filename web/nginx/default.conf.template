@@ -58,6 +58,27 @@ server {
         add_header Cache-Control "public, max-age=31536000, immutable" always;
     }
 
+    # Installable patient app. The manifest and the service worker are always revalidated: a new release reaches
+    # installed apps at their next start. Icons and photos change name when they change, a week of cache is safe.
+    location = /manifest.webmanifest {
+        try_files $uri =404;
+        types { application/manifest+json webmanifest; }
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location = /sw.js {
+        try_files $uri =404;
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "no-cache" always;
+    }
+
+    location ~ ^/(icons|images)/ {
+        try_files $uri =404;
+        include /etc/nginx/conf.d/security-headers.inc;
+        add_header Cache-Control "public, max-age=604800" always;
+    }
+
     # Optional BPMN model: a real 404 when it is not published, so the client uses its placeholder.
     location = /emergency-care.bpmn {
         try_files $uri =404;

@@ -788,7 +788,6 @@ services:
       NABD_GRAFANA_URL: http://localhost:3000
       NABD_TEMPORAL_UI_URL: http://localhost:8233/ops/temporal
       NABD_KAFKA_UI_URL: http://localhost:8090/ops/kafka
-      NABD_DEMO_MODE: ${NABD_DEMO_MODE:-true}
     healthcheck:
       <<: *app-healthcheck
       test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/"]
