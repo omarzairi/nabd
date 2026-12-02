@@ -54,6 +54,7 @@ public static class PortalApi
         services.AddPortalPersistence();
         services.AddPortalMessaging();
         services.AddPortalBackgroundJobs();
+        services.AddPortalRollingAvailability();
         services.AddSingleton(sp =>
         {
             var options = new EmergencyOptions();
