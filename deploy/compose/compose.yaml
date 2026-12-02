@@ -371,12 +371,14 @@ services:
       KAFKA_CLUSTERS_0_NAME: nabd
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
       DYNAMIC_CONFIG_ENABLED: "false"
+      # Everything (pages, API, actuator) under the prefix Kubernetes serves it under.
+      SERVER_SERVLET_CONTEXT_PATH: /ops/kafka
       JAVA_OPTS: -XX:MaxRAMPercentage=70
     ports:
-      - "127.0.0.1:8090:8080"
+      - "127.0.0.1:8090:8080"              # http://localhost:8090/ops/kafka/
     healthcheck:
       # Alpine-based image: busybox wget against the Spring Boot actuator.
-      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/ops/kafka/actuator/health"]
       interval: 10s
       timeout: 5s
       retries: 20
@@ -778,7 +780,7 @@ services:
       NABD_OIDC_CLIENT_ID: nabd-web
       NABD_GRAFANA_URL: http://localhost:3000
       NABD_TEMPORAL_UI_URL: http://localhost:8233/ops/temporal
-      NABD_KAFKA_UI_URL: http://localhost:8090
+      NABD_KAFKA_UI_URL: http://localhost:8090/ops/kafka
       NABD_DEMO_MODE: ${NABD_DEMO_MODE:-true}
     healthcheck:
       <<: *app-healthcheck

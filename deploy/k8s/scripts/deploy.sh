@@ -71,7 +71,7 @@ echo "public URL: $PUBLIC_URL   Grafana: $GRAFANA_URL"
   --from-literal=PUBLIC_URL="$PUBLIC_URL" \
   --from-literal=GRAFANA_URL="$GRAFANA_URL" \
   --from-literal=TEMPORAL_UI_URL="${TEMPORAL_UI_URL:-http://localhost:8233/ops/temporal/}" \
-  --from-literal=KAFKA_UI_URL="${KAFKA_UI_URL:-http://localhost:8090}" \
+  --from-literal=KAFKA_UI_URL="${KAFKA_UI_URL:-http://localhost:8090/ops/kafka/}" \
   --from-literal=CORS_ALLOWED_ORIGINS="$PUBLIC_URL" \
   --dry-run=client -o yaml | "$KUBECTL" apply -f -
 
