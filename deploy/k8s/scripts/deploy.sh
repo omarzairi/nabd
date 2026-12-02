@@ -133,8 +133,10 @@ done
 # --import-realm skips a realm that already exists (the sandbox's lives in PostgreSQL), so settings added to
 # nabd-realm.json later are applied here, with the same values: login theme and languages. kcadm runs inside the
 # Keycloak pod with the pod's own bootstrap-admin variables, expanded there: no credential leaves the pod. Idempotent.
+# A look must not block a release: a failure is reported (GitHub Actions annotation too) and the deployment goes on
+# with the realm's previous settings.
 log "Realm settings (login theme, languages)"
-"$KUBECTL" exec deploy/keycloak -c keycloak -- bash -c '
+if ! "$KUBECTL" exec deploy/keycloak -c keycloak -- bash -c '
   set -e
   kcadm=/opt/keycloak/bin/kcadm.sh
   "$kcadm" config credentials --config /tmp/kcadm.config --server http://localhost:8080/auth --realm master \
@@ -142,7 +144,11 @@ log "Realm settings (login theme, languages)"
   trap "rm -f /tmp/kcadm.config" EXIT
   "$kcadm" update realms/nabd --config /tmp/kcadm.config -s loginTheme=nabd -s internationalizationEnabled=true \
     -s "supportedLocales=[\"fr\",\"en\",\"ar\"]" -s defaultLocale=fr
-  echo "realm nabd: loginTheme=nabd, languages fr (default), en, ar"'
+  echo "realm nabd: loginTheme=nabd, languages fr (default), en, ar"'; then
+  warning="realm settings not applied (login theme nabd, languages): the realm keeps its previous look; check the bootstrap admin of the keycloak pod, then re-run deploy.sh"
+  echo "WARNING: $warning" >&2
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=Keycloak realm settings::$warning"; fi
+fi
 
 log "Nabd is up"
 echo "  web client + API : $PUBLIC_URL"
