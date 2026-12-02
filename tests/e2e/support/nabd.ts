@@ -51,7 +51,11 @@ export async function triggerScenario(page: Page, patientGivenName: string, scen
  */
 export async function openInterventionFor(page: Page, patientGivenName: string): Promise<void> {
   await page.goto('/soignant/interventions');
-  const entry = page.getByRole('link', { name: new RegExp(patientGivenName) }).first();
+  // A long-lived deployment also lists the patient's earlier interventions: only one still open can be acknowledged.
+  const entry = page
+    .getByRole('link', { name: new RegExp(patientGivenName) })
+    .filter({ hasNotText: /Terminée|Fausse alerte|Échec technique/ })
+    .first();
   await expect(entry).toBeVisible({ timeout: 30_000 });
   await entry.click();
   await expect(page.getByRole('heading', { name: new RegExp(`Intervention pour ${patientGivenName}`) })).toBeVisible();

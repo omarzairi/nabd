@@ -33,7 +33,7 @@ function generate(env: Record<string, string>): { source: string; config: Record
 }
 
 describe.skipIf(!hasShell)('40-nabd-config.sh', () => {
-  it('writes the defaults of the local deployment, without any demo account', () => {
+  it('writes the defaults of the local deployment', () => {
     const { config } = generate({});
     expect(config).toEqual({
       gatewayUrl: 'http://localhost:8000',
@@ -42,7 +42,6 @@ describe.skipIf(!hasShell)('40-nabd-config.sh', () => {
       grafanaUrl: 'http://localhost:3000',
       temporalUiUrl: 'http://localhost:8233',
       kafkaUiUrl: 'http://localhost:8090',
-      demoAccounts: [],
     });
   });
 
@@ -52,11 +51,10 @@ describe.skipIf(!hasShell)('40-nabd-config.sh', () => {
     expect(config.oidcAuthority).toBe('https://nabd.example/auth/realms/nabd');
   });
 
-  it('publishes the demonstration accounts only when NABD_DEMO_MODE=true', () => {
-    expect(generate({ NABD_DEMO_MODE: 'false' }).source).not.toContain('nabd-demo-2026');
-    const { config } = generate({ NABD_DEMO_MODE: 'true' });
-    expect(config.demoAccounts).toHaveLength(4);
-    expect(config.demoAccounts).toContainEqual({ role: 'medecin', username: 'dr.belhadj', password: 'nabd-demo-2026' });
+  it('never publishes a credential, whatever the environment says', () => {
+    const { source, config } = generate({ NABD_DEMO_MODE: 'true' });
+    expect(source).not.toMatch(/nabd-(demo|patient|admin)-2026|password/i);
+    expect(Object.keys(config)).not.toContain('demoAccounts');
   });
 
   it('escapes quotes, backslashes, markup, line breaks and U+2028 / U+2029 so a value cannot break out of its string', () => {
@@ -69,6 +67,6 @@ describe.skipIf(!hasShell)('40-nabd-config.sh', () => {
     expect(source).not.toContain('</script>');
     expect(source.includes(LS) || source.includes(PS)).toBe(false);
     // One property per line: no raw line break leaked from a value.
-    expect(source.trimEnd().split('\n')).toHaveLength(9);
+    expect(source.trimEnd().split('\n')).toHaveLength(8);
   });
 });

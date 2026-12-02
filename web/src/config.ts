@@ -10,26 +10,6 @@ export interface NabdConfig {
   grafanaUrl: string;
   temporalUiUrl: string;
   kafkaUiUrl: string;
-  /**
-   * Demonstration accounts shown on the sign-in screen. Present only when the deployment opts in
-   * (`NABD_DEMO_MODE=true`): the credentials live in `/config.js`, never in the compiled bundle.
-   */
-  demoAccounts: DemoAccount[];
-}
-
-export interface DemoAccount {
-  role: string;
-  username: string;
-  password: string;
-}
-
-function demoAccounts(raw: unknown): DemoAccount[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.flatMap((entry: unknown) => {
-    if (typeof entry !== 'object' || entry === null) return [];
-    const { role, username, password } = entry as Record<string, unknown>;
-    return typeof role === 'string' && typeof username === 'string' && typeof password === 'string' ? [{ role, username, password }] : [];
-  });
 }
 
 declare global {
@@ -39,7 +19,7 @@ declare global {
 }
 
 /** What `/config.js` may contain: everything optional and untrusted until resolved. */
-export type RawConfig = Partial<Omit<NabdConfig, 'demoAccounts'>> & { demoAccounts?: unknown };
+export type RawConfig = Partial<NabdConfig>;
 
 const DEFAULT_GATEWAY = 'http://localhost:8000';
 
@@ -54,7 +34,6 @@ export function resolveConfig(raw: RawConfig | undefined): NabdConfig {
     grafanaUrl: trimSlash(raw?.grafanaUrl?.trim() || 'http://localhost:3000'),
     temporalUiUrl: trimSlash(raw?.temporalUiUrl?.trim() || 'http://localhost:8233'),
     kafkaUiUrl: trimSlash(raw?.kafkaUiUrl?.trim() || 'http://localhost:8090'),
-    demoAccounts: demoAccounts(raw?.demoAccounts),
   };
 }
 
