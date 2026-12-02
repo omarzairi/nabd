@@ -22,6 +22,16 @@
     "signingIn": "Connexion en cours…",
     "signIn": "Se connecter",
     "signOut": "Se déconnecter",
+    "accessTitle": "Accéder à votre espace",
+    "accessLead": "Un seul compte pour les patients, l’équipe soignante et l’administration : Nabd ouvre l’espace qui vous correspond.",
+    "spaceDetail": {
+      "patient": "Vos constantes en direct, vos rendez-vous, vos ordonnances et votre couverture CNAM.",
+      "soignant": "Les alertes en temps réel, les interventions orchestrées et le dossier de chaque patient.",
+      "admin": "Le simulateur de capteurs, le laboratoire de protocoles et l’état de la plateforme."
+    },
+    "appTitle": "L’application patient sur votre téléphone",
+    "appLead": "Scannez ce code avec l’appareil photo, connectez-vous, puis ajoutez Nabd à votre écran d’accueil.",
+    "appQrLabel": "Code QR : ouvrir l’application patient Nabd",
     "signInTitle": "Suivre un patient, de la mesure au soin",
     "signInLead": "Nabd relie les capteurs à domicile, l’équipe soignante et la CNAM. Connectez-vous avec votre compte pour ouvrir votre espace.",
     "signInFailedTitle": "La connexion n’a pas abouti",
