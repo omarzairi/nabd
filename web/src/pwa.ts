@@ -29,13 +29,13 @@ export function startPwa(): void {
 }
 
 export const install = {
-  subscribe(listener: () => void): () => void {
+  subscribe: (listener: () => void): (() => void) => {
     listeners.add(listener);
     return () => listeners.delete(listener);
   },
   /** True when the browser offers its own install dialog (Chrome, Edge, Android). */
   canPrompt: (): boolean => deferred !== null,
-  async prompt(): Promise<boolean> {
+  prompt: async (): Promise<boolean> => {
     const event = deferred;
     if (!event) return false;
     deferred = null;
