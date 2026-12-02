@@ -41,7 +41,7 @@ Sans les scripts : `cp deploy/compose/.env.example deploy/compose/.env` (puis re
 | `localhost:9094` | Kafka depuis l'hôte (`bootstrap.servers=localhost:9094`) ; dans le réseau Docker : `kafka:9092` |
 | `http://localhost:3000` | Grafana (profil `observability`, lecture anonyme, admin = `GRAFANA_ADMIN_PASSWORD`) |
 | `localhost:4317` / `4318` | OTLP gRPC / HTTP (profil `observability`) |
-| `http://localhost:8090` | Kafbat UI (profil `tools`) |
+| `http://localhost:8090/ops/kafka/` | Kafbat UI (profil `tools`) |
 | `localhost:11434` | Ollama (profil `ai-local`) |
 
 Les ports de développement sont liés à `127.0.0.1` ; les services applicatifs ne sont joignables que par la passerelle.

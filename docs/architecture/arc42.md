@@ -243,7 +243,7 @@ Un seul fichier `deploy/compose/compose.yaml`, organisé en profils :
 | `http://localhost:8000` | **Passerelle** : client Web, API, Keycloak (`/auth`), MCP (`/mcp`) — liée à `127.0.0.1` par défaut ; `GATEWAY_BIND=0.0.0.0` dans `.env` l'expose au réseau local (démonstration sur un autre poste) |
 | `http://localhost:8233/ops/temporal/` | Interface Temporal (namespace `nabd`) |
 | `http://localhost:3000` | Grafana (profil `observability`) |
-| `http://localhost:8090` | Kafka UI (profil `tools`) |
+| `http://localhost:8090/ops/kafka/` | Kafka UI (profil `tools`) |
 | `localhost:5432`, `localhost:9094`, `localhost:7233` | PostgreSQL, Kafka, Temporal — liés à `127.0.0.1` |
 
 Images épinglées : `postgres:18.7-alpine3.24`, `apache/kafka-native:4.4.0`, `temporalio/temporal:1.10.1`,
