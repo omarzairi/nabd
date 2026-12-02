@@ -42,6 +42,7 @@ Sans les scripts : `cp deploy/compose/.env.example deploy/compose/.env` (puis re
 | `http://localhost:3000` | Grafana (profil `observability`, lecture anonyme, admin = `GRAFANA_ADMIN_PASSWORD`) |
 | `localhost:4317` / `4318` | OTLP gRPC / HTTP (profil `observability`) |
 | `http://localhost:8090/ops/kafka/` | Kafbat UI (profil `tools`) |
+| `http://localhost:8000/ops/kafka/`, `http://localhost:8000/ops/temporal/` | Les deux consoles par la passerelle, comme sur Kubernetes : authentification basique, utilisateur `ops`, mot de passe `OPS_UI_PASSWORD` du `.env` (`nabd-ops-local` par défaut ; en définir un avant `GATEWAY_BIND=0.0.0.0`) |
 | `localhost:11434` | Ollama (profil `ai-local`) |
 
 Les ports de développement sont liés à `127.0.0.1` ; les services applicatifs ne sont joignables que par la passerelle.
