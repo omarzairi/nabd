@@ -1,6 +1,7 @@
 {
   "realm": "nabd",
   "displayName": "Nabd",
+  "loginTheme": "nabd",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
