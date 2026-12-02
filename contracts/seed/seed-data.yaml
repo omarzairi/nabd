@@ -374,6 +374,8 @@ defaultDestination: Hôpital Nabd — Urgences
 # start = (date de chargement + dayOffset jours) à startTimeUtc. Les créneaux emergencyReserved ne sont réservables
 # que par POST /emergency/appointments ; le portail en régénère chaque jour (mêmes horaires) et, si aucun n'est
 # libre, crée un créneau d'urgence à la volée : une urgence n'est jamais refusée faute de créneau.
+# Les créneaux ordinaires ci-dessous ne couvrent que les premiers jours : le portail maintient ensuite des créneaux
+# libres sur 14 jours glissants pour chaque praticien (modèle hebdomadaire, services/patient-portal/README.md).
 slots:
   - {id: 0190a000-0000-7000-8002-000000000001, practitionerId: 0190a000-0000-7000-8001-000000000001, dayOffset: 1, startTimeUtc: '08:00', durationMinutes: 30, mode: IN_PERSON, status: BOOKED, emergencyReserved: false}
   - {id: 0190a000-0000-7000-8002-000000000002, practitionerId: 0190a000-0000-7000-8001-000000000001, dayOffset: 1, startTimeUtc: '08:30', durationMinutes: 30, mode: IN_PERSON, status: FREE, emergencyReserved: false}
