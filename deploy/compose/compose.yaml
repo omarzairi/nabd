@@ -263,6 +263,8 @@ services:
       SVC_SIMULATOR_CLIENT_SECRET: ${SVC_SIMULATOR_CLIENT_SECRET:?set SVC_SIMULATOR_CLIENT_SECRET in deploy/compose/.env}
     volumes:
       - ../../platform/keycloak/nabd-realm.json:/opt/keycloak/data/import/nabd-realm.json:ro
+      # Login theme `nabd` (realm loginTheme); start-dev does not cache themes, edits show on reload.
+      - ../../platform/keycloak/themes/nabd:/opt/keycloak/themes/nabd:ro
     healthcheck:
       # No curl in the image: plain HTTP over bash /dev/tcp on the management port.
       test:
