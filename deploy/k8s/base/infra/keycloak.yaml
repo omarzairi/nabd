@@ -141,7 +141,25 @@ spec:
             - name: realm
               mountPath: /opt/keycloak/data/import
               readOnly: true
+            # Login theme `nabd` (platform/keycloak/themes/nabd): the realm's loginTheme.
+            - name: theme
+              mountPath: /opt/keycloak/themes/nabd
+              readOnly: true
       volumes:
         - name: realm
           configMap:
             name: keycloak-realm
+        - name: theme
+          configMap:
+            name: keycloak-theme
+            # Flat ConfigMap keys → the theme's directory tree (same list as the generator in kustomization.yaml).
+            items:
+              - { key: CREDITS.txt, path: CREDITS.txt }
+              - { key: theme.properties, path: login/theme.properties }
+              - { key: messages_fr.properties, path: login/messages/messages_fr.properties }
+              - { key: nabd.css, path: login/resources/css/nabd.css }
+              - { key: bp-arm.webp, path: login/resources/img/bp-arm.webp }
+              - key: bricolage-grotesque.woff2
+                path: login/resources/fonts/bricolage-grotesque-latin-wght-normal.woff2
+              - key: atkinson-hyperlegible-next.woff2
+                path: login/resources/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2
