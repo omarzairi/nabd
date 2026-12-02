@@ -61,9 +61,6 @@ spec:
               valueFrom: { configMapKeyRef: { name: nabd-public, key: TEMPORAL_UI_URL } }
             - name: NABD_KAFKA_UI_URL
               valueFrom: { configMapKeyRef: { name: nabd-public, key: KAFKA_UI_URL } }
-            # Lists the fictitious demo accounts of the realm on the login page (synthetic data only).
-            - name: NABD_DEMO_MODE
-              value: "true"
           ports:
             - name: http
               containerPort: 8080

@@ -89,21 +89,12 @@ Rien n'est figé au build : `/config.js` définit `window.__NABD_CONFIG__`. En d
 | `NABD_GRAFANA_URL` | `http://localhost:3000` | Lien « Outils d'exploitation » |
 | `NABD_TEMPORAL_UI_URL` | `http://localhost:8233` | Lien « Outils d'exploitation » |
 | `NABD_KAFKA_UI_URL` | `http://localhost:8090` | Lien « Outils d'exploitation » |
-| `NABD_DEMO_MODE` | `false` | `true` : l'écran de connexion liste les comptes fictifs de démonstration (identifiants et mots de passe du realm de développement). Ces valeurs sont écrites dans `/config.js` au démarrage ; elles ne figurent jamais dans le bundle compilé |
 
-Le bloc `web` de `deploy/compose/compose.yaml` ne déclare aucune de ces variables : les valeurs par défaut de
-l'image correspondent au déploiement local. Elles ne sont à définir que pour un autre environnement.
+Les valeurs par défaut de l'image correspondent au déploiement local ; Compose et Kubernetes les fixent pour leur
+environnement.
 
-Pour la démonstration devant le jury, ajouter au bloc `web` de `compose.yaml` (fichier hors du périmètre de ce
-dossier) :
-
-```yaml
-    environment:
-      NABD_DEMO_MODE: "true"
-```
-
-Sans cette variable, l'écran de connexion n'affiche aucun compte. En développement (`npm run dev`), la liste vient
-de `public/config.js`.
+Le client n'affiche jamais de compte ni de mot de passe : les comptes de démonstration sont remis avec le support
+de démonstration, hors du dépôt.
 
 ## Image
 
