@@ -65,13 +65,14 @@ esac
 PUBLIC_URL=${PUBLIC_URL%/}
 echo "public URL: $PUBLIC_URL   Grafana: $GRAFANA_URL"
 
-# Temporal UI and Kafka UI are not exposed publicly (no authentication of their own): the web client links to
-# localhost, reached with `kubectl port-forward svc/temporal 8233`.
+# Temporal UI and Kafka UI have no authentication of their own: the web client links to them through the gateway,
+# which requires the `ops` user (basic authentication, password OPS_UI_PASSWORD of nabd-secrets). On kind, the
+# public URL is the gateway's port-forward, so the same formula applies.
 "$KUBECTL" create configmap nabd-public \
   --from-literal=PUBLIC_URL="$PUBLIC_URL" \
   --from-literal=GRAFANA_URL="$GRAFANA_URL" \
-  --from-literal=TEMPORAL_UI_URL="${TEMPORAL_UI_URL:-http://localhost:8233/ops/temporal/}" \
-  --from-literal=KAFKA_UI_URL="${KAFKA_UI_URL:-http://localhost:8090/ops/kafka/}" \
+  --from-literal=TEMPORAL_UI_URL="${TEMPORAL_UI_URL:-$PUBLIC_URL/ops/temporal/}" \
+  --from-literal=KAFKA_UI_URL="${KAFKA_UI_URL:-$PUBLIC_URL/ops/kafka/}" \
   --from-literal=CORS_ALLOWED_ORIGINS="$PUBLIC_URL" \
   --dry-run=client -o yaml | "$KUBECTL" apply -f -
 
@@ -131,6 +132,8 @@ done
 log "Nabd is up"
 echo "  web client + API : $PUBLIC_URL"
 echo "  Grafana          : $GRAFANA_URL"
+echo "  Kafka UI         : $PUBLIC_URL/ops/kafka/      (user ops, password OPS_UI_PASSWORD of secret/nabd-secrets)"
+echo "  Temporal UI      : $PUBLIC_URL/ops/temporal/"
 if [ -n "${GITHUB_OUTPUT:-}" ]; then
   echo "url=$PUBLIC_URL" >>"$GITHUB_OUTPUT"
   echo "grafana_url=$GRAFANA_URL" >>"$GITHUB_OUTPUT"
