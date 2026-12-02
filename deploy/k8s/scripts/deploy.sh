@@ -117,7 +117,9 @@ echo "rendered $(grep -c '^kind:' "$release/manifests.yaml") objects → $releas
 log "Apply"
 # A Job's pod template is immutable: the finished topic Job is replaced (topic creation is idempotent).
 "$KUBECTL" delete job kafka-init --ignore-not-found --wait=true
-"$KUBECTL" apply -f "$release/manifests.yaml"
+# Server-side apply: a client-side apply copies each object into an annotation capped at 256 KiB, which the login
+# theme ConfigMap (fonts and photo) exceeds. --force-conflicts takes over fields last set by a client-side apply.
+"$KUBECTL" apply --server-side --force-conflicts --field-manager=nabd-deploy -f "$release/manifests.yaml"
 
 # --- 5. Wait ------------------------------------------------------------------------------------------------------------
 log "Waiting for the platform (up to $ROLLOUT_TIMEOUT per workload)"
