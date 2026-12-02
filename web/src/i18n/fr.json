@@ -48,6 +48,7 @@
   "nav": {
     "main": "Navigation principale",
     "patient": {
+      "home": "Accueil",
       "profile": "Mon dossier",
       "appointments": "Rendez-vous",
       "prescriptions": "Ordonnances",
@@ -256,7 +257,45 @@
       "GET_PATIENT_RECORD_RESPONSE": "Dossier patient — réponse"
     }
   },
+  "install": {
+    "title": "Installez Nabd sur votre téléphone",
+    "lead": "Une icône sur votre écran d’accueil, et l’application s’ouvre en plein écran.",
+    "ios": "Sur iPhone : touchez Partager, puis « Sur l’écran d’accueil ».",
+    "action": "Installer",
+    "dismiss": "Masquer"
+  },
   "patient": {
+    "home": {
+      "greeting": "Bonjour {name}",
+      "greetingAnonymous": "Bonjour",
+      "today": "{date}",
+      "pulseTitle": "Votre pouls",
+      "pulseUnit": "battements par minute",
+      "live": "En direct",
+      "connecting": "Connexion à votre capteur…",
+      "waitingTitle": "En attente de votre capteur",
+      "waitingDetail": "Votre bracelet Nabd n’a pas encore envoyé de mesure. Vérifiez qu’il est porté et chargé.",
+      "followed": "Votre équipe soignante reçoit ces mesures en continu.",
+      "spo2": "Oxygène",
+      "bloodPressure": "Tension",
+      "temperature": "Température",
+      "respiration": "Respiration",
+      "nextAppointment": "Prochain rendez-vous",
+      "noAppointment": "Aucun rendez-vous prévu.",
+      "book": "Prendre un rendez-vous",
+      "seeAppointments": "Voir mes rendez-vous",
+      "with": "avec {name}",
+      "prescriptions": "Ordonnances",
+      "activePrescriptions": "{count} en cours",
+      "noActivePrescription": "Aucune en cours",
+      "coverage": "Couverture CNAM",
+      "rightsOpen": "Droits ouverts",
+      "rightsClosed": "Droits fermés",
+      "rightsUnknown": "Vérification indisponible",
+      "assistant": "Assistant",
+      "assistantLead": "Une question sur votre traitement ou vos constantes ?",
+      "profile": "Mon dossier"
+    },
     "profile": {
       "title": "Mon dossier",
       "lead": "Vos informations administratives et les coordonnées que l’équipe soignante utilise pour vous joindre.",

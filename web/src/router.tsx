@@ -71,7 +71,12 @@ const patientRoute = createRoute({ getParentRoute: () => rootRoute, path: 'patie
 const patientIndex = createRoute({
   getParentRoute: () => patientRoute,
   path: '/',
-  component: () => <Navigate to="/patient/dossier" replace />,
+  component: () => <Navigate to="/patient/accueil" replace />,
+});
+const patientHome = createRoute({
+  getParentRoute: () => patientRoute,
+  path: 'accueil',
+  component: lazyRouteComponent(() => import('@/routes/patient/HomePage'), 'HomePage'),
 });
 const patientProfile = createRoute({
   getParentRoute: () => patientRoute,
@@ -212,7 +217,7 @@ const adminTools = createRoute({
 
 const routeTree = rootRoute.addChildren([
   indexRoute,
-  patientRoute.addChildren([patientIndex, patientProfile, patientAppointments, patientPrescriptions, patientCoverage, patientAssistant]),
+  patientRoute.addChildren([patientIndex, patientHome, patientProfile, patientAppointments, patientPrescriptions, patientCoverage, patientAssistant]),
   clinicianRoute.addChildren([
     clinicianIndex,
     clinicianPatients,
