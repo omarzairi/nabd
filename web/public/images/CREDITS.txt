@@ -1,0 +1,7 @@
+Photographs — Unsplash License (https://unsplash.com/license): free to use, no permission needed.
+Downloaded as WebP from images.unsplash.com; the license was checked on each photo page on 2026-12-02.
+
+home-visit.webp   https://unsplash.com/photos/QTH2xmoJ_p0  "A woman with a stethoscope sitting next to a woman in a chair"
+wrist-pulse.webp  https://unsplash.com/photos/BR8MqYyOPiU  "Smartwatch heart rate monitor on wrist"
+bp-monitor.webp   https://unsplash.com/photos/i1iqQRLULlg  "Blood pressure monitor with grey cuff"
+bp-arm.webp       https://unsplash.com/photos/oi6jf34bQrU  "A person with a blood pressure meter on their arm"
