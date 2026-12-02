@@ -27,6 +27,7 @@ resources:
   - infra/postgres.yaml
   - infra/kafka.yaml
   - infra/kafka-init.yaml
+  - infra/kafka-ui.yaml
   - infra/temporal.yaml
   - infra/keycloak.yaml
   - infra/api-gateway.yaml
@@ -47,8 +48,8 @@ resources:
 
 # The Developer Sandbox caps ReplicaSets at 30 per user (a ClusterResourceQuota that `oc describe quota` does not
 # show). Each Deployment keeps ten old ReplicaSets by default, so a few rollouts of the 13 Deployments blocked every
-# new one. No history is kept: 13 ReplicaSets, 26 while everything rolls. A rollback is a pipeline redeploy of an
-# earlier commit.
+# new one. No history is kept: for the 14 Deployments, 14 ReplicaSets, 28 while everything rolls — two below the cap,
+# so check this budget before adding a Deployment. A rollback is a pipeline redeploy of an earlier commit.
 patches:
   - target:
       kind: Deployment
