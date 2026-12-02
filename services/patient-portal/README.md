@@ -74,6 +74,11 @@ autre corps, et `400` pour un curseur opaque fabriqué (ST202).
   `ASPNETCORE_ENVIRONMENT=Testing Database__Provider=Sqlite ConnectionStrings__Portal="Data Source=portal;Mode=Memory;Cache=Shared" Auth__TestSigningKey=… dotnet run --project src/PatientPortal.Api`.
 - Au démarrage : migration EF Core (PostgreSQL) ou création du schéma (SQLite), puis import idempotent du jeu de
   données (une ligne déjà présente n'est jamais modifiée ; les créneaux sont datés relativement au jour du premier chargement).
+- Disponibilités glissantes : au démarrage puis toutes les 6 h, chaque praticien reçoit des créneaux libres de 30 min
+  sur les 14 prochains jours, heure de Tunis (lundi–vendredi 09:00–12:00 et 14:00–16:00, samedi 09:00–12:00 ;
+  présentiel et téléconsultation en alternance si le praticien l'accepte). Un créneau existant, quel que soit son
+  statut, n'est jamais modifié ni chevauché ; l'identifiant dérive du praticien et de l'heure, ce qui empêche deux
+  réplicas de créer le même créneau. Sans cela, le jeu de données ne laissait plus rien à réserver après quelques jours.
 
 ## Variables d'environnement
 
@@ -92,6 +97,7 @@ autre corps, et `400` pour un curseur opaque fabriqué (ST202).
 | `Portal__Emergency__SlotSearchWindowMinutes` | `60` | Fenêtre de recherche d'un créneau d'urgence avant création à la volée. |
 | `Portal__Outbox__Enabled` / `__BatchSize` / `__PollIntervalMilliseconds` / `__MaxBackoffSeconds` / `__MaxAttempts` / `__PublishedRetentionHours` | `true` / `50` / `500` / `60` / `10` / `168` | Relais de l'outbox (ordre garanti par clé patientId : un message en échec ne bloque que les événements de son patient ; après `MaxAttempts` échecs il est mis de côté — `parked_at` — pour un opérateur) et purge horaire des lignes publiées au-delà de la rétention. `Enabled=false` coupe relais et purge. |
 | `Portal__Ambulance__SimulateMissions` / `__OnSceneMinutes` / `__TickSeconds` | `true` / `20` / `30` | Progression simulée des missions (la flotte fictive libère ses ambulances). |
+| `Portal__Availability__Enabled` / `__HorizonDays` / `__PeriodHours` / `__TimeZone` | `true` / `14` / `6` / `Africa/Tunis` | Disponibilités glissantes (créneaux ordinaires générés depuis le modèle hebdomadaire). |
 | `Auth__TestSigningKey` | — | **Uniquement** en environnement `Testing` (décision R4) ; le service refuse de démarrer sinon. |
 
 Aucune variable supplémentaire n'est requise par rapport au bloc `patient-portal` de `deploy/compose/compose.yaml`.
