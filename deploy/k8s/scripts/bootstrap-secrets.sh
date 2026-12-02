@@ -37,6 +37,7 @@ SECRET_KEYS=(
   GRAFANA_ADMIN_PASSWORD
   PSEUDONYM_SALT
   CNAM_SIGNING_KEYSTORE_PASSWORD
+  OPS_UI_PASSWORD                                    # gateway user `ops`: Kafka UI and Temporal UI under /ops/
 )
 
 tmp=$(mktemp -d)

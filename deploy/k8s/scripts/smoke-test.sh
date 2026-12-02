@@ -43,6 +43,8 @@ check "raw SOAP explorer requires an admin token" 401 "$BASE/soap/cnam.wsdl"
 check "MCP server answers 401 + WWW-Authenticate" 401 "$BASE/mcp" -X POST -H 'Content-Type: application/json' \
   --data '{"jsonrpc":"2.0","id":1,"method":"ping"}'
 check "unknown API path → JSON 404" 404 "$BASE/api/does-not-exist"
+check "Kafka UI requires the ops password (basic auth)" 401 "$BASE/ops/kafka/"
+check "Temporal UI requires the ops password (basic auth)" 401 "$BASE/ops/temporal/"
 
 # Tokens must carry the public URL as issuer, otherwise every service rejects them.
 issuer=$(curl -ks --max-time 20 "$BASE/auth/realms/nabd/.well-known/openid-configuration" |
