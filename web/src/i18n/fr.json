@@ -27,7 +27,6 @@
     "signInFailedTitle": "La connexion n’a pas abouti",
     "signInFailedDetail": "Le fournisseur d’identité n’a pas pu vous authentifier. Réessayez ; si le problème persiste, vérifiez que la passerelle est démarrée.",
     "sessionExpired": "Votre session a expiré. Reconnectez-vous pour continuer.",
-    "demoAccounts": "Comptes de démonstration",
     "forbiddenTitle": "Cet espace ne vous est pas ouvert",
     "forbiddenDetail": "Votre compte ({username}) n’a pas le rôle requis pour l’espace {space}.",
     "forbiddenNoRole": "Votre compte n’a aucun rôle reconnu par Nabd. Contactez l’administrateur de la plateforme.",
