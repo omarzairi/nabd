@@ -5,11 +5,11 @@ description = "Nabd S7 — copilote IA : fiche d'intervention d'urgence, assista
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "anthropic==2.12.0",
+    "anthropic==2.15.0",
     "confluent-kafka==2.16.2",
     "cryptography==50.0.2",
     "fastapi==0.165.0",
-    "httpx2==2.16.2",
+    "httpx2==2.17.0",
     "jsonschema==4.26.0",
     "mcp==2.3.0",
     "opentelemetry-exporter-otlp-proto-grpc==1.45.2",
@@ -22,7 +22,7 @@ dependencies = [
     "pyyaml==6.0.4",
     "river==0.27.0",
     "starlette==1.10.0",
-    "uvicorn==0.54.0",
+    "uvicorn==0.55.0",
 ]
 
 [dependency-groups]
@@ -37,7 +37,7 @@ dev = [
 ]
 # Protobuf code generation only (build stage of the Dockerfile and local `tools/gen_proto.py`).
 codegen = [
-    "grpcio-tools==1.85.3",
+    "grpcio-tools==1.86.0",
 ]
 
 [tool.uv]
