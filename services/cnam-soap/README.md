@@ -105,7 +105,7 @@ Prérequis : JDK 25 (`JAVA_HOME`), aucun conteneur.
 
 ```bash
 cd services/cnam-soap
-JAVA_HOME=C:/Users/zairi/.jdks/jdk-25.0.5.1+2 ./mvnw verify     # Windows : .\mvnw.cmd verify
+JAVA_HOME=/path/to/jdk-25 ./mvnw verify                       # Windows : .\mvnw.cmd verify
 ```
 
 * Domaine (tests unitaires purs) : tarifs conventionnels, liquidation (tous les cas et fautes), droits, comparaison,
