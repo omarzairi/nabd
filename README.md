@@ -12,13 +12,63 @@ protocoles, sept langages, un seul client Web, et une règle : **une urgence n'e
 **Document à lire en premier :** [`docs/architecture/nabd-architecture.pdf`](docs/architecture/nabd-architecture.pdf)
 (dossier d'architecture, 38 pages).
 
+## Aperçu
+
+<table>
+  <tr>
+    <td rowspan="2" width="160" align="center" valign="top">
+      <img src="docs/images/readme/apercu-patient-mobile.png" width="150" alt="Espace patient sur téléphone : pouls en direct, oxygène, tension, température, respiration et prochain rendez-vous">
+      <br><sub>Patient : application mobile (PWA), constantes en direct</sub>
+    </td>
+    <td valign="top">
+      <img src="docs/images/readme/apercu-soignant-constantes.png" width="280" alt="Espace soignant : dossier d'Ahmed Ben Salah avec les courbes des constantes en direct, le score NEWS2 et les alertes récentes">
+      <br><sub>Soignant : constantes en direct (gRPC-Web) et score NEWS2</sub>
+    </td>
+    <td valign="top">
+      <img src="docs/images/readme/apercu-soignant-intervention.png" width="280" alt="Espace soignant : fiche d'intervention avec le processus BPMN de prise en charge et l'étape en cours surlignée">
+      <br><sub>Soignant : intervention et processus BPMN suivi en direct</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="docs/images/readme/apercu-admin-laboratoire.png" width="280" alt="Administration : laboratoire de protocoles, un message de vérification des droits et les patrons d'intégration appliqués">
+      <br><sub>Administrateur : laboratoire de protocoles</sub>
+    </td>
+    <td valign="top">
+      <img src="docs/images/readme/apercu-admin-etat.png" width="280" alt="Administration : état de la plateforme, chaque service interrogé à travers la passerelle avec son protocole et son temps de réponse">
+      <br><sub>Administrateur : état de la plateforme, service par service</sub>
+    </td>
+  </tr>
+</table>
+
 ## Architecture
 
-![Diagramme de conteneurs (C4 niveau 2)](docs/architecture/diagrams/c4-conteneurs.svg)
+![Architecture de Nabd : clients, passerelle APISIX et ses routes, services regroupés par zone avec leur protocole, topics Kafka et bases PostgreSQL](docs/images/readme/architecture.png)
+
+Les applications patient, soignant et administrateur, comme les agents IA, entrent toutes par la passerelle APISIX,
+qui route chaque préfixe vers un service. Chaque flèche porte son protocole ; en bas figurent les topics Kafka et la
+base PostgreSQL propre à chaque service, jusqu'aux tables. Les visuels de ce README viennent du support de
+soutenance, en anglais.
 
 Chaque service garde son protocole natif. La traduction n'a lieu qu'aux frontières : `integration-hub` isole le
 système legacy derrière un modèle canonique FHIR R5, et la passerelle convertit gRPC-Web en gRPC. Les faits métier
 circulent sur Kafka ; le processus d'urgence est une saga orchestrée par Temporal et modélisée en BPMN.
+
+Les diagrammes C4 détaillés (contexte, conteneurs, composants) sont listés dans la section
+[Documentation](#documentation).
+
+### Sécurité et résilience
+
+Cinq points de contrôle séparent un clic de l'assureur : PKCE dans le navigateur, validation du jeton à la passerelle
+puis dans chaque service, identifiants clients entre services, WS-Security vers la CNAM.
+
+![Sécurité en profondeur : navigateur, passerelle, chaque service, appels entre services et CNAM, avec le contrôle appliqué à chaque étape](docs/images/readme/securite.png)
+
+Six pannes sont prévues, chacune avec sa réponse : outbox transactionnelle, déduplication des événements, file de
+rejet (DLQ), reprise de la saga par Temporal, couverture marquée dégradée. Seule une fausse alerte déclarée par un
+médecin annule une prise en charge.
+
+![Résilience : six pannes possibles (Kafka indisponible, événement en double, message en échec, orchestrateur arrêté, assureur muet, fausse alerte) et la réponse de Nabd à chacune](docs/images/readme/resilience.png)
 
 ## Services
 
@@ -38,6 +88,12 @@ circulent sur Kafka ; le processus d'urgence est une saga orchestrée par Tempor
 
 Infrastructure : PostgreSQL 18 (une base par service), Kafka 4.4, Temporal, Keycloak 26.8, OpenTelemetry vers
 `grafana/otel-lgtm`.
+
+Chaque protocole est choisi pour l'échange qu'il porte : SOAP pour l'assureur legacy, REST pour le portail patient,
+GraphQL pour le tableau de bord clinique, gRPC pour la télémétrie, Kafka pour les faits entre services, MCP pour les
+agents IA.
+
+![Pourquoi ce protocole ici : SOAP, REST, GraphQL, gRPC, événements Kafka et MCP, chacun avec un extrait de contrat réel et l'alternative écartée](docs/images/readme/protocoles.png)
 
 ## Démarrage rapide
 
@@ -91,6 +147,11 @@ Elle est livrée en continu sur le **Red Hat Developer Sandbox for OpenShift** p
 | [`security.yml`](.github/workflows/security.yml) | SAST CodeQL et Semgrep, secrets (Gitleaks), mauvaises configurations et dépendances (Trivy) |
 | `<service>.yml` | Lint et tests de chaque service sur les pull requests (réutilisés par `delivery.yml`) |
 
+Une exécution réelle de `delivery.yml` sur `main` : 33 jobs, dix images avec SBOM, déploiement sur OpenShift puis
+scan OWASP ZAP, en 11 min 15 s et sans étape manuelle.
+
+![Pipeline de livraison : miroir des images tierces, contrats, lint et tests en parallèle, images GHCR, puis déploiement OpenShift et contrôles de sécurité](docs/images/readme/pipeline.png)
+
 ```bash
 bash deploy/k8s/scripts/deploy.sh openshift-sandbox     # oc connecté au namespace du sandbox
 bash deploy/k8s/scripts/smoke-test.sh https://<route>    # contrôles de bout en bout par l'URL publique
@@ -134,6 +195,10 @@ Ouvrir trois fenêtres sur `http://localhost:8000` : administrateur, médecin, p
 dans [`docs/demo/scenario-soutenance.md`](docs/demo/scenario-soutenance.md).
 
 ### 1. Infarctus d'Ahmed : de l'alerte à la feuille de soins
+
+L'alerte traverse sept services en onze étapes, chacune dans le protocole du service appelé :
+
+![Une urgence de bout en bout : flux des constantes en gRPC, alerte sur Kafka, saga Temporal, dossier et droits CNAM en SOAP, ambulance en REST, fiche IA, affichage GraphQL, acquittement, feuille de soins et clôture](docs/images/readme/flux-urgence.png)
 
 1. Médecin (`dr.belhadj`) : espace **Soignant**, ouvrir Ahmed Ben Salah. Les constantes défilent en direct
    (gRPC-Web) avec le score NEWS2.
@@ -180,7 +245,7 @@ platform/    Configuration : gateway (APISIX), keycloak, postgres, kafka, observ
 deploy/      compose/ — fichier Compose unique et ses profils ; k8s/ — Kustomize, overlays OpenShift et kind
 scripts/     dev.sh, dev.ps1 ; github/ — création du backlog DevOps
 .github/     workflows CI/CD et sécurité, Dependabot, modèles d'issue et de pull request
-docs/        architecture (arc42, diagrammes, PDF), adr, demo, plans, research
+docs/        architecture (arc42, diagrammes, PDF), adr, demo, images, plans, research
 ```
 
 ## Documentation
@@ -191,6 +256,8 @@ docs/        architecture (arc42, diagrammes, PDF), adr, demo, plans, research
 | [`docs/architecture/arc42.md`](docs/architecture/arc42.md) | Documentation arc42 complète (12 sections) |
 | [`docs/adr/README.md`](docs/adr/README.md) | 14 décisions de plateforme, index des 28 décisions de service |
 | [`docs/architecture/diagrams/`](docs/architecture/diagrams/) | C4, séquences, déploiement, BPMN (sources et rendus) |
+| Diagrammes C4 détaillés | [Contexte](docs/architecture/diagrams/c4-contexte.svg), [conteneurs](docs/architecture/diagrams/c4-conteneurs.svg), composants de [`care-orchestrator`](docs/architecture/diagrams/c4-composants-care-orchestrator.svg) et d'[`integration-hub`](docs/architecture/diagrams/c4-composants-integration-hub.svg) |
+| [`docs/images/readme/`](docs/images/readme/) | Visuels de ce README, tirés du support de soutenance |
 | [`docs/demo/scenario-soutenance.md`](docs/demo/scenario-soutenance.md) | Déroulé de soutenance en 10 minutes |
 | [`docs/architecture/design-spec.md`](docs/architecture/design-spec.md) | Spécification de conception d'origine |
 | [`contracts/README.md`](contracts/README.md) | WSDL, OpenAPI, SDL GraphQL, `.proto`, AsyncAPI |
