@@ -3,9 +3,9 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.springframework.boot.gradle.plugin.SpringBootPlugin
 
 plugins {
-    kotlin("jvm") version "2.3.21"
-    kotlin("plugin.spring") version "2.3.21"
-    id("org.springframework.boot") version "4.1.3"
+    kotlin("jvm") version "2.5.0"
+    kotlin("plugin.spring") version "2.5.0"
+    id("org.springframework.boot") version "4.2.0"
     id("com.google.protobuf") version "0.10.1"
 }
 
@@ -13,13 +13,13 @@ group = "tn.nabd"
 version = "1.0.0"
 
 // Versions not managed by the Spring Boot BOM (see docs/adr-001-framework.md).
-val camelVersion = "4.22.2"
-val hapiFhirVersion = "8.12.1"
-val grpcVersion = "1.85.1"
+val camelVersion = "4.24.0"
+val hapiFhirVersion = "9.0.0"
+val grpcVersion = "1.86.0"
 val protobufVersion = "4.36.2"
-val protovalidateVersion = "1.3.0"
+val protovalidateVersion = "1.3.1"
 val resilience4jVersion = "2.4.0"
-val nimbusJoseVersion = "10.10"
+val nimbusJoseVersion = "10.11"
 val jaxbVersion = "4.0.9"
 val mockWebServerVersion = "5.5.1"
 
