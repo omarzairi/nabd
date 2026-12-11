@@ -3,7 +3,7 @@
 #   docker build -f services/device-simulator/Dockerfile -t nabd/device-simulator:dev .
 #   docker build -f services/device-simulator/Dockerfile --target test .     # tests inside Docker
 
-FROM rust:1.100.0-slim-trixie AS build
+FROM rust:1.100.1-slim-trixie AS build
 WORKDIR /repo/services/device-simulator
 # protoc is vendored (protoc-bin-vendored); TLS is not needed (internal HTTP only).
 COPY contracts/proto/ /repo/contracts/proto/
@@ -18,7 +18,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo test --locked && cargo clippy --locked --all-targets -- -D warnings
 
 # Distroless with glibc, non-root (uid 65532). No shell: the health check uses `device-simulator healthcheck <url>`.
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cb87acc574abe719b6e5c547384defa2f7b1f24af9605d3f618cf852495d8be2
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 WORKDIR /app
 COPY --from=build /device-simulator /app/device-simulator
 COPY contracts/seed/seed-data.yaml /app/seed-data.yaml
