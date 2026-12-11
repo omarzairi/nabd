@@ -50,15 +50,15 @@ Réseau Docker : `nabd` (noms d'hôte = noms des services).
 
 ## 4. Comptes de démonstration (**développement uniquement**)
 
-Les mots de passe ci-dessous sont dans `platform/keycloak/nabd-realm.json` : ils n'existent que pour la démonstration
-et ne doivent jamais servir hors d'un poste de développement.
+Les mots de passe de ces comptes sont définis dans `platform/keycloak/nabd-realm.json` : ils n'existent que pour la
+démonstration et ne doivent jamais servir hors d'un poste de développement.
 
-| Compte | Rôle (realm `nabd`) | Mot de passe | Revendication |
-|---|---|---|---|
-| `dr.belhadj`, `dr.chaabane`, `dr.dridi` | `medecin` | `nabd-demo-2026` | `staff_id` |
-| `inf.ayari` | `infirmier` | `nabd-demo-2026` | `staff_id` |
-| `admin.nabd` | `admin` | `nabd-admin-2026` | `staff_id` |
-| `ahmed.bensalah`, `fatma.trabelsi`, `mohamed.gharbi`, `leila.mansouri`, `youssef.hammami`, `salma.jaziri` | `patient` | `nabd-patient-2026` | `patient_id` (UUID du jeu de données) |
+| Compte | Rôle (realm `nabd`) | Revendication |
+|---|---|---|
+| `dr.belhadj`, `dr.chaabane`, `dr.dridi` | `medecin` | `staff_id` |
+| `inf.ayari` | `infirmier` | `staff_id` |
+| `admin.nabd` | `admin` | `staff_id` |
+| `ahmed.bensalah`, `fatma.trabelsi`, `mohamed.gharbi`, `leila.mansouri`, `youssef.hammami`, `salma.jaziri` | `patient` | `patient_id` (UUID du jeu de données) |
 
 `patient_id` et `staff_id` sont déclarés dans le profil utilisateur en **lecture seule pour l'utilisateur** (seul un
 administrateur peut les modifier) : un patient ne peut pas changer l'identifiant qui sert au contrôle d'accès par
@@ -93,7 +93,7 @@ injecté par la passerelle dans la démo JSON→SOAP).
 ```bash
 TOKEN_URL=http://localhost:8000/auth/realms/nabd/protocol/openid-connect/token
 # Jeton d'un médecin (client de test, mot de passe)
-curl -s -d grant_type=password -d client_id=nabd-e2e -d username=dr.belhadj -d password=nabd-demo-2026 $TOKEN_URL
+curl -s -d grant_type=password -d client_id=nabd-e2e -d username=dr.belhadj -d password="$NABD_DEMO_PASSWORD" $TOKEN_URL
 # Jeton de service
 curl -s -u svc-orchestrator:$SVC_ORCHESTRATOR_CLIENT_SECRET -d grant_type=client_credentials $TOKEN_URL
 # Échange de jeton par mcp-server : jeton utilisateur (scope delegate-mcp) → audience nabd-api

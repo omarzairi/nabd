@@ -122,9 +122,10 @@ Temporal : `http://localhost:8233/ops/temporal/`. Détails, ports et dépannage 
 
 **Comptes de démonstration.** Le realm Keycloak contient des comptes fictifs — médecins (`dr.belhadj`,
 `dr.chaabane`, `dr.dridi`), infirmière (`inf.ayari`), administrateur (`admin.nabd`) et six patients
-(`ahmed.bensalah` … `salma.jaziri`). Leurs mots de passe sont listés dans
-[`deploy/compose/README.md`](deploy/compose/README.md#4-comptes-de-démonstration-développement-uniquement) ; ils
-n'existent que pour un poste de développement.
+(`ahmed.bensalah` … `salma.jaziri`). La liste figure dans
+[`deploy/compose/README.md`](deploy/compose/README.md#4-comptes-de-démonstration-développement-uniquement) ; leurs
+mots de passe sont définis dans [`platform/keycloak/nabd-realm.json`](platform/keycloak/nabd-realm.json) et ne
+servent que sur un poste de développement.
 
 **IA.** Sans `ANTHROPIC_API_KEY`, toutes les fonctions d'IA basculent sur un repli par règles : la démonstration
 fonctionne hors ligne.
@@ -162,13 +163,13 @@ Mise en place pas à pas (sandbox, identité de déploiement, secrets GitHub) : 
 
 Toutes les requêtes passent par la passerelle (`$NABD`, `http://localhost:8000` en local ou l'URL de la Route
 OpenShift) avec un jeton Keycloak. Le client de test `nabd-e2e` accepte le mot de passe des comptes de
-démonstration :
+démonstration, à lire dans `platform/keycloak/nabd-realm.json` :
 
 ```bash
 NABD=http://localhost:8000
 token() { curl -s "$NABD/auth/realms/nabd/protocol/openid-connect/token" -d grant_type=password \
   -d client_id=nabd-e2e -d username="$1" -d password="$2" | sed -n 's/.*"access_token":"\([^"]*\)".*/\1/p'; }
-DOCTOR=$(token dr.belhadj nabd-demo-2026)
+DOCTOR=$(token dr.belhadj "$NABD_DEMO_PASSWORD")
 
 # REST (portail patient, OpenAPI 3.1)
 curl -s -H "Authorization: Bearer $DOCTOR" "$NABD/api/portal/v1/practitioners"
