@@ -122,7 +122,7 @@ const page = (body, cls = '') => `<!doctype html><html lang="fr"><head><meta cha
 
 const cover = page(`
 <div class="cover">
-  <div class="cover-top">ENICAR · 3ᵉ année ING GINF · Service Oriented Computing · 2026-2027</div>
+  <div class="cover-top">Télésurveillance médicale à domicile · 2026</div>
   <div class="cover-main">
     <div class="cover-ar">نبض</div>
     <h1>Nabd</h1>
@@ -185,7 +185,7 @@ try {
 
   const final = await PDFDocument.create();
   final.setTitle("Nabd — Dossier d'architecture");
-  final.setSubject("Plateforme d'hôpital connecté et de suivi de santé à domicile — Service Oriented Computing, ENICAR");
+  final.setSubject("Plateforme d'hôpital connecté et de suivi de santé à domicile");
   final.setLanguage('fr-FR');
   for (const doc of [await PDFDocument.load(coverPdf.bytes), tocDoc, ...parts.map((p) => p.doc)]) {
     for (const copied of await final.copyPages(doc, doc.getPageIndices())) final.addPage(copied);

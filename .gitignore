@@ -13,7 +13,7 @@ Thumbs.db
 !.vscode/extensions.json
 !.vscode/settings.json
 
-# --- Course material kept outside version control ---
+# --- Reference documents kept outside version control ---
 /Projet*.pdf
 
 # --- Java / Kotlin ---

@@ -1,7 +1,5 @@
 # Nabd (نبض) — hôpital connecté et suivi de santé à domicile
 
-Projet de *Service Oriented Computing* — ENICAR, 3ᵉ année ING GINF, 2026-2027.
-
 **Présentation du projet :** [nabd-deck.vercel.app](https://nabd-deck.vercel.app)
 
 Un capteur à domicile détecte une détresse. En quelques secondes, Nabd lit le dossier certifié du patient en

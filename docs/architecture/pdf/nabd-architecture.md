@@ -10,13 +10,12 @@
 
 # 1. Synthèse
 
-**Nabd** (نبض, « pouls ») est une plateforme d'hôpital connecté et de suivi de santé à domicile. Elle répond au
-sujet du module *Service Oriented Computing* : faire coopérer des systèmes de santé hétérogènes, chacun dans son
-protocole, derrière un client Web unique.
+**Nabd** (نبض, « pouls ») est une plateforme d'hôpital connecté et de suivi de santé à domicile. Elle fait
+coopérer des systèmes de santé hétérogènes, chacun dans son protocole, derrière un client Web unique.
 
 **Ce qui est livré.** Neuf services en sept langages, un client Web, une passerelle et leur infrastructure :
 
-| Exigence du sujet | Réponse |
+| Exigence | Réponse |
 |---|---|
 | Service SOAP | `cnam-soap` (Java) : assurance maladie et dossier certifié, WS-Security, feuilles de soins signées |
 | Service REST | `patient-portal` (C#) : rendez-vous, ordonnances, profil, ambulances |
@@ -64,9 +63,9 @@ domicile, exposée par un client Web unique aux praticiens, aux patients et aux 
 
 ## 2.3 Couverture du cahier des charges
 
-Chaque exigence du sujet et l'endroit où elle est satisfaite.
+Chaque exigence et l'endroit où elle est satisfaite.
 
-| Exigence du sujet | Où elle est satisfaite |
+| Exigence | Où elle est satisfaite |
 |---|---|
 | **Au moins 4 services, chacun sur un protocole différent** | `cnam-soap` (SOAP), `patient-portal` (REST), `clinical-dashboard` (GraphQL), `telemetry` (gRPC) |
 | SOAP — vérification des droits et de la couverture pour une prestation | Opération `verifierDroitsCNAM` |

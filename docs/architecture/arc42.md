@@ -1,7 +1,6 @@
 # Nabd — Documentation d'architecture (arc42)
 
 > **Nabd** (نبض, « pouls ») — plateforme d'hôpital connecté et de suivi de santé à domicile.
-> Projet de *Service Oriented Computing*, ENICAR, 3ᵉ année ING GINF, 2026-2027.
 >
 > Ce document suit le gabarit **arc42** [ARC42] et la notation **C4** [C4]. Il décrit le système **tel qu'il est
 > réalisé** ; la spécification de conception ([`design-spec.md`](design-spec.md)) reste la référence d'intention.

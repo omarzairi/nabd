@@ -1,7 +1,6 @@
 # Nabd — Spécification de conception
 
 > **Nabd** (نبض, « pouls ») — Plateforme intelligente d'hôpital connecté et de suivi de santé à domicile.
-> Projet de Service Oriented Computing — ENICAR, 3ᵉ année ING GINF, 2026-2027.
 >
 > Ce document est la **référence unique** de conception : tous les services, contrats et choix techniques en découlent.
 > Les faits cités (versions, réglementation CNAM, normes cliniques) proviennent des dossiers de recherche
