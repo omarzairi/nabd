@@ -2,6 +2,8 @@
 
 Projet de *Service Oriented Computing* — ENICAR, 3ᵉ année ING GINF, 2026-2027.
 
+**Présentation du projet :** [nabd-deck.vercel.app](https://nabd-deck.vercel.app)
+
 Un capteur à domicile détecte une détresse. En quelques secondes, Nabd lit le dossier certifié du patient en
 **SOAP**, vérifie sa couverture, dépêche une ambulance en **REST**, rédige une fiche d'intervention et l'affiche
 chez le médecin en **GraphQL** — le tout déclenché par un flux **gRPC** et piloté par une saga durable. Quatre
