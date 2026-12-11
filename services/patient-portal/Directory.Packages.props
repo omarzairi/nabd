@@ -2,7 +2,13 @@
   <!-- Central package management: every version is pinned here (latest stable compatible with .NET 10, 2026-11-22). -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Lets the pins below also override versions pulled in transitively. -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
   </PropertyGroup>
+  <ItemGroup Label="Security pins (transitive)">
+    <!-- CVE-2026-128145 / GHSA-jhxf-6qff-p2jg: 10.0.0 to 10.0.15 are vulnerable, fixed in 10.0.16. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+  </ItemGroup>
   <ItemGroup Label="Persistence">
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.15" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.15" />
