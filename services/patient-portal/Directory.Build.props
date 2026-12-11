@@ -16,4 +16,10 @@
     <!-- CA1716 (VB reserved words such as "to"/"base") is irrelevant for a C#-only code base matching the contract vocabulary. -->
     <NoWarn>$(NoWarn);CA1515;CA1848;CA1873;CA1716</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- CVE-2026-128145 (Microsoft.Bcl.Cryptography <= 10.0.15, pulled in transitively at 10.0.2).
+         On net10.0 the affected code ships in the shared runtime, which the container base image updates.
+         Remove this suppression once the EF Core / ASP.NET Core packages move to 10.0.16 or later. -->
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-jhxf-6qff-p2jg" />
+  </ItemGroup>
 </Project>
