@@ -294,6 +294,8 @@ jobs:
           kubectl get events --sort-by=.lastTimestamp >diagnostics/events.txt 2>&1 || true
           for pod in $(kubectl get pods -o name); do
             kubectl logs "$pod" --all-containers --tail=500 >"diagnostics/${pod#pod/}.log" 2>&1 || true
+            kubectl logs "$pod" --all-containers --previous --tail=500 >"diagnostics/${pod#pod/}.previous.log" 2>&1 \
+              || rm -f "diagnostics/${pod#pod/}.previous.log"    # only containers that restarted have one
           done
           cp /tmp/port-forward-*.log diagnostics/ 2>/dev/null || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
