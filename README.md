@@ -300,3 +300,55 @@ chaque service.
 | [`.github/workflows/`](.github/workflows) | Un workflow par composant (lint, tests, construction de l'image), déclenché par chemin sur `push` et `pull_request` ; `e2e.yml` démarre la pile Compose et lance Playwright à la demande (`workflow_dispatch`) ; actions épinglées par SHA | YAML et épinglage contrôlés |
 
 Le mode d'emploi détaillé est dans [`tests/README.md`](tests/README.md).
+
+## Galerie
+
+<details>
+<summary><b>Plus de captures</b> : Grafana, Kafka, Temporal, assistant IA, Keycloak</summary>
+<br>
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <img src="docs/images/readme/galerie/grafana-tableau-de-bord.png" width="270" alt="Grafana : alertes levées, urgences terminées, capteurs connectés, latence p95 et carte des services dérivée des traces">
+      <br><sub>Grafana : indicateurs métier et carte des services dérivée des traces</sub>
+    </td>
+    <td width="33%" valign="top">
+      <img src="docs/images/readme/galerie/grafana-trace.png" width="270" alt="Grafana Tempo : trace d'une urgence, de la consommation de l'alerte par care-orchestrator jusqu'aux appels SOAP, sur six services">
+      <br><sub>Grafana Tempo : une urgence tracée de bout en bout sur six services</sub>
+    </td>
+    <td width="33%" valign="top">
+      <img src="docs/images/readme/galerie/temporal-executions.png" width="270" alt="Interface Temporal : exécutions du workflow EmergencyCareWorkflow, une en cours et cinq terminées">
+      <br><sub>Temporal : exécutions de la saga EmergencyCareWorkflow</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="docs/images/readme/galerie/kafka-topics.png" width="270" alt="Kafka UI : topics nabd versionnés et leurs files de rejet par consommateur">
+      <br><sub>Kafka UI : topics métier et files de rejet (DLQ) par consommateur</sub>
+    </td>
+    <td valign="top">
+      <img src="docs/images/readme/galerie/kafka-evenement.png" width="270" alt="Kafka UI : message du topic nabd.care.interventions.v1, intervention terminée avec ambulance, droits couverts et acquittement du médecin">
+      <br><sub>Kafka : événement « intervention terminée » sur <code>nabd.care.interventions.v1</code></sub>
+    </td>
+    <td valign="top">
+      <img src="docs/images/readme/galerie/kafka-entetes.png" width="270" alt="Kafka UI : en-têtes CloudEvents du message (type, source, sujet) et en-tête traceparent W3C">
+      <br><sub>Kafka : en-têtes CloudEvents et <code>traceparent</code> W3C</sub>
+    </td>
+  </tr>
+  <tr>
+    <td valign="top">
+      <img src="docs/images/readme/galerie/assistant-creneaux.png" width="270" alt="Espace patient : l'assistant propose des créneaux de cardiologie trouvés par l'outil de recherche de créneaux">
+      <br><sub>Assistant patient : créneaux trouvés par les outils MCP</sub>
+    </td>
+    <td valign="top">
+      <img src="docs/images/readme/galerie/assistant-reservation.png" width="270" alt="Espace patient : après confirmation, l'assistant réserve le rendez-vous et en récapitule la date, l'heure et le praticien">
+      <br><sub>Assistant patient : rendez-vous réservé après confirmation</sub>
+    </td>
+    <td valign="top">
+      <img src="docs/images/readme/galerie/keycloak-connexion.png" width="270" alt="Page de connexion Keycloak aux couleurs de Nabd">
+      <br><sub>Keycloak : page de connexion au thème Nabd</sub>
+    </td>
+  </tr>
+</table>
+</details>
