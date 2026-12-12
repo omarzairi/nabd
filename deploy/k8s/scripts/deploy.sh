@@ -43,6 +43,14 @@ diagnose() {
   log "Deployment failed — state of the namespace"
   "$KUBECTL" get pods -o wide || true
   "$KUBECTL" get events --sort-by=.lastTimestamp | tail -n 40 || true
+  # A crash loop shows only as restarts in the events: the reason is in the previous container's output.
+  local pod
+  for pod in $("$KUBECTL" get pods --no-headers \
+      -o custom-columns='NAME:.metadata.name,RESTARTS:.status.containerStatuses[*].restartCount' 2>/dev/null |
+      awk '{ n = split($2, r, ","); for (i = 1; i <= n; i++) if (r[i] + 0 > 0) { print $1; break } }'); do
+    log "Previous container output of $pod"
+    "$KUBECTL" logs "$pod" --all-containers --previous --tail=40 || true
+  done
 }
 trap diagnose ERR
 
