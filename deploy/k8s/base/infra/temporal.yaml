@@ -63,6 +63,8 @@ spec:
           env:
             - name: HOME                             # CLI configuration directory for a random UID
               value: /tmp
+            - name: USER                             # a random UID has no passwd entry: without it, the server's
+              value: temporal                        # resource detection (os/user, no cgo) fails and it never starts
           ports:
             - name: grpc
               containerPort: 7233
