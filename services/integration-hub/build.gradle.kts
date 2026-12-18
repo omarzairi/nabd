@@ -14,13 +14,13 @@ version = "1.0.0"
 
 // Versions not managed by the Spring Boot BOM (see docs/adr-001-framework.md).
 val camelVersion = "4.24.0"
-val hapiFhirVersion = "9.0.0"
+val hapiFhirVersion = "9.0.1"
 val grpcVersion = "1.86.0"
-val protobufVersion = "4.36.2"
-val protovalidateVersion = "1.3.1"
+val protobufVersion = "4.37.0"
+val protovalidateVersion = "1.4.0"
 val resilience4jVersion = "2.4.0"
-val nimbusJoseVersion = "10.11"
-val jaxbVersion = "4.0.9"
+val nimbusJoseVersion = "10.11.1"
+val jaxbVersion = "4.0.10"
 val mockWebServerVersion = "5.5.1"
 
 java {
