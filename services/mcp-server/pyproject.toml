@@ -5,28 +5,28 @@ description = "Nabd S8 — serveur MCP (spécification 2026-07-28, Streamable HT
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
-    "cryptography==50.0.2",
-    "httpx2==2.16.2",
+    "cryptography==51.0.1",
+    "httpx2==2.18.1",
     "mcp==2.3.0",
     "mcp-types==2.3.0",
     "opentelemetry-exporter-otlp-proto-grpc==1.45.2",
     "opentelemetry-instrumentation-asgi==0.66b2",
     "opentelemetry-sdk==1.45.2",
     "pydantic==2.14.4",
-    "pydantic-settings==2.16.3",
+    "pydantic-settings==2.16.4",
     "pyjwt==2.15.1",
-    "pyyaml==6.0.4",
-    "starlette==1.10.0",
-    "uvicorn==0.54.0",
+    "pyyaml==6.0.5",
+    "starlette==1.11.2",
+    "uvicorn==0.58.0",
 ]
 
 [dependency-groups]
 dev = [
-    "mypy==2.4.1",
+    "mypy==2.5.0",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
-    "ruff==0.17.6",
-    "types-pyyaml==6.0.12.20261122",
+    "ruff==0.17.8",
+    "types-pyyaml==6.0.12.20261220",
 ]
 
 [tool.uv]
