@@ -59,7 +59,9 @@ jobs:
           - { language: actions, build-mode: none }
           - { language: csharp, build-mode: none }
           - { language: go, build-mode: manual }
-          - { language: java-kotlin, build-mode: manual }   # Kotlin is only analysed from a real compilation
+          # build-mode none reads the Java sources (cnam-soap) without compiling. Kotlin needs a traced compilation, and
+          # the CodeQL extractor does not support Kotlin 2.5 yet (integration-hub): Semgrep covers the Kotlin code meanwhile.
+          - { language: java-kotlin, build-mode: none }
           - { language: javascript-typescript, build-mode: none }
           - { language: python, build-mode: none }
           - { language: rust, build-mode: none }
@@ -71,11 +73,6 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: services/telemetry/go.mod
-      - if: matrix.language == 'java-kotlin'
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
@@ -86,11 +83,6 @@ jobs:
         run: |
           (cd services/telemetry && go build ./...)
           (cd services/care-orchestrator && go build ./...)
-      - name: Build (Java, Kotlin)
-        if: matrix.language == 'java-kotlin'
-        run: |
-          (cd services/cnam-soap && sh ./mvnw -B -ntp -DskipTests compile)
-          (cd services/integration-hub && sh ./gradlew --no-daemon classes)
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
