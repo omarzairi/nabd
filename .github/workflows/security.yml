@@ -164,6 +164,7 @@ jobs:
           scan-ref: .
           skip-dirs: .claude,node_modules
           severity: CRITICAL,HIGH,MEDIUM
+          limit-severities-for-sarif: true           # without it, trivy-action writes every severity to SARIF
           format: sarif
           output: trivy-config.sarif
           exit-code: '0'
@@ -176,6 +177,7 @@ jobs:
           skip-dirs: .claude,node_modules
           severity: CRITICAL,HIGH
           ignore-unfixed: true
+          limit-severities-for-sarif: true
           format: sarif
           output: trivy-dependencies.sarif
           exit-code: '0'
