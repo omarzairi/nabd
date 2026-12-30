@@ -116,3 +116,6 @@ configMapGenerator:
       - ../../../platform/observability/grafana/dashboards/nabd-business.json
       - ../../../platform/observability/grafana/dashboards/nabd-golden-signals.json
       - ../../../platform/observability/grafana/dashboards/nabd-slo.json
+  - name: grafana-alerting
+    files:
+      - nabd-alerts.yaml=../../../platform/observability/grafana/alerting/nabd-alerts.yaml
