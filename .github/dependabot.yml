@@ -51,6 +51,11 @@ updates:
     schedule: { interval: weekly }
     groups:
       npm: { patterns: ["*"] }
+    # A major version is upgraded by hand: one group once bundled typescript 7 and eslint 10, whose peers
+    # (openapi-typescript, eslint-plugin-jsx-a11y) did not support them yet, and `npm ci` stopped the pipeline.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: gomod
     directories:
