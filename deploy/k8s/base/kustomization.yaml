@@ -115,3 +115,4 @@ configMapGenerator:
     files:
       - ../../../platform/observability/grafana/dashboards/nabd-business.json
       - ../../../platform/observability/grafana/dashboards/nabd-golden-signals.json
+      - ../../../platform/observability/grafana/dashboards/nabd-slo.json
