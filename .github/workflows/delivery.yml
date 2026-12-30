@@ -140,6 +140,7 @@ jobs:
           output: trivy-${{ matrix.service }}.sarif
           severity: CRITICAL,HIGH
           ignore-unfixed: true
+          limit-severities-for-sarif: true           # without it, trivy-action writes every severity to SARIF
           exit-code: '0'                             # reported in Code scanning; gating is a later decision
       - name: Publish the scan to GitHub Code scanning
         if: always() && !github.event.repository.private   # no code scanning on private Free/Pro repositories
