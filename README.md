@@ -259,6 +259,7 @@ docs/        architecture (arc42, diagrammes, PDF), adr, images, plans, research
 | [`docs/architecture/design-spec.md`](docs/architecture/design-spec.md) | Spécification de conception d'origine |
 | [`contracts/README.md`](contracts/README.md) | WSDL, OpenAPI, SDL GraphQL, `.proto`, AsyncAPI |
 | [`deploy/k8s/README.md`](deploy/k8s/README.md) | Déploiement Kubernetes / OpenShift, adaptations, budget de ressources |
+| [`docs/sre/README.md`](docs/sre/README.md) | SLO, budget d'erreur, alertes, runbooks et postmortems |
 | [`docs/research/`](docs/research/) | Dossiers de recherche et bibliographie |
 
 Régénérer les diagrammes et le PDF (Node.js et Chrome installés, sans conteneur) :
