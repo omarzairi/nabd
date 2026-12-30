@@ -1,0 +1,595 @@
+{
+  "uid": "nabd-slo",
+  "title": "Nabd — SLO et budget d'erreur",
+  "description": "Objectifs de service de la plateforme (docs/sre/README.md). La politique porte sur 30 jours glissants ; le bac à sable garde au plus 12 h de télémétrie, la période affichée sert donc de fenêtre.",
+  "tags": [
+    "nabd",
+    "slo",
+    "sre"
+  ],
+  "editable": false,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": {
+    "from": "now-12h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "links": [
+    {
+      "title": "Signaux d'or",
+      "type": "link",
+      "url": "/d/nabd-golden-signals",
+      "icon": "dashboard"
+    },
+    {
+      "title": "Runbooks",
+      "type": "link",
+      "url": "https://github.com/omarzairi/nabd/tree/main/docs/sre/runbooks",
+      "icon": "doc",
+      "targetBlank": true
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Objectifs sur la période affichée",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "bargauge",
+      "title": "Disponibilité (objectif 99,5 %)",
+      "description": "Part des requêtes HTTP et gRPC servies sans erreur serveur (HTTP 5xx ; gRPC UNKNOWN, DEADLINE_EXCEEDED, INTERNAL, UNAVAILABLE, DATA_LOSS), mesurée par chaque service.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 0,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - (((sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count\", service_namespace=\"nabd\", http_response_status_code=~\"5..\"}[$__range]) or rate({__name__=~\"rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\", rpc_grpc_status_code=~\"2|4|13|14|15\"}[$__range]))) / (sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\"}[$__range])))) or (sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\"}[$__range])) * 0))",
+          "legendFormat": "{{service_name}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0.98,
+          "max": 1,
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.99
+              },
+              {
+                "color": "green",
+                "value": 0.995
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "bargauge",
+      "title": "Budget d'erreur restant",
+      "description": "1 − (taux d'erreur ÷ 0,5 %). 100 % : aucune erreur ; 0 % : budget épuisé ; négatif : objectif manqué sur la période.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 8,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - ((((sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count\", service_namespace=\"nabd\", http_response_status_code=~\"5..\"}[$__range]) or rate({__name__=~\"rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\", rpc_grpc_status_code=~\"2|4|13|14|15\"}[$__range]))) / (sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\"}[$__range])))) or (sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\"}[$__range])) * 0)) / 0.005)",
+          "legendFormat": "{{service_name}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": -1,
+          "max": 1,
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.25
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "bargauge",
+      "title": "Latence : requêtes HTTP sous 500 ms (objectif 95 %)",
+      "description": "Part des requêtes HTTP servies en moins de 500 ms (histogramme http.server.request.duration des services instrumentés en secondes).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 8,
+        "x": 16,
+        "y": 1
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (service_name) (rate(http_server_request_duration_seconds_bucket{service_namespace=\"nabd\", le=\"0.5\"}[$__range]))) / (sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace=\"nabd\"}[$__range])))",
+          "legendFormat": "{{service_name}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0.8,
+          "max": 1,
+          "decimals": 2,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.9
+              },
+              {
+                "color": "green",
+                "value": 0.95
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "gradient",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "row",
+      "title": "Vitesse de consommation du budget (alertes multi-fenêtres)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 10
+      },
+      "panels": []
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Burn rate sur 1 h",
+      "description": "Taux d'erreur sur 1 h ÷ 0,5 %. À 14,4, 2 % du budget mensuel part en une heure : alerte critique si la fenêtre de 5 min confirme. À 6, alerte d'avertissement (fenêtres 6 h et 30 min).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 11
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(((sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count\", service_namespace=\"nabd\", http_response_status_code=~\"5..\"}[1h]) or rate({__name__=~\"rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\", rpc_grpc_status_code=~\"2|4|13|14|15\"}[1h]))) / (sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\"}[1h])))) or (sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\"}[1h])) * 0)) / 0.005",
+          "legendFormat": "{{service_name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 6
+              },
+              {
+                "color": "red",
+                "value": 14.4
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Burn rate sur 5 min",
+      "description": "Fenêtre courte : confirme que la consommation est toujours en cours avant de réveiller quelqu'un, et fait retomber l'alerte vite après la correction.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 11
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(((sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count\", service_namespace=\"nabd\", http_response_status_code=~\"5..\"}[5m]) or rate({__name__=~\"rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\", rpc_grpc_status_code=~\"2|4|13|14|15\"}[5m]))) / (sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\"}[5m])))) or (sum by (service_name) (rate({__name__=~\"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count\", service_namespace=\"nabd\"}[5m])) * 0)) / 0.005",
+          "legendFormat": "{{service_name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 6
+              },
+              {
+                "color": "red",
+                "value": 14.4
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "row",
+      "title": "Latence et messages en échec",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 19
+      },
+      "panels": []
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Requêtes HTTP au-delà de 500 ms",
+      "description": "Part des requêtes lentes sur 5 min. Le budget de latence est de 5 % ; l'alerte part au-delà de 25 % (5 fois le budget) sur 30 min et 5 min.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "1 - ((sum by (service_name) (rate(http_server_request_duration_seconds_bucket{service_namespace=\"nabd\", le=\"0.5\"}[5m]))) / (sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace=\"nabd\"}[5m]))))",
+          "legendFormat": "{{service_name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.05
+              },
+              {
+                "color": "red",
+                "value": 0.25
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Messages envoyés en file de rejet (DLQ)",
+      "description": "Messages publiés sur un topic `<topic>.dlq.<consommateur>` sur 10 min : un consommateur n'a pas pu traiter un événement après ses tentatives.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (messaging_destination_name) (increase(messaging_client_sent_messages_total{messaging_destination_name=~\".*[.]dlq[.].*\"}[10m]))",
+          "legendFormat": "{{messaging_destination_name}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "thresholdsStyle": {
+              "mode": "line+area"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "type": "alertlist",
+      "title": "Alertes Nabd",
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 28
+      },
+      "options": {
+        "alertListOptions": {},
+        "viewMode": "list",
+        "groupMode": "default",
+        "maxItems": 20,
+        "sortOrder": 1,
+        "dashboardAlerts": false,
+        "alertName": "",
+        "alertInstanceLabelFilter": "",
+        "stateFilter": {
+          "firing": true,
+          "pending": true,
+          "noData": false,
+          "normal": true,
+          "error": true
+        },
+        "showInstances": true
+      }
+    }
+  ]
+}

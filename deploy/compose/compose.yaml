@@ -344,6 +344,7 @@ services:
       - otel-lgtm-data:/data
       - ../../platform/observability/grafana/dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/nabd.yaml:ro
       - ../../platform/observability/grafana/dashboards:/otel-lgtm/nabd-dashboards:ro
+      - ../../platform/observability/grafana/alerting/nabd-alerts.yaml:/otel-lgtm/grafana/conf/provisioning/alerting/nabd-alerts.yaml:ro
     ports:
       - "127.0.0.1:3000:3000"              # Grafana
       - "127.0.0.1:4317:4317"              # OTLP gRPC (services run on the host during development)

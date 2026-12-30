@@ -1,0 +1,271 @@
+# Grafana alert rules for the Nabd SLOs (docs/sre/README.md), provisioned into grafana/otel-lgtm:
+#   this file → /otel-lgtm/grafana/conf/provisioning/alerting/nabd-alerts.yaml
+# Burn-rate alerts follow the multi-window method of the Google SRE workbook (SLO 99.5 %: budget 0.5 %).
+# The SLI expressions are the same as in dashboards/nabd-slo.json: change both together.
+apiVersion: 1
+groups:
+  - orgId: 1
+    name: nabd-slo
+    folder: Nabd
+    interval: 1m
+    rules:
+      - uid: nabd-availability-fast-burn
+        title: "Disponibilité : budget d'erreur consommé 14 fois trop vite"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: ((sum by (service_name) (rate({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count", service_namespace="nabd", http_response_status_code=~"5.."}[5m]) or rate({__name__=~"rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd", rpc_grpc_status_code=~"2|4|13|14|15"}[5m]))) / (sum by (service_name) (rate({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd"}[5m]))) > 0.072) and ((sum by (service_name) (rate({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count", service_namespace="nabd", http_response_status_code=~"5.."}[1h]) or rate({__name__=~"rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd", rpc_grpc_status_code=~"2|4|13|14|15"}[1h]))) / (sum by (service_name) (rate({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd"}[1h]))) > 0.072) and (sum by (service_name) (increase({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd"}[1h])) > 30)
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+        dashboardUid: nabd-slo
+        noDataState: OK
+        execErrState: Error
+        for: 2m
+        annotations:
+          summary: '{{ $labels.service_name }} échoue sur plus de 7,2 % des requêtes (1 h et 5 min)'
+          description: "À ce rythme, 2 % du budget d'erreur mensuel part en une heure et le budget est vide en deux jours. Taux sur 5 min : {{ humanizePercentage $values.B.Value }}."
+          runbook_url: https://github.com/omarzairi/nabd/blob/main/docs/sre/runbooks/disponibilite.md
+        labels:
+          severity: critical
+          team: nabd-sre
+        isPaused: false
+      - uid: nabd-availability-slow-burn
+        title: "Disponibilité : budget d'erreur consommé 6 fois trop vite"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 21600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: ((sum by (service_name) (rate({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count", service_namespace="nabd", http_response_status_code=~"5.."}[30m]) or rate({__name__=~"rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd", rpc_grpc_status_code=~"2|4|13|14|15"}[30m]))) / (sum by (service_name) (rate({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd"}[30m]))) > 0.03) and ((sum by (service_name) (rate({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count", service_namespace="nabd", http_response_status_code=~"5.."}[6h]) or rate({__name__=~"rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd", rpc_grpc_status_code=~"2|4|13|14|15"}[6h]))) / (sum by (service_name) (rate({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd"}[6h]))) > 0.03) and (sum by (service_name) (increase({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd"}[6h])) > 30)
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+        dashboardUid: nabd-slo
+        noDataState: OK
+        execErrState: Error
+        for: 15m
+        annotations:
+          summary: '{{ $labels.service_name }} échoue sur plus de 3 % des requêtes (6 h et 30 min)'
+          description: 'Fuite lente : 5 % du budget mensuel part en six heures. Taux sur 30 min : {{ humanizePercentage $values.B.Value }}.'
+          runbook_url: https://github.com/omarzairi/nabd/blob/main/docs/sre/runbooks/disponibilite.md
+        labels:
+          severity: warning
+          team: nabd-sre
+        isPaused: false
+      - uid: nabd-latency-slo
+        title: "Latence : plus d'une requête HTTP sur quatre au-delà de 500 ms"
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 1800
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: (1 - (sum by (service_name) (rate(http_server_request_duration_seconds_bucket{service_namespace="nabd", le="0.5"}[5m])) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="nabd"}[5m]))) > 0.25) and (1 - (sum by (service_name) (rate(http_server_request_duration_seconds_bucket{service_namespace="nabd", le="0.5"}[30m])) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="nabd"}[30m]))) > 0.25) and (sum by (service_name) (increase({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd"}[30m])) > 30)
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+        dashboardUid: nabd-slo
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: '{{ $labels.service_name }} : {{ humanizePercentage $values.B.Value }} des requêtes HTTP dépassent 500 ms'
+          description: L'objectif est 95 % des requêtes sous 500 ms ; le budget de latence (5 %) est dépassé cinq fois sur 30 min et 5 min.
+          runbook_url: https://github.com/omarzairi/nabd/blob/main/docs/sre/runbooks/latence.md
+        labels:
+          severity: warning
+          team: nabd-sre
+        isPaused: false
+      - uid: nabd-service-silent
+        title: 'Service muet : plus aucune métrique reçue'
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 3600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: group by (service_name) (last_over_time({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd"}[1h])) unless group by (service_name) ({__name__=~"http_server_request_duration_seconds_count|http_server_duration_milliseconds_count|rpc_server_call_duration_seconds_count|rpc_server_duration_milliseconds_count", service_namespace="nabd"})
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+        dashboardUid: nabd-slo
+        noDataState: OK
+        execErrState: Error
+        for: 5m
+        annotations:
+          summary: "{{ $labels.service_name }} n'envoie plus de métriques depuis plus de 5 minutes"
+          description: "Le service exportait ses compteurs dans l'heure précédente et s'est tu : pod arrêté, en crash, ou exportateur OTLP coupé du collecteur."
+          runbook_url: https://github.com/omarzairi/nabd/blob/main/docs/sre/runbooks/service-muet.md
+        labels:
+          severity: critical
+          team: nabd-sre
+        isPaused: false
+      - uid: nabd-dead-letter
+        title: Événements Kafka envoyés en file de rejet
+        condition: C
+        data:
+          - refId: A
+            relativeTimeRange:
+              from: 600
+              to: 0
+            datasourceUid: prometheus
+            model:
+              refId: A
+              expr: sum by (messaging_destination_name) (increase(messaging_client_sent_messages_total{messaging_destination_name=~".*[.]dlq[.].*"}[10m])) > 0
+              instant: true
+              range: false
+              intervalMs: 1000
+              maxDataPoints: 43200
+          - refId: B
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: reduce
+              expression: A
+              reducer: last
+          - refId: C
+            relativeTimeRange:
+              from: 0
+              to: 0
+            datasourceUid: __expr__
+            model:
+              refId: C
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator:
+                    type: gt
+                    params:
+                      - 0
+        dashboardUid: nabd-slo
+        noDataState: OK
+        execErrState: Error
+        for: 0s
+        annotations:
+          summary: '{{ $labels.messaging_destination_name }} a reçu des messages en 10 min'
+          description: "Un consommateur n'a pas pu traiter un événement après ses tentatives et l'a publié sur sa file de rejet : l'événement n'a pas produit son effet (alerte, intervention, rendez-vous)."
+          runbook_url: https://github.com/omarzairi/nabd/blob/main/docs/sre/runbooks/file-de-rejet.md
+        labels:
+          severity: warning
+          team: nabd-sre
+        isPaused: false

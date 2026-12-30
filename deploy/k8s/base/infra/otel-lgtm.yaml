@@ -1,6 +1,6 @@
 # Observability — grafana/otel-lgtm: OpenTelemetry collector + Prometheus (metrics) + Tempo (traces) + Loki (logs)
-# + Grafana, with the Nabd dashboards provisioned from platform/observability. Telemetry is kept on an emptyDir:
-# a demo environment, restarted at least every 12 hours on the sandbox.
+# + Grafana, with the Nabd dashboards and SLO alert rules provisioned from platform/observability. Telemetry is
+# kept on an emptyDir: a demo environment, restarted at least every 12 hours on the sandbox.
 apiVersion: v1
 kind: Service
 metadata:
@@ -102,6 +102,11 @@ spec:
             - name: dashboards
               mountPath: /otel-lgtm/nabd-dashboards
               readOnly: true
+            # SLO alert rules (platform/observability/grafana/alerting, docs/sre/README.md)
+            - name: alerting
+              mountPath: /otel-lgtm/grafana/conf/provisioning/alerting/nabd-alerts.yaml
+              subPath: nabd-alerts.yaml
+              readOnly: true
       volumes:
         - name: data
           emptyDir:
@@ -115,3 +120,6 @@ spec:
         - name: dashboards
           configMap:
             name: grafana-dashboards
+        - name: alerting
+          configMap:
+            name: grafana-alerting
