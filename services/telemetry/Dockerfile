@@ -3,7 +3,7 @@
 #   docker build -f services/telemetry/Dockerfile -t nabd/telemetry:dev .
 #   docker build -f services/telemetry/Dockerfile --target test .     # unit tests inside Docker
 
-FROM golang:1.27.4-alpine3.24 AS build
+FROM golang:1.27.5-alpine3.24 AS build
 WORKDIR /repo/services/telemetry
 COPY services/telemetry/go.mod services/telemetry/go.sum ./
 RUN --mount=type=cache,target=/root/go/pkg/mod go mod download
@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/root/go/pkg/mod --mount=type=cache,target=/root/.
     CGO_ENABLED=0 go test ./...
 
 # Distroless static, non-root (uid 65532). No shell: the health check uses `telemetry healthcheck <url>`.
-FROM gcr.io/distroless/static-debian13:nonroot@sha256:aafe993665bf6200db38a02c11a9351e782a84b6a45e7f33b6695638c88e3931
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 WORKDIR /app
 COPY --from=build /out/telemetry /app/telemetry
 COPY contracts/seed/seed-data.yaml /app/seed-data.yaml
