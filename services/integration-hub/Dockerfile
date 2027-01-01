@@ -6,7 +6,7 @@
 # ---------------------------------------------------------------------------------------------------------------------
 # Stage 1 — build the executable jar (code generation from contracts/proto and contracts/wsdl included).
 # ---------------------------------------------------------------------------------------------------------------------
-FROM eclipse-temurin:25.0.5.1_2-jdk-noble AS build
+FROM eclipse-temurin:26.0.2.1_1-jdk-noble AS build
 WORKDIR /workspace
 
 # Gradle wrapper and build scripts first: the dependency layer is reused while only sources change.
@@ -28,7 +28,7 @@ ADD --checksum=sha256:da44154cea128257779c8a782b9651fd7c0c6aa177cd3810f9a867ac85
 # ---------------------------------------------------------------------------------------------------------------------
 # Stage 2 — runtime: JRE only, non-root user.
 # ---------------------------------------------------------------------------------------------------------------------
-FROM eclipse-temurin:25.0.5.1_2-jre-noble AS runtime
+FROM eclipse-temurin:26.0.2.1_1-jre-noble AS runtime
 
 # curl is used by the compose healthcheck (GET /health/ready).
 RUN apt-get update \
